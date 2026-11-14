@@ -1,7 +1,7 @@
 package com.galmerom.botbekalut
 
+import com.galmerom.botbekalut.domain.FeedHeights
 import com.galmerom.botbekalut.domain.feedScrollProgress
-import com.galmerom.botbekalut.domain.feedScrollTarget
 import com.galmerom.botbekalut.domain.feedThumbLength
 import com.galmerom.botbekalut.domain.tableColumnWidth
 import com.galmerom.botbekalut.domain.tableIsRtl
@@ -36,27 +36,33 @@ class TableAndScrollbarTest {
     }
 
     @Test
-    fun scrollProgressRunsFromTopToEnd() {
-        assertEquals(0f, feedScrollProgress(10, 3, 0, 0f, atEnd = false), 0.001f)
-        assertEquals(0.5f, feedScrollProgress(11, 3, 4, 0f, atEnd = false), 0.001f)
-        assertEquals(1f, feedScrollProgress(10, 3, 6, 0.4f, atEnd = true), 0.001f)
-        assertEquals(0f, feedScrollProgress(0, 0, 0, 0f, atEnd = true), 0.001f)
+    fun progressFollowsPixelsNotItemCount() {
+        // Two long messages of 3000px each, viewport 1000px: scrolling 500px into the first one moves the bar.
+        assertEquals(0.1f, feedScrollProgress(500f, 6000f, 1000f, atStart = false, atEnd = false), 0.001f)
+        assertEquals(0f, feedScrollProgress(500f, 6000f, 1000f, atStart = true, atEnd = false), 0.001f)
+        assertEquals(1f, feedScrollProgress(100f, 6000f, 1000f, atStart = false, atEnd = true), 0.001f)
     }
 
     @Test
-    fun thumbLengthIsProportionalButBounded() {
-        assertEquals(300f, feedThumbLength(10, 3, 1000f, 100f), 0.001f)
-        assertEquals(100f, feedThumbLength(100, 2, 1000f, 100f), 0.001f)
-        assertEquals(1000f, feedThumbLength(3, 3, 1000f, 100f), 0.001f)
+    fun thumbLengthIsProportionalToViewport() {
+        assertEquals(250f, feedThumbLength(1000f, 4000f, 1000f, 40f), 0.001f)
+        assertEquals(40f, feedThumbLength(1000f, 100000f, 1000f, 40f), 0.001f)
+        assertEquals(1000f, feedThumbLength(1000f, 800f, 1000f, 40f), 0.001f)
     }
 
     @Test
-    fun scrollTargetMapsProgressToItems() {
-        assertEquals(0, feedScrollTarget(0f, 20, 4).index)
-        val middle = feedScrollTarget(0.5f, 20, 4)
-        assertEquals(8, middle.index)
-        assertEquals(0f, middle.fraction, 0.001f)
-        assertEquals(19, feedScrollTarget(1f, 20, 4).index)
-        assertEquals(0, feedScrollTarget(0.5f, 0, 0).index)
+    fun heightsLocatePixelTargets() {
+        val heights = FeedHeights()
+        heights.syncTotal(3)
+        heights.record(0, 100)
+        heights.record(1, 3000)
+        // Item 2 unmeasured: estimated with the average (1550).
+        assertEquals(4650f, heights.contentHeight(3, 0), 0.001f)
+        val target = heights.locate(1100f, 3)
+        assertEquals(1, target.index)
+        assertEquals(1000, target.offsetPx)
+        assertEquals(100f, heights.sumBefore(1), 0.001f)
+        heights.syncTotal(4)
+        assertEquals(0f, heights.contentHeight(4, 0), 0.001f)
     }
 }

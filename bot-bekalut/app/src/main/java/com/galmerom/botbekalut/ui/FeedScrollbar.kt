@@ -28,8 +28,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.scrollBy
+import com.galmerom.botbekalut.domain.FeedHeights
 import com.galmerom.botbekalut.domain.feedScrollProgress
-import com.galmerom.botbekalut.domain.feedScrollTarget
 import com.galmerom.botbekalut.domain.feedThumbLength
 import kotlinx.coroutines.launch
 
@@ -49,22 +50,39 @@ fun FeedScrollbar(listState: LazyListState) {
     val edgePx = with(density) { 4.dp.toPx() }
     var heightPx by remember { mutableIntStateOf(0) }
     var dragProgress by remember { mutableFloatStateOf(-1f) }
-    var dragVisible by remember { mutableIntStateOf(1) }
+    var dragThumb by remember { mutableFloatStateOf(0f) }
+    val heights = remember(listState) { FeedHeights() }
     val thumbColor = MaterialTheme.colorScheme.onSurface
     val scrollable = listState.canScrollForward || listState.canScrollBackward
     if (!scrollable && dragProgress < 0f) return
 
+    // Remember measured heights of the items on screen (plain, non-state cache: safe to update while drawing).
+    fun measure() {
+        val info = listState.layoutInfo
+        heights.syncTotal(info.totalItemsCount)
+        info.visibleItemsInfo.forEach { heights.record(it.index, it.size) }
+    }
+
     fun moveTo(y: Float) {
-        val total = listState.layoutInfo.totalItemsCount
+        measure()
+        val info = listState.layoutInfo
+        val total = info.totalItemsCount
         if (total <= 0) return
         val track = (heightPx - 2 * padPx).coerceAtLeast(1f)
-        val thumb = feedThumbLength(total, dragVisible, track, minThumbPx)
+        val thumb = dragThumb.coerceIn(1f, track)
         val progress = ((y - padPx - thumb / 2f) / (track - thumb).coerceAtLeast(1f)).coerceIn(0f, 1f)
         dragProgress = progress
-        val target = feedScrollTarget(progress, total, dragVisible)
-        val items = listState.layoutInfo.visibleItemsInfo
-        val average = if (items.isEmpty()) 0 else items.sumOf { it.size } / items.size
-        scope.launch { listState.scrollToItem(target.index, (target.fraction * average).toInt()) }
+        if (progress >= 0.995f) {
+            scope.launch {
+                listState.scrollToItem(total - 1)
+                listState.scrollBy(100_000f)
+            }
+            return
+        }
+        val viewport = info.viewportSize.height.toFloat()
+        val content = heights.contentHeight(total, info.afterContentPadding)
+        val target = heights.locate(progress * (content - viewport).coerceAtLeast(0f), total)
+        scope.launch { listState.scrollToItem(target.index, target.offsetPx) }
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -78,7 +96,15 @@ fun FeedScrollbar(listState: LazyListState) {
                     .pointerInput(listState) {
                         detectVerticalDragGestures(
                             onDragStart = { offset ->
-                                dragVisible = listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+                                measure()
+                                val info = listState.layoutInfo
+                                val track = (heightPx - 2 * padPx).coerceAtLeast(1f)
+                                dragThumb = feedThumbLength(
+                                    viewportPx = info.viewportSize.height.toFloat(),
+                                    contentPx = heights.contentHeight(info.totalItemsCount, info.afterContentPadding),
+                                    trackPx = track,
+                                    minPx = minThumbPx,
+                                )
                                 moveTo(offset.y)
                             },
                             onDragEnd = { dragProgress = -1f },
@@ -96,18 +122,24 @@ fun FeedScrollbar(listState: LazyListState) {
                         val trackH = size.height - 2 * padPx
                         if (total <= 0 || items.isEmpty() || trackH <= 0f) return@drawBehind
                         val dragging = dragProgress >= 0f
-                        val first = items.firstOrNull { it.index == listState.firstVisibleItemIndex } ?: items.first()
-                        val fraction = listState.firstVisibleItemScrollOffset.toFloat() / first.size.coerceAtLeast(1)
+                        measure()
+                        val viewport = info.viewportSize.height.toFloat()
+                        val content = heights.contentHeight(total, info.afterContentPadding)
+                        val scrolled = heights.sumBefore(listState.firstVisibleItemIndex) +
+                            listState.firstVisibleItemScrollOffset
                         val live = feedScrollProgress(
-                            totalItems = total,
-                            visibleItems = items.size,
-                            firstIndex = listState.firstVisibleItemIndex,
-                            firstFraction = fraction,
+                            scrolledPx = scrolled,
+                            contentPx = content,
+                            viewportPx = viewport,
+                            atStart = !listState.canScrollBackward,
                             atEnd = !listState.canScrollForward,
                         )
                         val progress = if (dragging) dragProgress else live
-                        val visible = if (dragging) dragVisible else items.size
-                        val thumb = feedThumbLength(total, visible, trackH, minThumbPx)
+                        val thumb = if (dragging) {
+                            dragThumb.coerceIn(1f, trackH)
+                        } else {
+                            feedThumbLength(viewport, content, trackH, minThumbPx)
+                        }
                         val radius = CornerRadius(barPx / 2f, barPx / 2f)
                         drawRoundRect(
                             color = thumbColor.copy(alpha = 0.08f),
