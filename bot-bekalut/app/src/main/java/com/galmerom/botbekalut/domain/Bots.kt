@@ -65,8 +65,9 @@ fun visibleBots(
     order: List<String>,
     readCursors: Map<String, Long>,
     now: Long,
+    applyWindow: Boolean = true,
 ): List<BotButton> {
-    val recent = messages.filter { inDisplayWindow(it.publishedAt, now) && it.botId.isNotBlank() }
+    val recent = messages.filter { it.botId.isNotBlank() && (!applyWindow || inDisplayWindow(it.publishedAt, now)) }
     val byId = recent.groupBy { it.botId }
     val rank = order.withIndex().associate { it.value to it.index }
     return byId.keys.sortedWith(
@@ -74,7 +75,7 @@ fun visibleBots(
             .thenBy { byId.getValue(it).lastOrNull()?.botName.orEmpty() }
             .thenBy { it },
     ).map { id ->
-        val items = byId.getValue(id).sortedBy { it.publishedAt }
+        val items = byId.getValue(id).sortedBy { it.displayAt() }
         val latest = items.last()
         val color = items.asReversed().firstNotNullOfOrNull { parseHexColor(it.botColor) } ?: fallbackColor(id)
         val cursor = readCursors[id] ?: 0L
@@ -82,7 +83,7 @@ fun visibleBots(
             id = id,
             name = latest.botName.ifBlank { fallbackName(id) },
             colorRgb = color,
-            hasUnread = items.any { it.publishedAt > cursor },
+            hasUnread = items.any { it.displayAt() > cursor },
         )
     }
 }

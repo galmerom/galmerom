@@ -21,6 +21,8 @@ import com.galmerom.botbekalut.domain.ScrollAnchor
 import com.galmerom.botbekalut.domain.WEB_CLIENT_ID
 import com.galmerom.botbekalut.domain.mergeKnownBots
 import com.galmerom.botbekalut.domain.orderedCatalog
+import com.galmerom.botbekalut.domain.SavedSnippet
+import com.galmerom.botbekalut.domain.displayAt
 import com.galmerom.botbekalut.domain.topicFor
 import com.galmerom.botbekalut.domain.visibleBots
 import com.galmerom.botbekalut.domain.visibleMessages
@@ -72,6 +74,7 @@ data class UiState(
     val signingIn: Boolean = false,
     val authError: String? = null,
     val activeBotId: String? = null,
+    val showScheduled: Boolean = false,
 )
 
 class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
@@ -90,6 +93,12 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _scroll = MutableStateFlow<ScrollCommand?>(null)
     val scroll: StateFlow<ScrollCommand?> = _scroll.asStateFlow()
+
+    private val _saved = MutableStateFlow<List<SavedSnippet>>(emptyList())
+    val saved: StateFlow<List<SavedSnippet>> = _saved.asStateFlow()
+
+    /** Bots the user asked to load back to [com.galmerom.botbekalut.domain.MESSAGE_RETENTION_MS]. Session only. */
+    private val expandedBots = mutableSetOf<String>()
 
     private var activeUid: String? = null
     private var appliedTopics: Set<String>? = null
@@ -237,6 +246,65 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         NotificationCenter.clearBot(getApplication(), botId)
     }
 
+    fun showAll(botId: String) {
+        if (_state.value.gate !is Gate.Ready || botId.isBlank()) return
+        expandedBots += botId
+        viewModelScope.launch {
+            _state.update { it.copy(refreshing = true) }
+            val loaded = runCatching { repo.fetchBotRetention(botId, System.currentTimeMillis()) }
+            val messages = loaded.getOrNull()
+            if (messages == null) {
+                _state.update { it.copy(refreshing = false) }
+                _toasts.emit("לא הצלחתי לטעון")
+                return@launch
+            }
+            updateSettings { it.copy(clearedBefore = it.clearedBefore - botId) }
+            _state.update { state ->
+                val others = state.messages.filter { it.botId != botId }
+                state.copy(
+                    refreshing = false,
+                    messages = (others + messages).sortedBy { it.displayAt() },
+                )
+            }
+            _toasts.emit("הוצגו כל ההודעות מ-48 השעות האחרונות")
+        }
+    }
+
+    /** Session-only: also show messages whose publish_at is still in the future. */
+    fun pullScheduledNow() {
+        _state.update { it.copy(showScheduled = true) }
+    }
+
+    fun saveSnippet(message: ChatMessage, snippet: String) {
+        val text = snippet.trim()
+        if (text.isEmpty() || _state.value.gate !is Gate.Ready) return
+        viewModelScope.launch {
+            val ok = runCatching {
+                repo.saveSnippet(
+                    snippet = text,
+                    botId = message.botId,
+                    botName = message.botName,
+                    publishedAt = message.publishedAt,
+                    messageId = message.id,
+                )
+            }.isSuccess
+            if (ok) {
+                _toasts.emit("נשמר")
+                reloadSaved()
+            } else {
+                _toasts.emit("לא הצלחתי לשמור")
+            }
+        }
+    }
+
+    fun reloadSaved() {
+        if (_state.value.gate !is Gate.Ready) return
+        viewModelScope.launch {
+            val loaded = runCatching { repo.loadSaved() }.getOrNull() ?: return@launch
+            _saved.value = loaded
+        }
+    }
+
     fun clearFeed(botId: String) {
         val latest = _state.value.messages.filter { it.botId == botId }.maxOfOrNull { it.publishedAt } ?: return
         updateSettings {
@@ -331,6 +399,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         syncTopics(_state.value.settings)
         uploadToken(fresh.uid)
         pullRemoteSettings(fresh.uid)
+        reloadSaved()
         positionIfNeeded()
         refreshNow(fresh.uid, userInitiated = false)
     }
@@ -349,14 +418,15 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             }
             is RefreshOutcome.Success -> {
                 cache.save(outcome.messages, outcome.pages, outcome.hiddenPageIds, now)
-                val added = outcome.messages.map { it.id }.toSet() - before
+                val shown = mergeExpanded(outcome.messages, now)
+                val added = shown.map { it.id }.toSet() - before
                 _state.update {
                     it.copy(
                         refreshing = false,
-                        messages = outcome.messages,
+                        messages = shown,
                         pages = outcome.pages,
                         hiddenPageIds = outcome.hiddenPageIds,
-                        activeBotId = it.activeBotId ?: pickBot(outcome.messages, it.settings),
+                        activeBotId = it.activeBotId ?: pickBot(shown, it.settings),
                     )
                 }
                 rememberBots(outcome.messages)
@@ -458,7 +528,22 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         now = System.currentTimeMillis(),
     )
 
-    private fun messagesFor(botId: String) = visibleMessages(_state.value.messages, _state.value.settings.clearedBefore).filter { it.botId == botId }.sortedBy { it.publishedAt }
+    private suspend fun mergeExpanded(base: List<ChatMessage>, now: Long): List<ChatMessage> {
+        if (expandedBots.isEmpty()) return base
+        var merged = base
+        for (botId in expandedBots.toList()) {
+            val extra = runCatching { repo.fetchBotRetention(botId, now) }.getOrNull() ?: continue
+            val others = merged.filter { it.botId != botId }
+            merged = (others + extra).sortedBy { it.displayAt() }
+        }
+        return merged
+    }
+
+    private fun messagesFor(botId: String): List<ChatMessage> = visibleMessages(
+        messages = _state.value.messages,
+        clearedBefore = _state.value.settings.clearedBefore,
+        showFuture = _state.value.showScheduled,
+    ).filter { it.botId == botId }
 
     private fun syncTopics(settings: AppSettings) {
         if (_state.value.gate !is Gate.Ready) return

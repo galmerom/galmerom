@@ -52,13 +52,16 @@ enum class ThemeId(val id: String, val label: String) {
 }
 
 enum class FontSizeId(val id: String, val label: String, val multiplier: Float) {
-    Small("small", "קטן", 0.92f),
     Medium("medium", "בינוני", 1f),
     Large("large", "גדול", 1.14f),
     Extra("xlarge", "גדול מאוד", 1.3f),
+    Huge("huge", "ענק", 1.5f),
     ;
 
     companion object {
-        fun fromId(id: String): FontSizeId = entries.firstOrNull { it.id == id } ?: Large
+        fun fromId(id: String): FontSizeId = when (id) {
+            "small" -> Medium
+            else -> entries.firstOrNull { it.id == id } ?: Large
+        }
     }
 }

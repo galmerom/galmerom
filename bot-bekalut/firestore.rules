@@ -17,6 +17,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /saved/{id} {
+      allow read, create: if isAllowedUser();
+      allow update, delete: if false;
+    }
+
     match /users/{userId}/fcmTokens/{tokenId} {
       allow read, write: if isAllowedUser() && request.auth.uid == userId;
     }

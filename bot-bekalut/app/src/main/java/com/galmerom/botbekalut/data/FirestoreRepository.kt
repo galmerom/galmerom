@@ -4,7 +4,9 @@ import com.galmerom.botbekalut.domain.AppSettings
 import com.galmerom.botbekalut.domain.ChatImage
 import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.DISPLAY_WINDOW_MS
+import com.galmerom.botbekalut.domain.MESSAGE_RETENTION_MS
 import com.galmerom.botbekalut.domain.PageEntry
+import com.galmerom.botbekalut.domain.SavedSnippet
 import com.galmerom.botbekalut.domain.prepareMessages
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
@@ -112,6 +114,44 @@ class FirestoreRepository {
     suspend fun unhidePage(uid: String, canvasId: String) {
         db.collection("users").document(uid).collection("hiddenPages").document(canvasId).delete().await()
     }
+
+    /** One bot's messages back to [MESSAGE_RETENTION_MS]. Uses the existing botId + publishedAt index. */
+    suspend fun fetchBotRetention(botId: String, now: Long): List<ChatMessage> {
+        val cutoff = Timestamp(Date(now - MESSAGE_RETENTION_MS))
+        val snap = db.collection("messages")
+            .whereEqualTo("botId", botId)
+            .whereGreaterThan("publishedAt", cutoff)
+            .orderBy("publishedAt", Query.Direction.DESCENDING)
+            .get()
+            .await()
+        return prepareMessages(snap.documents.mapNotNull { it.toMessage() }, now, MESSAGE_RETENTION_MS)
+    }
+
+    suspend fun loadSaved(): List<SavedSnippet> {
+        val snap = db.collection("saved").get().await()
+        return snap.documents.mapNotNull { it.toSaved() }.sortedByDescending { it.savedAt }
+    }
+
+    suspend fun saveSnippet(
+        snippet: String,
+        botId: String,
+        botName: String,
+        publishedAt: Long,
+        messageId: String,
+        savedAt: Long = System.currentTimeMillis(),
+    ) {
+        val ref = db.collection("saved").document()
+        ref.set(
+            mapOf(
+                "snippet" to snippet,
+                "botId" to botId,
+                "botName" to botName,
+                "savedAt" to Timestamp(Date(savedAt)),
+                "publishedAt" to Timestamp(Date(publishedAt)),
+                "messageId" to messageId,
+            ),
+        ).await()
+    }
 }
 
 internal fun tokenDocId(token: String): String {
@@ -134,6 +174,41 @@ private fun DocumentSnapshot.toMessage(): ChatMessage? {
         content = getString("content").orEmpty(),
         images = readImages(get("images")),
         sourceMessageId = getString("sourceMessageId"),
+        videoUrl = getString("video_url")?.takeIf { it.isNotBlank() },
+        publishAt = epochField("publish_at"),
+        groupId = getString("group_id")?.takeIf { it.isNotBlank() },
+        partIndex = intField("part_index"),
+        partCount = intField("part_count"),
+    )
+}
+
+private fun DocumentSnapshot.epochField(name: String): Long? {
+    getTimestamp(name)?.toDate()?.time?.let { return it }
+    return when (val value = get(name)) {
+        is Number -> value.toLong()
+        is String -> value.toLongOrNull()
+        else -> null
+    }
+}
+
+private fun DocumentSnapshot.intField(name: String): Int? {
+    return when (val value = get(name)) {
+        is Number -> value.toInt()
+        is String -> value.toIntOrNull()
+        else -> null
+    }
+}
+
+private fun DocumentSnapshot.toSaved(): SavedSnippet? {
+    val snippet = getString("snippet")?.takeIf { it.isNotBlank() } ?: return null
+    return SavedSnippet(
+        id = id,
+        snippet = snippet,
+        botId = getString("botId").orEmpty(),
+        botName = getString("botName").orEmpty(),
+        savedAt = epochField("savedAt") ?: 0L,
+        publishedAt = epochField("publishedAt") ?: 0L,
+        messageId = getString("messageId").orEmpty(),
     )
 }
 

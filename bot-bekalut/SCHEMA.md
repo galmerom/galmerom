@@ -2,7 +2,7 @@
 
 Firebase project: `bot-bekalut` (Spark, no billing). Database `(default)`, Standard edition, `me-west1`.
 
-Bots publish with the Firebase Admin / MCP tools (they bypass security rules). The Android app uses the client SDK and can only read `messages` and `pages`, and read/write its own `users/{uid}/...` docs.
+Bots publish with the Firebase Admin / MCP tools (they bypass security rules). The Android app uses the client SDK and can only read `messages` and `pages`, create and read `saved`, and read/write its own `users/{uid}/...` docs.
 
 Allowed reader: verified Google account `energy2@gmail.com`.
 
@@ -21,8 +21,13 @@ Fields:
 - `content` (string, required): markdown / chat body.
 - `images` (array of maps, optional): `{ "url": string, "alt": string }`.
 - `sourceMessageId` (string, optional): id in the originating chat, if any, for de-duplication.
+- `video_url` (string, optional): https link only (YouTube, X, or another video page). The app shows a thumbnail (YouTube `https://img.youtube.com/vi/{id}/hqdefault.jpg` when the id can be derived) and a play button. Tap opens the URL with `ACTION_VIEW`.
+- `publish_at` (timestamp, optional): the app shows the message only when this is `<= now`. Missing means show immediately. Do not send FCM for a part whose `publish_at` is still in the future; the app also ignores such a data message. In FCM data, if present, send epoch milliseconds.
+- `group_id` (string, optional): shared by the parts of one long message.
+- `part_index` (number, optional): 1-based index of this part.
+- `part_count` (number, optional): how many parts. When greater than 1 the app shows `חלק {part_index}/{part_count}`.
 
-The app queries messages with `publishedAt` greater than now minus 24 hours, optionally also filtered by `botId`, ordered by `publishedAt` ascending for display (older at the top).
+The app queries messages with `publishedAt` greater than now minus 24 hours on a normal refresh, or minus 48 hours for one bot when the user taps «הצג הכל». Display order is `publish_at` when set, otherwise `publishedAt`, ascending (older at the top). «משוך הכל עכשיו» is a session-only override that also shows messages whose `publish_at` is still in the future.
 
 ### 48-hour deletion
 
@@ -37,7 +42,7 @@ After writing a `messages` document, send FCM to topic `bot_{botId}` (example: `
 - Data: `botId`, `messageId`, `type=chat`
 - Android: default channel, do not set bypass-DND; use a group/thread key such as `bot_bekalut_updates` so several bot updates appear as one group; include a count suitable for a launcher badge when the API allows it.
 
-Do not send a notification when only a Page catalog row is created or updated.
+Do not send a notification when only a Page catalog row is created or updated. Do not send a notification for a message whose `publish_at` is still in the future.
 
 ## `pages/{canvasId}`
 
@@ -63,6 +68,19 @@ The app writes the device FCM registration token so a targeted send is possible 
 ## `users/{uid}/hiddenPages/{canvasId}`
 
 Exists if the user hid that page. Unhide = delete the doc.
+
+## `saved/{id}`
+
+Snippets the reader saved from a text selection. No TTL and no delete in the app. The client may create and read; it does not update or delete.
+
+Fields:
+
+- `snippet` (string): the selected text only.
+- `botId` (string)
+- `botName` (string)
+- `savedAt` (timestamp): when the reader saved it.
+- `publishedAt` (timestamp): the source message's `publishedAt`.
+- `messageId` (string): the source `messages` document id.
 
 ## `users/{uid}/settings/{docId}`
 

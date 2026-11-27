@@ -15,8 +15,8 @@ The app shows the last 24 hours of selected Grok Bot routine chats in a large, c
 
 ## Feed display behaviors
 
-- Every Firestore message is its own broadcast: a 2dp divider and the broadcast time (HH:mm, Asia/Jerusalem, plus `d.M` when not from today) are drawn above it in `MessageBubble`.
-- Button «נקה» (next to «סמן כנקרא») clears only the open bot's feed on the phone. It stores `AppSettings.clearedBefore[botId]` = latest publishedAt and hides messages at or before it (`visibleMessages`). It never deletes from Firestore; newer messages appear normally. It also marks the bot read.
+- Every Firestore message is its own broadcast: a 4dp dark divider and the broadcast time (HH:mm, Asia/Jerusalem, plus `d.M` when not from today) are drawn above it in `MessageBubble`.
+- Button «נקה» clears only the open bot's feed on the phone. It stores `AppSettings.clearedBefore[botId]` = latest publishedAt and hides messages at or before it (`visibleMessages`). It never deletes from Firestore; newer messages appear normally. It also marks the bot read. There is no «סמן כנקרא» button; scrolling to the end still marks the bot read.
 - The feed refreshes quietly whenever the app returns to the foreground (`LifecycleEventEffect(ON_START)` in `BotBekalutApp`, `refresh(userInitiated = false)`: no «אין עדכונים חדשים» snackbar). Pull-to-refresh and the refresh button still work.
 - `FeedScrollbar` (ui/FeedScrollbar.kt) is a thin scrollbar on the physical LEFT edge of each bot's feed, forced to LTR inside the RTL layout. It shows the position by real pixel height (measured item heights, unseen items estimated by the average; thumb ∝ viewport/content height), and a 24dp strip can be touched or dragged to jump to the exact pixel position (`scrollToItem(index, offset)`). Hidden when the list does not scroll. The math lives in domain/ScrollbarMath.kt.
 - Markdown tables (ui/TableView.kt): every column has one width shared by all rows (widest cell text measured with `rememberTextMeasurer`, 8dp padding each side, min 48dp, max 260dp for the sticky first column and 320dp for the others; 360/480dp in the fullscreen view). Cells never wrap (one line, ellipsis when over the max). A table whose cells are mostly Hebrew/Arabic (`tableIsRtl`) is laid out RTL, so the first column is on the right and horizontal scroll starts at the right. Width and direction helpers are in domain/TableLayout.kt.
@@ -31,7 +31,7 @@ The app shows the last 24 hours of selected Grok Bot routine chats in a large, c
 - Google Sign-In is required on first launch. Use the Web client ID `797629258178-bg0gokehgjnhubeq10iv3fuj38vm8uls.apps.googleusercontent.com` as `requestIdToken` / server client ID.
 - Only `energy2@gmail.com` (verified) may read chat and pages. This is enforced in `firestore.rules`. If a different Google account signs in, show a clear Hebrew message that this account does not have access, and offer sign-out. Do not crash on empty/denied reads.
 - Commit and deploy-ready copies of `firestore.rules` and `firestore.indexes.json` also belong in this folder (already created on Firebase; keep the repo copies in sync).
-- The app may write only under `users/{uid}/fcmTokens`, `users/{uid}/hiddenPages`, and `users/{uid}/settings`. It must never write `messages` or `pages`.
+- The app may write only under `users/{uid}/fcmTokens`, `users/{uid}/hiddenPages`, `users/{uid}/settings`, and create documents in `saved`. It must never write `messages` or `pages`.
 - Chat documents live at most 48 hours in Firestore (bots delete older ones on publish). The app itself displays only the last 24 hours. The Pages catalog is separate and is not deleted after 48 hours.
 - See `SCHEMA.md` for document shapes, FCM, and how bots publish.
 
@@ -58,7 +58,7 @@ Debug (and the sideload APK) are signed with the committed key `app/bot-bekalut-
 
 - Top bar: horizontally scrolling bot buttons, then a *fixed* narrow circular-arrow refresh icon to the right of the row (not in the drawer, not a wide button). Only bots that have written in the last 24 hours appear. The button color should match that bot (see `SCHEMA.md` for ids and fallback colors). Unread is a *dot* on the button, not a color change of the button itself. Default button order: אילן, האנליסט, איילת, גרוקי. The user can change that order in side-menu edit mode; persist it. The list of bots must be data-driven — future bots that publish must appear without a code change (use a fallback color if none is stored).
 - On a normal open, go to the last bot viewed. If that bot has unread messages, jump to the first unread and briefly highlight it. If all are read, restore the saved per-bot scroll position.
-- Mark as read only after the user has scrolled to the end, and also provide a «סמן כנקרא» button.
+- Mark as read only after the user has scrolled to the end. There is no «סמן כנקרא» button.
 - Swipe left/right between bots, in addition to the top buttons.
 - Pull-to-refresh, plus the top refresh icon. After a refresh with nothing new, show «אין עדכונים חדשים».
 - Small button at the bottom that appears when the user has scrolled up, and jumps back to the latest message.
@@ -69,7 +69,7 @@ Debug (and the sideload APK) are signed with the committed key `app/bot-bekalut-
 - Long-press a message to show text-selection handles so the user can copy part of it, plus an «העתק הכל» action.
 - Links open in Chrome (`chrome` / Custom Tabs / `ACTION_VIEW` preferring Chrome). Links to X (`x.com` or `twitter.com`) open in the X app if installed, otherwise Chrome.
 - Tables: horizontal scroll, slightly smaller font, sticky first column. Tapping a table opens it full screen, also with a sticky first column.
-- Images: show them when the message includes them; tap to enlarge. Do not over-complicate.
+- Images: show them when the message includes them; tap to enlarge with pinch zoom and pan. Back closes the viewer.
 - «עמודים» in the side menu opens a catalog of all bot-created Grok Bot Pages, grouped by bot, each with name and short description. Tapping a row opens the official Page URL (`https://cursor.com/canvas/...`) in the browser or the official Grok Bot app — do not re-render the Page inside this app. Back returns to the chat. New pages just appear; do not badge or notify for new or updated pages. The user can hide a page and unhide it later (store hidden ids under `users/{uid}/hiddenPages`). The pages screen may include bots that are not in the 24-hour chat button row.
 
 ## Side menu
@@ -96,6 +96,14 @@ Chat blocks do not all follow the app's RTL chrome. `domain/TextDirection.kt` (`
 ## Icon
 
 Launcher art is the blue Grok-style character reading a book. Source image: `design/icon-source.jpg`. Adaptive background is the light color sampled from that image (`#C0D3E6`, `drawable/ic_launcher_background.xml`). The foreground (`drawable-*/ic_launcher_foreground.png`) is the character and book, scaled into the 66dp safe zone so circle masks do not clip it. Legacy `mipmap-*/ic_launcher.png` and `ic_launcher_round.png` cover mdpi through xxxhdpi. The monochrome layer is a head-and-book silhouette (`drawable-*/ic_launcher_monochrome.png`). A 512px Play-style icon is `store-icon-512.png`.
+
+## Features added after the first version
+
+- «הצג הכל» on the open bot reloads that bot from Firestore back to `MESSAGE_RETENTION_MS` (48 hours, `domain/Models.kt`) and clears the local «נקה» cursor for that bot. It does not delete anything and does not change how bots drop documents older than 48 hours. There is still no Firestore TTL.
+- «שמורים» in the side menu lists the `saved` collection, newest first. Long-press a message, then «שמור» in the selection menu (next to «העתק הכל») stores only the selected snippet plus `botId`, `botName`, `savedAt`, `publishedAt`, and `messageId`. No delete.
+- `video_url` renders a thumbnail and play button (`ui/VideoPreview.kt`). YouTube ids are derived in `domain/Videos.kt`. Tap uses `ACTION_VIEW`.
+- `publish_at`, `group_id`, `part_index`, and `part_count` are read in `FirestoreRepository.toMessage`. Parts not yet due stay hidden until refresh. «משוך הכל עכשיו» in the side menu shows future parts until the process restarts. A part label `חלק i/n` is shown when `part_count` is greater than 1. FCM with a future `publish_at` does not post a notification.
+- Font sizes in the side menu are בינוני, גדול, גדול מאוד, and ענק. A saved `small` choice maps to בינוני (`FontSizeId.fromId`).
 
 ## Build done when
 

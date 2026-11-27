@@ -20,6 +20,16 @@ data class ChatMessage(
     val content: String = "",
     val images: List<ChatImage> = emptyList(),
     val sourceMessageId: String? = null,
+    /** Firestore `video_url`. A link only (YouTube, X, or another https URL). */
+    val videoUrl: String? = null,
+    /** Firestore `publish_at`. Null means show immediately. */
+    val publishAt: Long? = null,
+    /** Firestore `group_id`. Parts of one long message share this. */
+    val groupId: String? = null,
+    /** Firestore `part_index`, 1-based when [partCount] is set. */
+    val partIndex: Int? = null,
+    /** Firestore `part_count`. */
+    val partCount: Int? = null,
 )
 
 @Serializable
@@ -34,19 +44,45 @@ data class PageEntry(
     val updatedAt: Long = 0L,
 )
 
+/** How far back the feed looks on a normal open. */
 const val DISPLAY_WINDOW_MS = 24L * 60 * 60 * 1000
+
+/**
+ * How long bots keep `messages` documents before deleting them on the next publish.
+ * This is not a Firestore TTL. «הצג הכל» reads this far back.
+ */
+const val MESSAGE_RETENTION_MS = 48L * 60 * 60 * 1000
 
 fun inDisplayWindow(publishedAt: Long, now: Long): Boolean = publishedAt > now - DISPLAY_WINDOW_MS
 
-fun prepareMessages(messages: List<ChatMessage>, now: Long): List<ChatMessage> {
+/** Time used to order the feed. A missing `publish_at` falls back to `publishedAt`. */
+fun ChatMessage.displayAt(): Long = publishAt ?: publishedAt
+
+/** Missing `publish_at` is visible immediately. */
+fun ChatMessage.isReleased(now: Long): Boolean = publishAt == null || publishAt <= now
+
+fun prepareMessages(
+    messages: List<ChatMessage>,
+    now: Long,
+    windowMs: Long = DISPLAY_WINDOW_MS,
+): List<ChatMessage> {
     val kept = LinkedHashMap<String, ChatMessage>()
-    messages.sortedBy { it.publishedAt }.forEach { message ->
-        if (!inDisplayWindow(message.publishedAt, now)) return@forEach
+    messages.sortedBy { it.displayAt() }.forEach { message ->
+        if (message.publishedAt <= now - windowMs) return@forEach
         if (message.id.isBlank() || message.botId.isBlank()) return@forEach
         val key = message.sourceMessageId?.takeIf { it.isNotBlank() }?.let { "src:$it" } ?: "id:${message.id}"
         kept[key] = message
     }
-    return kept.values.sortedBy { it.publishedAt }
+    return kept.values.sortedBy { it.displayAt() }
+}
+
+/** True when an FCM `publish_at` value (epoch millis or ISO-8601) is still in the future. */
+fun isPublishAtInFuture(raw: String?, now: Long): Boolean {
+    if (raw.isNullOrBlank()) return false
+    val millis = raw.toLongOrNull()
+        ?: runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull()
+        ?: return false
+    return millis > now
 }
 
 private val BROADCAST_CLOCK_LINE = Regex("^\\s*\uD83D\uDD50\\uFE0F?\\s*\\d{1,2}:\\d{2}\\s*$")
@@ -73,11 +109,23 @@ fun stripBroadcastHeader(content: String): String {
     return lines.drop(index).dropWhile { it.isBlank() }.joinToString("\n")
 }
 
-/** Hides messages the user cleared on this phone (publishedAt at or before the per-bot timestamp) and strips the bot header. */
-fun visibleMessages(messages: List<ChatMessage>, clearedBefore: Map<String, Long>): List<ChatMessage> =
+/**
+ * Hides messages the user cleared on this phone, hides parts whose `publish_at` is still in the
+ * future (unless [showFuture]), strips the temporary bot header, and orders by [ChatMessage.displayAt].
+ */
+fun visibleMessages(
+    messages: List<ChatMessage>,
+    clearedBefore: Map<String, Long>,
+    now: Long = System.currentTimeMillis(),
+    showFuture: Boolean = false,
+): List<ChatMessage> =
     messages
-        .filter { it.publishedAt > (clearedBefore[it.botId] ?: 0L) }
+        .filter { message ->
+            message.publishedAt > (clearedBefore[message.botId] ?: 0L) &&
+                (showFuture || message.isReleased(now))
+        }
         .map { message ->
             val stripped = stripBroadcastHeader(message.content)
             if (stripped == message.content) message else message.copy(content = stripped)
         }
+        .sortedBy { it.displayAt() }

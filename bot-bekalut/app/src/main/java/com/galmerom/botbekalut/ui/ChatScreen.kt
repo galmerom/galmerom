@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
@@ -72,6 +73,7 @@ import com.galmerom.botbekalut.domain.buildChatRows
 import com.galmerom.botbekalut.domain.messageIdNear
 import com.galmerom.botbekalut.domain.messagePlainText
 import com.galmerom.botbekalut.domain.parseMarkdown
+import com.galmerom.botbekalut.domain.displayAt
 import com.galmerom.botbekalut.domain.visibleBots
 import com.galmerom.botbekalut.domain.visibleMessages
 import com.galmerom.botbekalut.domain.formatBroadcastStamp
@@ -82,6 +84,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private data object CopyAllKey
+private data object SaveSnippetKey
 
 @Composable
 fun ChatPane(
@@ -94,15 +97,22 @@ fun ChatPane(
     onSaveAnchor: (String, String, Int) -> Unit,
     onMarkRead: (String) -> Unit,
     onClear: (String) -> Unit,
+    onShowAll: (String) -> Unit,
+    onSaveSnippet: (ChatMessage, String) -> Unit,
 ) {
-    val shownMessages = remember(state.messages, state.settings.clearedBefore) {
-        visibleMessages(state.messages, state.settings.clearedBefore)
+    val shownMessages = remember(state.messages, state.settings.clearedBefore, state.showScheduled) {
+        visibleMessages(
+            messages = state.messages,
+            clearedBefore = state.settings.clearedBefore,
+            showFuture = state.showScheduled,
+        )
     }
     val bots = visibleBots(
         messages = shownMessages,
         order = state.settings.botOrder,
         readCursors = state.settings.readCursors,
         now = System.currentTimeMillis(),
+        applyWindow = false,
     )
     val activeId = state.activeBotId ?: bots.firstOrNull()?.id
     if (bots.isEmpty()) {
@@ -164,13 +174,11 @@ fun ChatPane(
         )
         if (activeId != null) {
             Row(Modifier.padding(horizontal = 8.dp)) {
-                if (current?.hasUnread == true) {
-                    TextButton(onClick = { onMarkRead(activeId) }) {
-                        Text("סמן כנקרא", style = MaterialTheme.typography.titleMedium)
-                    }
-                }
                 TextButton(onClick = { onClear(activeId) }) {
                     Text("נקה", style = MaterialTheme.typography.titleMedium)
+                }
+                TextButton(onClick = { onShowAll(activeId) }) {
+                    Text("הצג הכל", style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -187,11 +195,12 @@ fun ChatPane(
                 val bot = bots[page]
                 BotMessageList(
                     botId = bot.id,
-                    messages = shownMessages.filter { it.botId == bot.id }.sortedBy { it.publishedAt },
+                    messages = shownMessages.filter { it.botId == bot.id }.sortedBy { it.displayAt() },
                     listState = listStates.getOrPut(bot.id) { LazyListState() },
                     scroll = scroll,
                     onSaveAnchor = onSaveAnchor,
                     onMarkRead = onMarkRead,
+                    onSaveSnippet = onSaveSnippet,
                 )
             }
         }
@@ -279,6 +288,7 @@ private fun BotMessageList(
     scroll: ScrollCommand?,
     onSaveAnchor: (String, String, Int) -> Unit,
     onMarkRead: (String) -> Unit,
+    onSaveSnippet: (ChatMessage, String) -> Unit,
 ) {
     val rows = remember(messages) { buildChatRows(messages) }
     var appliedNonce by remember(botId) { mutableLongStateOf(0L) }
@@ -357,6 +367,7 @@ private fun BotMessageList(
                             highlight = highlightId == row.message.id,
                             onImage = { alt, url -> zoom = alt to url },
                             onTable = { table = it },
+                            onSaveSnippet = { text -> onSaveSnippet(row.message, text) },
                         )
                     }
                 }
@@ -375,19 +386,7 @@ private fun BotMessageList(
         }
     }
     zoom?.let { (alt, url) ->
-        Dialog(onDismissRequest = { zoom = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
-                ChatImage(
-                    url = url,
-                    alt = alt,
-                    onClick = { zoom = null },
-                    modifier = Modifier.align(Alignment.Center).padding(16.dp),
-                )
-                TextButton(onClick = { zoom = null }, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
-                    Text("סגירה", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                }
-            }
-        }
+        ZoomableImageDialog(url = url, alt = alt, onDismiss = { zoom = null })
     }
     table?.let { FullscreenTable(table = it, onDismiss = { table = null }) }
 }
@@ -398,6 +397,7 @@ private fun MessageBubble(
     highlight: Boolean,
     onImage: (String, String) -> Unit,
     onTable: (Block.Table) -> Unit,
+    onSaveSnippet: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val background by animateColorAsState(
@@ -406,6 +406,7 @@ private fun MessageBubble(
         label = "highlight",
     )
     val plain = remember(message) { messagePlainText(message) }
+    val selectionState = rememberSelectionState()
     val inlineImages = remember(message.content) {
         parseMarkdown(message.content).filterIsInstance<Block.Image>().map { it.url }.toSet()
     }
@@ -418,17 +419,37 @@ private fun MessageBubble(
             thickness = 4.dp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
         )
-        Text(
-            formatBroadcastStamp(message.publishedAt),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                formatBroadcastStamp(message.displayAt()),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            val count = message.partCount
+            val index = message.partIndex
+            if (count != null && count > 1 && index != null) {
+                Text(
+                    "חלק $index/$count",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
         SelectionContainer(
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).appendTextContextMenuComponents {
+            state = selectionState,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).appendTextContextMenuComponents {
                 separator()
                 item(key = CopyAllKey, label = "העתק הכל") {
                     copyPlainText(context, plain)
+                    close()
+                }
+                item(key = SaveSnippetKey, label = "שמור") {
+                    val snippet = selectionState.selectedTexts.joinToString("\n") { it.text }.trim()
+                    if (snippet.isNotBlank()) onSaveSnippet(snippet)
                     close()
                 }
             },
@@ -440,5 +461,6 @@ private fun MessageBubble(
                 }
             }
         }
+        message.videoUrl?.let { VideoPreview(it) }
     }
 }

@@ -45,6 +45,7 @@ import com.galmerom.botbekalut.BotBekalutViewModel
 import com.galmerom.botbekalut.Gate
 import com.galmerom.botbekalut.LaunchArgs
 import com.galmerom.botbekalut.domain.FontSizeId
+import com.galmerom.botbekalut.domain.SavedSnippet
 import com.galmerom.botbekalut.domain.ThemeId
 import com.galmerom.botbekalut.ui.theme.BotBekalutTheme
 import kotlinx.coroutines.launch
@@ -54,6 +55,7 @@ fun BotBekalutApp(launch: LaunchArgs) {
     val viewModel: BotBekalutViewModel = viewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scroll by viewModel.scroll.collectAsStateWithLifecycle()
+    val saved by viewModel.saved.collectAsStateWithLifecycle()
     // Refresh quietly whenever the app comes back to the foreground (no-op until signed in).
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.refresh(userInitiated = false) }
     BotBekalutTheme(
@@ -73,6 +75,7 @@ fun BotBekalutApp(launch: LaunchArgs) {
                 ReadyPane(
                     state = state,
                     scroll = scroll,
+                    saved = saved,
                     launch = launch,
                     viewModel = viewModel,
                 )
@@ -85,6 +88,7 @@ fun BotBekalutApp(launch: LaunchArgs) {
 private fun ReadyPane(
     state: com.galmerom.botbekalut.UiState,
     scroll: com.galmerom.botbekalut.ScrollCommand?,
+    saved: List<SavedSnippet>,
     launch: LaunchArgs,
     viewModel: BotBekalutViewModel,
 ) {
@@ -92,6 +96,7 @@ private fun ReadyPane(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var showPages by remember { mutableStateOf(false) }
+    var showSaved by remember { mutableStateOf(false) }
     val context = LocalContext.current
     LaunchedEffect(launch.botId, launch.openUnread, launch.issuedAt) {
         viewModel.consumeLaunch(launch.botId, launch.openUnread, launch.issuedAt)
@@ -99,7 +104,10 @@ private fun ReadyPane(
     LaunchedEffect(Unit) {
         viewModel.toasts.collect { snackbar.showSnackbar(it) }
     }
-    BackHandler(enabled = showPages) { showPages = false }
+    BackHandler(enabled = showPages || showSaved) {
+        showPages = false
+        showSaved = false
+    }
     val notificationsGranted = if (Build.VERSION.SDK_INT < 33) {
         true
     } else {
@@ -117,9 +125,21 @@ private fun ReadyPane(
                     onMute = viewModel::setMuted,
                     onMove = viewModel::moveBot,
                     onPages = {
+                        showSaved = false
                         showPages = true
                         scope.launch { drawerState.close() }
                     },
+                    onSaved = {
+                        showPages = false
+                        showSaved = true
+                        viewModel.reloadSaved()
+                        scope.launch { drawerState.close() }
+                    },
+                    onPullScheduled = {
+                        viewModel.pullScheduledNow()
+                        scope.launch { drawerState.close() }
+                    },
+                    showScheduled = state.showScheduled,
                     onSignOut = {
                         scope.launch { drawerState.close() }
                         viewModel.signOut()
@@ -140,8 +160,16 @@ private fun ReadyPane(
                     onSaveAnchor = viewModel::saveAnchor,
                     onMarkRead = viewModel::markReadToEnd,
                     onClear = viewModel::clearFeed,
+                    onShowAll = viewModel::showAll,
+                    onSaveSnippet = viewModel::saveSnippet,
                 )
-                if (showPages) {
+                if (showSaved) {
+                    SavedScreen(
+                        snippets = saved,
+                        onBack = { showSaved = false },
+                        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                    )
+                } else if (showPages) {
                     PagesScreen(
                         pages = state.pages,
                         hidden = state.hiddenPageIds,

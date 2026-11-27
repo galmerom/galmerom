@@ -47,6 +47,9 @@ fun SideMenu(
     onMute: (String, Boolean) -> Unit,
     onMove: (String, Int) -> Unit,
     onPages: () -> Unit,
+    onSaved: () -> Unit,
+    onPullScheduled: () -> Unit,
+    showScheduled: Boolean,
     onSignOut: () -> Unit,
 ) {
     var editing by remember { mutableStateOf(false) }
@@ -145,6 +148,16 @@ fun SideMenu(
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        TextButton(onClick = onSaved, modifier = Modifier.fillMaxWidth()) {
+            Text("שמורים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth())
+        }
+        TextButton(onClick = onPullScheduled, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                if (showScheduled) "משוך הכל עכשיו  ✓" else "משוך הכל עכשיו",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         TextButton(onClick = onPages, modifier = Modifier.fillMaxWidth()) {
             Text("עמודים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth())
         }

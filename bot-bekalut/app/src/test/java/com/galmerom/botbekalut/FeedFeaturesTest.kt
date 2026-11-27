@@ -1,0 +1,70 @@
+package com.galmerom.botbekalut
+
+import com.galmerom.botbekalut.domain.ChatMessage
+import com.galmerom.botbekalut.domain.FontSizeId
+import com.galmerom.botbekalut.domain.isPublishAtInFuture
+import com.galmerom.botbekalut.domain.visibleMessages
+import com.galmerom.botbekalut.domain.youtubeVideoId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FeedFeaturesTest {
+    private val now = 1_700_000_000_000L
+
+    @Test
+    fun futurePartsStayHiddenUntilReleasedOrOverridden() {
+        val ready = message(publishedAt = now - 1_000, publishAt = now - 1)
+        val waiting = message(id = "later", publishedAt = now - 1_000, publishAt = now + 60_000)
+        val immediate = message(id = "now", publishedAt = now - 2_000, publishAt = null)
+        val shown = visibleMessages(listOf(waiting, ready, immediate), clearedBefore = emptyMap(), now = now)
+        assertEquals(listOf("now", "m"), shown.map { it.id })
+        val pulled = visibleMessages(
+            listOf(waiting, ready),
+            clearedBefore = emptyMap(),
+            now = now,
+            showFuture = true,
+        )
+        assertEquals(listOf("m", "later"), pulled.map { it.id })
+    }
+
+    @Test
+    fun clearedMessagesStayHidden() {
+        val old = message(id = "old", publishedAt = now - 5_000)
+        val fresh = message(id = "fresh", publishedAt = now - 100)
+        val shown = visibleMessages(listOf(old, fresh), clearedBefore = mapOf("ilan" to now - 1_000), now = now)
+        assertEquals(listOf("fresh"), shown.map { it.id })
+    }
+
+    @Test
+    fun youtubeIdsAndNonYoutubeLinks() {
+        assertEquals("abc_12", youtubeVideoId("https://www.youtube.com/watch?v=abc_12"))
+        assertEquals("xyz", youtubeVideoId("https://youtu.be/xyz"))
+        assertEquals("short1", youtubeVideoId("https://www.youtube.com/shorts/short1"))
+        assertNull(youtubeVideoId("https://x.com/i/status/1"))
+    }
+
+    @Test
+    fun futurePublishDataSkipsNotification() {
+        assertTrue(isPublishAtInFuture((now + 5_000).toString(), now))
+        assertFalse(isPublishAtInFuture((now - 5_000).toString(), now))
+        assertFalse(isPublishAtInFuture(null, now))
+    }
+
+    @Test
+    fun removedSmallFontMapsToMedium() {
+        assertEquals(FontSizeId.Medium, FontSizeId.fromId("small"))
+        assertEquals(FontSizeId.Huge, FontSizeId.fromId("huge"))
+    }
+
+    private fun message(id: String = "m", publishedAt: Long, publishAt: Long? = null) = ChatMessage(
+        id = id,
+        botId = "ilan",
+        botName = "אילן",
+        publishedAt = publishedAt,
+        publishAt = publishAt,
+        content = "שלום",
+    )
+}

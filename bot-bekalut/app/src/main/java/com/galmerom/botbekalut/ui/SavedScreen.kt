@@ -1,0 +1,64 @@
+package com.galmerom.botbekalut.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.galmerom.botbekalut.domain.SavedSnippet
+import com.galmerom.botbekalut.domain.formatBroadcastStamp
+
+@Composable
+fun SavedScreen(
+    snippets: List<SavedSnippet>,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "חזרה")
+            }
+            Text("שמורים", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+        }
+        if (snippets.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("אין שמורים", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(snippets, key = { it.id }) { snippet ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(
+                            snippet.botName.ifBlank { snippet.botId },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            formatBroadcastStamp(snippet.savedAt),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(snippet.snippet, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+    }
+}
