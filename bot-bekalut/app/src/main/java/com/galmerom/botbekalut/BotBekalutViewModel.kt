@@ -77,7 +77,6 @@ data class UiState(
     val signingIn: Boolean = false,
     val authError: String? = null,
     val activeBotId: String? = null,
-    val showScheduled: Boolean = false,
 )
 
 class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
@@ -273,18 +272,21 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Session-only: show this bot's messages whose publish_at is still in the future, and say so. */
+    /**
+     * One shot: release every message that already exists with a future `publish_at`, on every bot.
+     * Parts created after this press follow their own `publish_at` until the next press.
+     */
     fun pullScheduledNow() {
-        _state.update { it.copy(showScheduled = true) }
-        val botId = _state.value.activeBotId
         val now = System.currentTimeMillis()
-        val upcoming = if (botId.isNullOrBlank()) {
-            emptyList()
-        } else {
-            messagesFor(botId).filter { !it.isReleased(now) }
+        val settings = _state.value.settings
+        val upcoming = _state.value.messages.count { message ->
+            message.displayAt() > (settings.clearedBefore[message.botId] ?: 0L) &&
+                !message.isReleased(now) &&
+                message.publishedAt > settings.pulledBefore
         }
+        updateSettings { it.copy(pulledBefore = now) }
         viewModelScope.launch {
-            _toasts.emit(if (upcoming.isNotEmpty()) "הוצגו ההודעות העתידיות" else "אין הודעות עתידיות")
+            _toasts.emit(if (upcoming > 0) "הוצגו ההודעות העתידיות" else "אין הודעות עתידיות")
         }
     }
 
@@ -319,7 +321,13 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearFeed(botId: String) {
-        val latest = releasedClearCursor(_state.value.messages, botId, System.currentTimeMillis()) ?: return
+        val now = System.currentTimeMillis()
+        val latest = releasedClearCursor(
+            _state.value.messages,
+            botId,
+            now,
+            _state.value.settings.pulledBefore,
+        ) ?: return
         updateSettings {
             it.copy(
                 clearedBefore = it.clearedBefore + (botId to maxOf(latest, it.clearedBefore[botId] ?: 0L)),
@@ -555,7 +563,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     private fun messagesFor(botId: String): List<ChatMessage> = visibleMessages(
         messages = _state.value.messages,
         clearedBefore = _state.value.settings.clearedBefore,
-        showFuture = _state.value.showScheduled,
+        pulledBefore = _state.value.settings.pulledBefore,
     ).filter { it.botId == botId }
 
     private fun syncTopics(settings: AppSettings) {

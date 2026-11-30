@@ -101,11 +101,11 @@ fun ChatPane(
     onShowAll: (String) -> Unit,
     onSaveSnippet: (ChatMessage, String) -> Unit,
 ) {
-    val shownMessages = remember(state.messages, state.settings.clearedBefore, state.showScheduled) {
+    val shownMessages = remember(state.messages, state.settings.clearedBefore, state.settings.pulledBefore) {
         visibleMessages(
             messages = state.messages,
             clearedBefore = state.settings.clearedBefore,
-            showFuture = state.showScheduled,
+            pulledBefore = state.settings.pulledBefore,
         )
     }
     val bots = visibleBots(
@@ -157,9 +157,15 @@ fun ChatPane(
         bots.getOrNull(pagerState.settledPage)?.let { onBotSettled(it.id) }
     }
     val current = bots.firstOrNull { it.id == activeId }
-    var scheduledBotId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.showScheduled) {
-        if (state.showScheduled && scheduledBotId == null) scheduledBotId = activeId
+    var pullReveal by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var sawStoredPull by remember { mutableStateOf(false) }
+    LaunchedEffect(state.settings.pulledBefore) {
+        if (!sawStoredPull) {
+            sawStoredPull = true
+            return@LaunchedEffect
+        }
+        val bot = activeId ?: return@LaunchedEffect
+        pullReveal = bot to state.settings.pulledBefore
     }
     Column(Modifier.fillMaxSize()) {
         BotTopBar(
@@ -206,7 +212,7 @@ fun ChatPane(
                     onSaveAnchor = onSaveAnchor,
                     onMarkRead = onMarkRead,
                     onSaveSnippet = onSaveSnippet,
-                    revealScheduled = scheduledBotId != null && bot.id == scheduledBotId,
+                    revealPullAt = pullReveal?.takeIf { it.first == bot.id }?.second ?: 0L,
                 )
             }
         }
@@ -295,7 +301,7 @@ private fun BotMessageList(
     onSaveAnchor: (String, String, Int) -> Unit,
     onMarkRead: (String) -> Unit,
     onSaveSnippet: (ChatMessage, String) -> Unit,
-    revealScheduled: Boolean,
+    revealPullAt: Long,
 ) {
     val rows = remember(messages) { buildChatRows(messages) }
     var appliedNonce by remember(botId) { mutableLongStateOf(0L) }
@@ -310,10 +316,8 @@ private fun BotMessageList(
             highlightId = null
         }
     }
-    var revealedScheduled by remember(botId) { mutableStateOf(false) }
-    LaunchedEffect(revealScheduled) {
-        if (!revealScheduled || revealedScheduled) return@LaunchedEffect
-        revealedScheduled = true
+    LaunchedEffect(revealPullAt) {
+        if (revealPullAt == 0L) return@LaunchedEffect
         val now = System.currentTimeMillis()
         val index = rows.indexOfFirst { row ->
             row is ChatRow.Message && !row.message.isReleased(now)

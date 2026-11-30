@@ -25,6 +25,8 @@ data class AppSettings(
     val scrollAnchors: Map<String, ScrollAnchor> = emptyMap(),
     val readCursors: Map<String, Long> = emptyMap(),
     val clearedBefore: Map<String, Long> = emptyMap(),
+    /** Creation time (`publishedAt`) at or before which a press of «משוך הכל עכשיו» released future parts. */
+    val pulledBefore: Long = 0L,
     val knownBots: List<KnownBot> = emptyList(),
     val askedNotificationPermission: Boolean = false,
     val updatedAt: Long = 0L,

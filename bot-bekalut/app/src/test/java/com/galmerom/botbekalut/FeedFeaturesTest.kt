@@ -28,7 +28,7 @@ class FeedFeaturesTest {
             listOf(waiting, ready),
             clearedBefore = emptyMap(),
             now = now,
-            showFuture = true,
+            pulledBefore = now,
         )
         assertEquals(listOf("m", "later"), pulled.map { it.id })
     }
@@ -42,7 +42,7 @@ class FeedFeaturesTest {
         assertEquals(part1.displayAt(), cursor)
         val cleared = mapOf("ilan" to cursor!!)
         assertTrue(visibleMessages(listOf(part1, part2), cleared, now = now).isEmpty())
-        val pulled = visibleMessages(listOf(part1, part2), cleared, now = now, showFuture = true)
+        val pulled = visibleMessages(listOf(part1, part2), cleared, now = now, pulledBefore = now)
         assertEquals(listOf("p2"), pulled.map { it.id })
         val later = part2.publishAt!!
         val shown = visibleMessages(listOf(part1, part2), cleared, now = later)
@@ -56,6 +56,39 @@ class FeedFeaturesTest {
             applyWindow = false,
         )
         assertTrue(buttons.single().hasUnread)
+    }
+
+    @Test
+    fun pulledBeforeReleasesAnExistingFuturePart() {
+        val waiting = message(id = "later", publishedAt = now - 5_000, publishAt = now + 60_000)
+        val shown = visibleMessages(
+            listOf(waiting),
+            clearedBefore = emptyMap(),
+            now = now,
+            pulledBefore = now,
+        )
+        assertEquals(listOf("later"), shown.map { it.id })
+        assertEquals(waiting.displayAt(), releasedClearCursor(listOf(waiting), "ilan", now, pulledBefore = now))
+    }
+
+    @Test
+    fun partCreatedAfterPullStaysHiddenUntilItsPublishAt() {
+        val pulledBefore = now
+        val createdLater = message(id = "new", publishedAt = now + 1_000, publishAt = now + 120_000)
+        val hidden = visibleMessages(
+            listOf(createdLater),
+            clearedBefore = emptyMap(),
+            now = now + 1_000,
+            pulledBefore = pulledBefore,
+        )
+        assertTrue(hidden.isEmpty())
+        val released = visibleMessages(
+            listOf(createdLater),
+            clearedBefore = emptyMap(),
+            now = createdLater.publishAt!!,
+            pulledBefore = pulledBefore,
+        )
+        assertEquals(listOf("new"), released.map { it.id })
     }
 
     @Test

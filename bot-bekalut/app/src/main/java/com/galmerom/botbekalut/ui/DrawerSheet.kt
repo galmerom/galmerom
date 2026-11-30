@@ -49,7 +49,6 @@ fun SideMenu(
     onPages: () -> Unit,
     onSaved: () -> Unit,
     onPullScheduled: () -> Unit,
-    showScheduled: Boolean,
     onSignOut: () -> Unit,
 ) {
     var editing by remember { mutableStateOf(false) }
@@ -153,7 +152,7 @@ fun SideMenu(
         }
         TextButton(onClick = onPullScheduled, modifier = Modifier.fillMaxWidth()) {
             Text(
-                if (showScheduled) "משוך הכל עכשיו  ✓" else "משוך הכל עכשיו",
+                "משוך הכל עכשיו",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.fillMaxWidth(),
             )

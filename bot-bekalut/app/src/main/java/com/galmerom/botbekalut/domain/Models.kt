@@ -110,15 +110,28 @@ fun stripBroadcastHeader(content: String): String {
 }
 
 /**
- * Latest [ChatMessage.displayAt] among messages of [botId] that are already released at [now].
- * «נקה» stores this. Unreleased split parts are left out so a later `publish_at` can still appear.
+ * Due on the clock, or created at or before a «משוך הכל עכשיו» press.
+ * [ChatMessage.publishedAt] is the creation time, so a part written after the press stays on its schedule.
  */
-fun releasedClearCursor(messages: List<ChatMessage>, botId: String, now: Long): Long? =
-    messages.filter { it.botId == botId && it.isReleased(now) }.maxOfOrNull { it.displayAt() }
+fun ChatMessage.releasedForFeed(now: Long, pulledBefore: Long): Boolean =
+    isReleased(now) || publishedAt <= pulledBefore
+
+/**
+ * Latest [ChatMessage.displayAt] among messages of [botId] that are released at [now],
+ * including parts a pull already released. «נקה» stores this. A later split part that was not
+ * pulled and is not due yet is left out, so it can still appear.
+ */
+fun releasedClearCursor(
+    messages: List<ChatMessage>,
+    botId: String,
+    now: Long,
+    pulledBefore: Long = 0L,
+): Long? =
+    messages.filter { it.botId == botId && it.releasedForFeed(now, pulledBefore) }.maxOfOrNull { it.displayAt() }
 
 /**
  * Hides messages the user cleared on this phone (`displayAt` at or before the cursor), hides parts
- * whose `publish_at` is still in the future (unless [showFuture]), strips the temporary bot header,
+ * that are not yet due and were created after [pulledBefore], strips the temporary bot header,
  * and orders by [ChatMessage.displayAt]. Comparing `displayAt` (not `publishedAt`) keeps a later
  * split part visible: parts share a creation time, and part 2/3 carry a later `publish_at`.
  */
@@ -126,12 +139,12 @@ fun visibleMessages(
     messages: List<ChatMessage>,
     clearedBefore: Map<String, Long>,
     now: Long = System.currentTimeMillis(),
-    showFuture: Boolean = false,
+    pulledBefore: Long = 0L,
 ): List<ChatMessage> =
     messages
         .filter { message ->
             message.displayAt() > (clearedBefore[message.botId] ?: 0L) &&
-                (showFuture || message.isReleased(now))
+                message.releasedForFeed(now, pulledBefore)
         }
         .map { message ->
             val stripped = stripBroadcastHeader(message.content)

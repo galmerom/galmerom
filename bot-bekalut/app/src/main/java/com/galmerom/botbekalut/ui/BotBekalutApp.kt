@@ -139,7 +139,6 @@ private fun ReadyPane(
                         viewModel.pullScheduledNow()
                         scope.launch { drawerState.close() }
                     },
-                    showScheduled = state.showScheduled,
                     onSignOut = {
                         scope.launch { drawerState.close() }
                         viewModel.signOut()
