@@ -36,10 +36,11 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -53,6 +54,7 @@ import com.galmerom.botbekalut.domain.ltrIsolate
 import com.galmerom.botbekalut.domain.parseInlines
 import com.galmerom.botbekalut.domain.tableColumnWidth
 import com.galmerom.botbekalut.domain.tableIsRtl
+import com.galmerom.botbekalut.domain.tableRowHeightPx
 
 @Composable
 fun MarkdownTable(
@@ -69,7 +71,7 @@ fun MarkdownTable(
     )
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    // One width per column, shared by every row, so the columns line up and cells never wrap.
+    // One width per column, shared by every row. Long text wraps inside that width.
     val widths = remember(table, style, density, maxFirstColumn, maxOtherColumn) {
         val columns = table.rows.maxOfOrNull { it.size } ?: 0
         List(columns) { column ->
@@ -87,6 +89,29 @@ fun MarkdownTable(
             val contentDp = with(density) { widest.toDp() }.value
             val maxDp = if (column == 0) maxFirstColumn.value else maxOtherColumn.value
             tableColumnWidth(contentDp, maxDp).dp
+        }
+    }
+    val rowHeights = remember(table, style, density, widths) {
+        val padPx = with(density) { 16.dp.roundToPx() }
+        table.rows.mapIndexed { rowIndex, row ->
+            val heights = row.mapIndexed { column, cell ->
+                val columnWidth = widths.getOrElse(column) { 96.dp }
+                val innerPx = with(density) { (columnWidth - 16.dp).roundToPx() }.coerceAtLeast(1)
+                val inlines = parseInlines(cell)
+                val plain = inlineDirectionSource(inlines).ifBlank { " " }
+                val weight = when {
+                    containsBold(inlines) -> FontWeight.Bold
+                    rowIndex == 0 -> FontWeight.SemiBold
+                    else -> FontWeight.Normal
+                }
+                measurer.measure(
+                    text = plain,
+                    style = style.copy(fontWeight = weight),
+                    softWrap = true,
+                    constraints = Constraints(maxWidth = innerPx),
+                ).size.height
+            }
+            with(density) { tableRowHeightPx(heights, padPx + 2).toDp() }
         }
     }
     val layout = if (remember(table) { tableIsRtl(table.rows) }) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -107,7 +132,7 @@ fun MarkdownTable(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+                        .height(rowHeights[index])
                         .background(background),
                 ) {
                     TableCell(
@@ -157,7 +182,7 @@ private fun TableCell(
             pop()
         }
     }
-    val direction = blockDirection(text)
+    val direction = blockDirection(inlineDirectionSource(inlines).ifBlank { text })
     val layout = if (direction == BlockDirection.Ltr) LayoutDirection.Ltr else LayoutDirection.Rtl
     val textDirection = if (direction == BlockDirection.Ltr) TextDirection.Ltr else TextDirection.Rtl
     CompositionLocalProvider(LocalLayoutDirection provides layout) {
@@ -166,16 +191,21 @@ private fun TableCell(
                 .width(width)
                 .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
                 .padding(horizontal = 8.dp, vertical = 8.dp),
-            contentAlignment = Alignment.CenterStart,
+            contentAlignment = Alignment.TopStart,
         ) {
             Text(
                 annotated,
                 style = style.copy(textDirection = textDirection, textAlign = TextAlign.Start),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                softWrap = false,
             )
         }
+    }
+}
+
+private fun containsBold(inlines: List<Inline>): Boolean = inlines.any { inline ->
+    when (inline) {
+        is Inline.Style -> inline.bold || containsBold(inline.children)
+        is Inline.Link -> containsBold(inline.children)
+        else -> false
     }
 }
 
@@ -187,9 +217,19 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
     inlines.forEach { inline ->
         when (inline) {
             is Inline.Text -> append(inline.value)
-            Inline.LineBreak -> append(" ")
+            Inline.LineBreak -> append("\n")
             is Inline.Code -> append(ltrIsolate(inline.value))
-            is Inline.Style -> appendInlinesForTable(inline.children, linkColor, context)
+            is Inline.Style -> {
+                pushStyle(
+                    SpanStyle(
+                        fontWeight = if (inline.bold) FontWeight.Bold else null,
+                        fontStyle = if (inline.italic) FontStyle.Italic else null,
+                        color = inline.color?.let { Color(it.argb) } ?: Color.Unspecified,
+                    ),
+                )
+                appendInlinesForTable(inline.children, linkColor, context)
+                pop()
+            }
             is Inline.Link -> {
                 withLink(
                     LinkAnnotation.Clickable(

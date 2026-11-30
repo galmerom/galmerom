@@ -5,6 +5,7 @@ import com.galmerom.botbekalut.domain.feedScrollProgress
 import com.galmerom.botbekalut.domain.feedThumbLength
 import com.galmerom.botbekalut.domain.tableColumnWidth
 import com.galmerom.botbekalut.domain.tableIsRtl
+import com.galmerom.botbekalut.domain.tableRowHeightPx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,6 +17,22 @@ class TableAndScrollbarTest {
         assertEquals(48f, tableColumnWidth(contentWidthDp = 5f, maxDp = 320f), 0.001f)
         assertEquals(100f + 18f, tableColumnWidth(contentWidthDp = 100f, maxDp = 320f), 0.001f)
         assertEquals(260f, tableColumnWidth(contentWidthDp = 900f, maxDp = 260f), 0.001f)
+    }
+
+    @Test
+    fun rowHeightIsTallestCellPlusPadding() {
+        assertEquals(40, tableRowHeightPx(listOf(10, 24, 8), verticalPaddingPx = 16))
+        assertEquals(16, tableRowHeightPx(emptyList(), verticalPaddingPx = 16))
+        assertEquals(24, tableRowHeightPx(listOf(24), verticalPaddingPx = 0))
+    }
+
+    @Test
+    fun colorMarkersDoNotFlipHebrewTableDirection() {
+        val rows = listOf(
+            listOf("{red}מניה{/red}", "{blue}מחיר{/blue}"),
+            listOf("{green}טסלה{/green}", "240"),
+        )
+        assertTrue(tableIsRtl(rows))
     }
 
     @Test

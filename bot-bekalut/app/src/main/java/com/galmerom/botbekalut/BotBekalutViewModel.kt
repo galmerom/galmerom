@@ -23,6 +23,9 @@ import com.galmerom.botbekalut.domain.mergeKnownBots
 import com.galmerom.botbekalut.domain.orderedCatalog
 import com.galmerom.botbekalut.domain.SavedSnippet
 import com.galmerom.botbekalut.domain.displayAt
+import com.galmerom.botbekalut.domain.isReleased
+import com.galmerom.botbekalut.domain.releasedClearCursor
+import com.galmerom.botbekalut.domain.snippetWithLinks
 import com.galmerom.botbekalut.domain.topicFor
 import com.galmerom.botbekalut.domain.visibleBots
 import com.galmerom.botbekalut.domain.visibleMessages
@@ -239,7 +242,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun markReadToEnd(botId: String) {
-        val latest = messagesFor(botId).maxOfOrNull { it.publishedAt } ?: return
+        val latest = messagesFor(botId).maxOfOrNull { it.displayAt() } ?: return
         val current = _state.value.settings.readCursors[botId] ?: 0L
         if (latest <= current) return
         updateSettings { it.copy(readCursors = it.readCursors + (botId to latest)) }
@@ -270,13 +273,23 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Session-only: also show messages whose publish_at is still in the future. */
+    /** Session-only: show this bot's messages whose publish_at is still in the future, and say so. */
     fun pullScheduledNow() {
         _state.update { it.copy(showScheduled = true) }
+        val botId = _state.value.activeBotId
+        val now = System.currentTimeMillis()
+        val upcoming = if (botId.isNullOrBlank()) {
+            emptyList()
+        } else {
+            messagesFor(botId).filter { !it.isReleased(now) }
+        }
+        viewModelScope.launch {
+            _toasts.emit(if (upcoming.isNotEmpty()) "הוצגו ההודעות העתידיות" else "אין הודעות עתידיות")
+        }
     }
 
     fun saveSnippet(message: ChatMessage, snippet: String) {
-        val text = snippet.trim()
+        val text = snippetWithLinks(message.content, snippet).trim()
         if (text.isEmpty() || _state.value.gate !is Gate.Ready) return
         viewModelScope.launch {
             val ok = runCatching {
@@ -306,7 +319,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearFeed(botId: String) {
-        val latest = _state.value.messages.filter { it.botId == botId }.maxOfOrNull { it.publishedAt } ?: return
+        val latest = releasedClearCursor(_state.value.messages, botId, System.currentTimeMillis()) ?: return
         updateSettings {
             it.copy(
                 clearedBefore = it.clearedBefore + (botId to maxOf(latest, it.clearedBefore[botId] ?: 0L)),
@@ -496,7 +509,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         val messages = messagesFor(botId)
         if (messages.isEmpty()) return
         val cursor = _state.value.settings.readCursors[botId] ?: 0L
-        val firstUnread = messages.firstOrNull { it.publishedAt > cursor }
+        val firstUnread = messages.firstOrNull { it.displayAt() > cursor }
         val anchor = _state.value.settings.scrollAnchors[botId]
         _scroll.value = when {
             firstUnread != null -> ScrollCommand(botId, firstUnread.id, highlight = true, offset = 0, nonce = System.nanoTime())

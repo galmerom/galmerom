@@ -110,8 +110,17 @@ fun stripBroadcastHeader(content: String): String {
 }
 
 /**
- * Hides messages the user cleared on this phone, hides parts whose `publish_at` is still in the
- * future (unless [showFuture]), strips the temporary bot header, and orders by [ChatMessage.displayAt].
+ * Latest [ChatMessage.displayAt] among messages of [botId] that are already released at [now].
+ * «נקה» stores this. Unreleased split parts are left out so a later `publish_at` can still appear.
+ */
+fun releasedClearCursor(messages: List<ChatMessage>, botId: String, now: Long): Long? =
+    messages.filter { it.botId == botId && it.isReleased(now) }.maxOfOrNull { it.displayAt() }
+
+/**
+ * Hides messages the user cleared on this phone (`displayAt` at or before the cursor), hides parts
+ * whose `publish_at` is still in the future (unless [showFuture]), strips the temporary bot header,
+ * and orders by [ChatMessage.displayAt]. Comparing `displayAt` (not `publishedAt`) keeps a later
+ * split part visible: parts share a creation time, and part 2/3 carry a later `publish_at`.
  */
 fun visibleMessages(
     messages: List<ChatMessage>,
@@ -121,7 +130,7 @@ fun visibleMessages(
 ): List<ChatMessage> =
     messages
         .filter { message ->
-            message.publishedAt > (clearedBefore[message.botId] ?: 0L) &&
+            message.displayAt() > (clearedBefore[message.botId] ?: 0L) &&
                 (showFuture || message.isReleased(now))
         }
         .map { message ->

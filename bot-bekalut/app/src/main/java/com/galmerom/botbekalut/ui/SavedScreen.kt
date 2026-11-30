@@ -54,7 +54,12 @@ fun SavedScreen(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Text(snippet.snippet, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
+                        MarkdownBlocks(
+                            markdown = snippet.snippet,
+                            onImage = { _, _ -> },
+                            onTable = {},
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        )
                     }
                     HorizontalDivider()
                 }

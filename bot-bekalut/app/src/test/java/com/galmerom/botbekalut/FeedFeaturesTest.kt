@@ -2,7 +2,10 @@ package com.galmerom.botbekalut
 
 import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.FontSizeId
+import com.galmerom.botbekalut.domain.displayAt
 import com.galmerom.botbekalut.domain.isPublishAtInFuture
+import com.galmerom.botbekalut.domain.releasedClearCursor
+import com.galmerom.botbekalut.domain.visibleBots
 import com.galmerom.botbekalut.domain.visibleMessages
 import com.galmerom.botbekalut.domain.youtubeVideoId
 import org.junit.Assert.assertEquals
@@ -28,6 +31,31 @@ class FeedFeaturesTest {
             showFuture = true,
         )
         assertEquals(listOf("m", "later"), pulled.map { it.id })
+    }
+
+    @Test
+    fun clearAfterPartOneStillShowsPartTwoWhenItIsReleased() {
+        val created = now - 10_000
+        val part1 = message(id = "p1", publishedAt = created, publishAt = null)
+        val part2 = message(id = "p2", publishedAt = created, publishAt = now + 60_000)
+        val cursor = releasedClearCursor(listOf(part1, part2), "ilan", now)
+        assertEquals(part1.displayAt(), cursor)
+        val cleared = mapOf("ilan" to cursor!!)
+        assertTrue(visibleMessages(listOf(part1, part2), cleared, now = now).isEmpty())
+        val pulled = visibleMessages(listOf(part1, part2), cleared, now = now, showFuture = true)
+        assertEquals(listOf("p2"), pulled.map { it.id })
+        val later = part2.publishAt!!
+        val shown = visibleMessages(listOf(part1, part2), cleared, now = later)
+        assertEquals(listOf("p2"), shown.map { it.id })
+        assertTrue(shown.single().displayAt() > cursor)
+        val buttons = visibleBots(
+            messages = shown,
+            order = listOf("ilan"),
+            readCursors = mapOf("ilan" to cursor),
+            now = later,
+            applyWindow = false,
+        )
+        assertTrue(buttons.single().hasUnread)
     }
 
     @Test

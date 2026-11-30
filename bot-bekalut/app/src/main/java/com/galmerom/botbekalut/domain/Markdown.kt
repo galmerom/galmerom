@@ -1,9 +1,22 @@
 package com.galmerom.botbekalut.domain
 
+/** Readable on the light backgrounds of every theme. There is no dark mode. */
+enum class MarkerColor(val argb: Long) {
+    Red(0xFFC62828),
+    Green(0xFF2E7D32),
+    Blue(0xFF1565C0),
+    Pink(0xFFAD1457),
+}
+
 sealed interface Inline {
     data class Text(val value: String) : Inline
     data class Code(val value: String) : Inline
-    data class Style(val bold: Boolean, val italic: Boolean, val children: List<Inline>) : Inline
+    data class Style(
+        val bold: Boolean,
+        val italic: Boolean,
+        val children: List<Inline>,
+        val color: MarkerColor? = null,
+    ) : Inline
     data class Link(val children: List<Inline>, val url: String) : Inline
     data object LineBreak : Inline
 }
@@ -170,6 +183,69 @@ private fun inlinesToPlain(inlines: List<Inline>): String = buildString {
     walk(inlines)
 }
 
+private val COLOR_MARKERS = mapOf(
+    "אדום" to MarkerColor.Red,
+    "red" to MarkerColor.Red,
+    "ירוק" to MarkerColor.Green,
+    "green" to MarkerColor.Green,
+    "כחול" to MarkerColor.Blue,
+    "blue" to MarkerColor.Blue,
+    "ורוד" to MarkerColor.Pink,
+    "pink" to MarkerColor.Pink,
+)
+
+private fun markerColor(raw: String): MarkerColor? {
+    val name = raw.trim()
+    if (name.isEmpty()) return null
+    return COLOR_MARKERS[name] ?: COLOR_MARKERS[name.lowercase()]
+}
+
+private class ColorSpan(val color: MarkerColor, val bodyStart: Int, val bodyEnd: Int, val resume: Int)
+
+/** A closed `{red}` / `{אדום}` span. Unknown or unclosed markers return null so they stay as text. */
+private fun takeColorSpan(input: String, index: Int): ColorSpan? {
+    if (input.getOrNull(index) != '{') return null
+    val nameEnd = input.indexOf('}', index + 1)
+    if (nameEnd < 0) return null
+    val name = input.substring(index + 1, nameEnd).trim()
+    if (name.isEmpty() || name.startsWith("/")) return null
+    val color = markerColor(name) ?: return null
+    val closer = findColorCloser(input, nameEnd + 1, color) ?: return null
+    return ColorSpan(color, nameEnd + 1, closer.first, closer.second)
+}
+
+/** Index of the matching closer and the index just after it. Nested markers of the same color count. */
+private fun findColorCloser(input: String, from: Int, color: MarkerColor): Pair<Int, Int>? {
+    var index = from
+    var depth = 1
+    while (index < input.length) {
+        if (input[index] == '\\' && index + 1 < input.length) {
+            index += 2
+            continue
+        }
+        if (input[index] == '{') {
+            val end = input.indexOf('}', index + 1)
+            if (end > index) {
+                val token = input.substring(index + 1, end).trim()
+                val closing = token.startsWith("/")
+                val named = markerColor(if (closing) token.substring(1) else token)
+                if (named == color) {
+                    if (closing) {
+                        depth--
+                        if (depth == 0) return index to (end + 1)
+                    } else {
+                        depth++
+                    }
+                    index = end + 1
+                    continue
+                }
+            }
+        }
+        index++
+    }
+    return null
+}
+
 internal fun parseInlines(input: String): List<Inline> {
     val out = mutableListOf<Inline>()
     val buffer = StringBuilder()
@@ -227,6 +303,20 @@ internal fun parseInlines(input: String): List<Inline> {
                 flush()
                 out += link.first
                 index = link.second
+                continue
+            }
+        }
+        if (char == '{') {
+            val span = takeColorSpan(input, index)
+            if (span != null) {
+                flush()
+                out += Inline.Style(
+                    bold = false,
+                    italic = false,
+                    children = parseInlines(input.substring(span.bodyStart, span.bodyEnd)),
+                    color = span.color,
+                )
+                index = span.resume
                 continue
             }
         }

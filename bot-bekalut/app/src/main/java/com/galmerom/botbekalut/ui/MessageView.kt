@@ -52,6 +52,7 @@ import com.galmerom.botbekalut.domain.blockDirection
 import com.galmerom.botbekalut.domain.inlineDirectionSource
 import com.galmerom.botbekalut.domain.ltrIsolate
 import com.galmerom.botbekalut.domain.parseMarkdown
+import com.galmerom.botbekalut.domain.snippetWithLinks
 import com.galmerom.botbekalut.domain.splitInlineLines
 
 @Composable
@@ -244,6 +245,7 @@ private fun AnnotatedString.Builder.appendInlines(
                     SpanStyle(
                         fontWeight = if (inline.bold) FontWeight.Bold else null,
                         fontStyle = if (inline.italic) FontStyle.Italic else null,
+                        color = inline.color?.let { Color(it.argb) } ?: Color.Unspecified,
                     ),
                 )
                 appendInlines(inline.children, linkColor, open)
@@ -270,6 +272,10 @@ private fun AnnotatedString.Builder.appendInlines(
         }
     }
 }
+
+/** Selected labels plus each link rewritten as `[text](url)`, so «שמור» does not drop the URL. */
+fun selectionSnippet(content: String, selectedTexts: List<String>): String =
+    snippetWithLinks(content, selectedTexts.joinToString("\n"))
 
 fun copyPlainText(context: Context, text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return

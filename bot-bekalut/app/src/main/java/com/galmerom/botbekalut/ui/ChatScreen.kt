@@ -74,6 +74,7 @@ import com.galmerom.botbekalut.domain.messageIdNear
 import com.galmerom.botbekalut.domain.messagePlainText
 import com.galmerom.botbekalut.domain.parseMarkdown
 import com.galmerom.botbekalut.domain.displayAt
+import com.galmerom.botbekalut.domain.isReleased
 import com.galmerom.botbekalut.domain.visibleBots
 import com.galmerom.botbekalut.domain.visibleMessages
 import com.galmerom.botbekalut.domain.formatBroadcastStamp
@@ -156,6 +157,10 @@ fun ChatPane(
         bots.getOrNull(pagerState.settledPage)?.let { onBotSettled(it.id) }
     }
     val current = bots.firstOrNull { it.id == activeId }
+    var scheduledBotId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.showScheduled) {
+        if (state.showScheduled && scheduledBotId == null) scheduledBotId = activeId
+    }
     Column(Modifier.fillMaxSize()) {
         BotTopBar(
             bots = bots,
@@ -201,6 +206,7 @@ fun ChatPane(
                     onSaveAnchor = onSaveAnchor,
                     onMarkRead = onMarkRead,
                     onSaveSnippet = onSaveSnippet,
+                    revealScheduled = scheduledBotId != null && bot.id == scheduledBotId,
                 )
             }
         }
@@ -289,6 +295,7 @@ private fun BotMessageList(
     onSaveAnchor: (String, String, Int) -> Unit,
     onMarkRead: (String) -> Unit,
     onSaveSnippet: (ChatMessage, String) -> Unit,
+    revealScheduled: Boolean,
 ) {
     val rows = remember(messages) { buildChatRows(messages) }
     var appliedNonce by remember(botId) { mutableLongStateOf(0L) }
@@ -302,6 +309,16 @@ private fun BotMessageList(
             delay(1_500)
             highlightId = null
         }
+    }
+    var revealedScheduled by remember(botId) { mutableStateOf(false) }
+    LaunchedEffect(revealScheduled) {
+        if (!revealScheduled || revealedScheduled) return@LaunchedEffect
+        revealedScheduled = true
+        val now = System.currentTimeMillis()
+        val index = rows.indexOfFirst { row ->
+            row is ChatRow.Message && !row.message.isReleased(now)
+        }
+        if (index >= 0) listState.scrollToItem(index)
     }
     LaunchedEffect(scroll?.nonce, rows.size) {
         val command = scroll ?: return@LaunchedEffect
@@ -448,7 +465,7 @@ private fun MessageBubble(
                     close()
                 }
                 item(key = SaveSnippetKey, label = "שמור") {
-                    val snippet = selectionState.selectedTexts.joinToString("\n") { it.text }.trim()
+                    val snippet = selectionSnippet(message.content, selectionState.selectedTexts.map { it.text })
                     if (snippet.isNotBlank()) onSaveSnippet(snippet)
                     close()
                 }
