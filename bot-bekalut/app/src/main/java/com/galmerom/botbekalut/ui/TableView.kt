@@ -1,10 +1,12 @@
 package com.galmerom.botbekalut.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.Alignment
@@ -30,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -54,7 +58,6 @@ import com.galmerom.botbekalut.domain.ltrIsolate
 import com.galmerom.botbekalut.domain.parseInlines
 import com.galmerom.botbekalut.domain.tableColumnWidth
 import com.galmerom.botbekalut.domain.tableIsRtl
-import com.galmerom.botbekalut.domain.tableRowHeightPx
 
 @Composable
 fun MarkdownTable(
@@ -91,29 +94,6 @@ fun MarkdownTable(
             tableColumnWidth(contentDp, maxDp).dp
         }
     }
-    val rowHeights = remember(table, style, density, widths) {
-        val padPx = with(density) { 16.dp.roundToPx() }
-        table.rows.mapIndexed { rowIndex, row ->
-            val heights = row.mapIndexed { column, cell ->
-                val columnWidth = widths.getOrElse(column) { 96.dp }
-                val innerPx = with(density) { (columnWidth - 16.dp).roundToPx() }.coerceAtLeast(1)
-                val inlines = parseInlines(cell)
-                val plain = inlineDirectionSource(inlines).ifBlank { " " }
-                val weight = when {
-                    containsBold(inlines) -> FontWeight.Bold
-                    rowIndex == 0 -> FontWeight.SemiBold
-                    else -> FontWeight.Normal
-                }
-                measurer.measure(
-                    text = plain,
-                    style = style.copy(fontWeight = weight),
-                    softWrap = true,
-                    constraints = Constraints(maxWidth = innerPx),
-                ).size.height
-            }
-            with(density) { tableRowHeightPx(heights, padPx + 2).toDp() }
-        }
-    }
     val layout = if (remember(table) { tableIsRtl(table.rows) }) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalLayoutDirection provides layout) {
         Column(
@@ -124,42 +104,97 @@ fun MarkdownTable(
                 .clickable(onClick = onOpen),
         ) {
             table.rows.forEachIndexed { index, row ->
-                val background = when {
-                    index == 0 -> MaterialTheme.colorScheme.primaryContainer
-                    index % 2 == 0 -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                    else -> MaterialTheme.colorScheme.surface
-                }
+                MeasuredTableRow(
+                    row = row,
+                    header = index == 0,
+                    zebra = index % 2 == 0,
+                    widths = widths,
+                    scroll = scroll,
+                    style = style,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * One table row shared by the bubble and the full-screen view.
+ * Cells are measured at their real column width with unbounded height, then placed in a row
+ * of that height, so wrapped text is not clipped back down to a single line.
+ */
+@Composable
+private fun MeasuredTableRow(
+    row: List<String>,
+    header: Boolean,
+    zebra: Boolean,
+    widths: List<Dp>,
+    scroll: ScrollState,
+    style: androidx.compose.ui.text.TextStyle,
+) {
+    val background = when {
+        header -> MaterialTheme.colorScheme.primaryContainer
+        zebra -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        else -> MaterialTheme.colorScheme.surface
+    }
+    SubcomposeLayout(Modifier.fillMaxWidth().background(background)) { constraints ->
+        val cellConstraints = List(row.size) { column ->
+            val widthPx = widths.getOrElse(column) { 96.dp }.roundToPx().coerceAtLeast(1)
+            Constraints(minWidth = widthPx, maxWidth = widthPx, maxHeight = Constraints.Infinity)
+        }
+        val measured = subcompose("measure") {
+            row.forEachIndexed { column, text ->
+                TableCell(
+                    text = text,
+                    header = header,
+                    width = widths.getOrElse(column) { 96.dp },
+                    style = style,
+                )
+            }
+        }.mapIndexed { column, measurable ->
+            measurable.measure(cellConstraints[column])
+        }
+        val rowHeight = (measured.maxOfOrNull { it.height } ?: 0) + 2
+        val rowHeightDp = rowHeight.toDp()
+        val widthBound = when {
+            constraints.hasBoundedWidth -> constraints.maxWidth
+            else -> widths.sumOf { it.roundToPx() }.coerceAtLeast(1)
+        }
+        val rowPlaceable = subcompose("place") {
+            Row(Modifier.fillMaxWidth().height(rowHeightDp)) {
+                TableCell(
+                    text = row.firstOrNull().orEmpty(),
+                    header = header,
+                    width = widths.getOrElse(0) { 96.dp },
+                    modifier = Modifier.fillMaxHeight(),
+                    style = style,
+                )
                 Row(
                     Modifier
-                        .fillMaxWidth()
-                        .height(rowHeights[index])
-                        .background(background),
+                        .weight(1f)
+                        .horizontalScroll(scroll)
+                        .fillMaxHeight(),
                 ) {
-                    TableCell(
-                        text = row.firstOrNull().orEmpty(),
-                        header = index == 0,
-                        width = widths.getOrElse(0) { 96.dp },
-                        modifier = Modifier.fillMaxHeight(),
-                        style = style,
-                    )
-                    Row(
-                        Modifier
-                            .weight(1f)
-                            .horizontalScroll(scroll)
-                            .fillMaxHeight(),
-                    ) {
-                        row.drop(1).forEachIndexed { offset, cell ->
-                            TableCell(
-                                text = cell,
-                                header = index == 0,
-                                width = widths.getOrElse(offset + 1) { 96.dp },
-                                modifier = Modifier.fillMaxHeight(),
-                                style = style,
-                            )
-                        }
+                    row.drop(1).forEachIndexed { offset, cell ->
+                        TableCell(
+                            text = cell,
+                            header = header,
+                            width = widths.getOrElse(offset + 1) { 96.dp },
+                            modifier = Modifier.fillMaxHeight(),
+                            style = style,
+                        )
                     }
                 }
             }
+        }.first().measure(
+            Constraints(
+                minWidth = 0,
+                maxWidth = widthBound,
+                minHeight = rowHeight,
+                maxHeight = rowHeight,
+            ),
+        )
+        layout(rowPlaceable.width, rowPlaceable.height) {
+            rowPlaceable.place(0, 0)
         }
     }
 }
@@ -195,17 +230,13 @@ private fun TableCell(
         ) {
             Text(
                 annotated,
+                modifier = Modifier.fillMaxWidth(),
                 style = style.copy(textDirection = textDirection, textAlign = TextAlign.Start),
+                softWrap = true,
+                overflow = TextOverflow.Visible,
+                maxLines = Int.MAX_VALUE,
             )
         }
-    }
-}
-
-private fun containsBold(inlines: List<Inline>): Boolean = inlines.any { inline ->
-    when (inline) {
-        is Inline.Style -> inline.bold || containsBold(inline.children)
-        is Inline.Link -> containsBold(inline.children)
-        else -> false
     }
 }
 
@@ -267,13 +298,14 @@ fun FullscreenTable(table: Block.Table, onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) {
                 Text("סגירה", style = MaterialTheme.typography.titleMedium)
             }
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                MarkdownTable(table = table, onOpen = {}, maxFirstColumn = 360.dp, maxOtherColumn = 480.dp)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    Modifier
+                        .width(maxWidth)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    MarkdownTable(table = table, onOpen = {}, maxFirstColumn = 360.dp, maxOtherColumn = 480.dp)
+                }
             }
         }
     }
