@@ -9,6 +9,15 @@ data class ChatImage(
 )
 
 @Serializable
+data class ChatVideo(
+    val url: String = "",
+    val driveId: String = "",
+    val pageUrl: String = "",
+    val thumbUrl: String = "",
+    val name: String = "",
+)
+
+@Serializable
 data class ChatMessage(
     val id: String = "",
     val botId: String = "",
@@ -19,6 +28,8 @@ data class ChatMessage(
     val publishedAt: Long = 0L,
     val content: String = "",
     val images: List<ChatImage> = emptyList(),
+    /** Firestore `videos`. Empty on older documents; a direct `video_url` is mirrored into one item. */
+    val videos: List<ChatVideo> = emptyList(),
     val sourceMessageId: String? = null,
     /** Firestore `video_url`. A link only (YouTube, X, or another https URL). */
     val videoUrl: String? = null,

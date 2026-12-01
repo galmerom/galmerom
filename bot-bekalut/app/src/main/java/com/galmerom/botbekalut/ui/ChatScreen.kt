@@ -73,8 +73,12 @@ import com.galmerom.botbekalut.domain.buildChatRows
 import com.galmerom.botbekalut.domain.messageIdNear
 import com.galmerom.botbekalut.domain.messagePlainText
 import com.galmerom.botbekalut.domain.parseMarkdown
+import com.galmerom.botbekalut.domain.VideoSegment
 import com.galmerom.botbekalut.domain.displayAt
+import com.galmerom.botbekalut.domain.isDirectVideo
 import com.galmerom.botbekalut.domain.isReleased
+import com.galmerom.botbekalut.domain.splitByVideoMarkers
+import com.galmerom.botbekalut.domain.stripVideoMarkers
 import com.galmerom.botbekalut.domain.visibleBots
 import com.galmerom.botbekalut.domain.visibleMessages
 import com.galmerom.botbekalut.domain.formatBroadcastStamp
@@ -157,6 +161,7 @@ fun ChatPane(
         bots.getOrNull(pagerState.settledPage)?.let { onBotSettled(it.id) }
     }
     val current = bots.firstOrNull { it.id == activeId }
+    var playingVideo by remember { mutableStateOf<String?>(null) }
     var pullReveal by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var sawStoredPull by remember { mutableStateOf(false) }
     LaunchedEffect(state.settings.pulledBefore) {
@@ -213,6 +218,8 @@ fun ChatPane(
                     onMarkRead = onMarkRead,
                     onSaveSnippet = onSaveSnippet,
                     revealPullAt = pullReveal?.takeIf { it.first == bot.id }?.second ?: 0L,
+                    playingVideo = playingVideo,
+                    onPlayVideo = { playingVideo = it },
                 )
             }
         }
@@ -302,6 +309,8 @@ private fun BotMessageList(
     onMarkRead: (String) -> Unit,
     onSaveSnippet: (ChatMessage, String) -> Unit,
     revealPullAt: Long,
+    playingVideo: String?,
+    onPlayVideo: (String) -> Unit,
 ) {
     val rows = remember(messages) { buildChatRows(messages) }
     var appliedNonce by remember(botId) { mutableLongStateOf(0L) }
@@ -389,6 +398,8 @@ private fun BotMessageList(
                             onImage = { alt, url -> zoom = alt to url },
                             onTable = { table = it },
                             onSaveSnippet = { text -> onSaveSnippet(row.message, text) },
+                            playingVideo = playingVideo,
+                            onPlayVideo = onPlayVideo,
                         )
                     }
                 }
@@ -419,6 +430,8 @@ private fun MessageBubble(
     onImage: (String, String) -> Unit,
     onTable: (Block.Table) -> Unit,
     onSaveSnippet: (String) -> Unit,
+    playingVideo: String?,
+    onPlayVideo: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val background by animateColorAsState(
@@ -426,7 +439,11 @@ private fun MessageBubble(
         animationSpec = tween(400),
         label = "highlight",
     )
-    val plain = remember(message) { messagePlainText(message) }
+    val visibleContent = remember(message.content) { stripVideoMarkers(message.content) }
+    val plain = remember(visibleContent, message.images) { messagePlainText(message.copy(content = visibleContent)) }
+    val segments = remember(message.content, message.videos.size) {
+        splitByVideoMarkers(message.content, message.videos.size)
+    }
     val selectionState = rememberSelectionState()
     val inlineImages = remember(message.content) {
         parseMarkdown(message.content).filterIsInstance<Block.Image>().map { it.url }.toSet()
@@ -475,19 +492,46 @@ private fun MessageBubble(
                     close()
                 }
                 item(key = SaveSnippetKey, label = "שמור") {
-                    val snippet = selectionSnippet(message.content, selectionState.selectedTexts.map { it.text })
+                    val snippet = selectionSnippet(visibleContent, selectionState.selectedTexts.map { it.text })
                     if (snippet.isNotBlank()) onSaveSnippet(snippet)
                     close()
                 }
             },
         ) {
             Column {
-                MarkdownBlocks(markdown = message.content, onImage = onImage, onTable = onTable)
+                segments.forEach { segment ->
+                    when (segment) {
+                        is VideoSegment.Text -> if (segment.markdown.isNotBlank()) {
+                            MarkdownBlocks(markdown = segment.markdown, onImage = onImage, onTable = onTable)
+                        }
+                        is VideoSegment.Video -> {
+                            val clip = message.videos.getOrNull(segment.index) ?: return@forEach
+                            if (isDirectVideo(clip.url)) {
+                                InlineVideo(
+                                    video = clip,
+                                    playbackKey = "${message.id}:${segment.index}",
+                                    activeKey = playingVideo,
+                                    onActivate = onPlayVideo,
+                                )
+                            } else {
+                                val link = clip.pageUrl.ifBlank { clip.url }
+                                if (link.isNotBlank()) VideoPreview(link)
+                            }
+                        }
+                    }
+                }
                 message.images.filter { it.url.isNotBlank() && it.url !in inlineImages }.forEach { image ->
                     ChatImage(url = image.url, alt = image.alt, onClick = { onImage(image.alt, image.url) })
                 }
             }
         }
-        message.videoUrl?.let { VideoPreview(it) }
+        val legacy = message.videoUrl
+        if (
+            !legacy.isNullOrBlank() &&
+            !isDirectVideo(legacy) &&
+            message.videos.none { it.url == legacy || it.pageUrl == legacy }
+        ) {
+            VideoPreview(legacy)
+        }
     }
 }

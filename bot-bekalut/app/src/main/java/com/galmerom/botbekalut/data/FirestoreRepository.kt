@@ -7,6 +7,8 @@ import com.galmerom.botbekalut.domain.DISPLAY_WINDOW_MS
 import com.galmerom.botbekalut.domain.MESSAGE_RETENTION_MS
 import com.galmerom.botbekalut.domain.PageEntry
 import com.galmerom.botbekalut.domain.SavedSnippet
+import com.galmerom.botbekalut.domain.ChatVideo
+import com.galmerom.botbekalut.domain.isDirectVideo
 import com.galmerom.botbekalut.domain.parseWeather
 import com.galmerom.botbekalut.domain.prepareMessages
 import com.google.firebase.Timestamp
@@ -174,6 +176,7 @@ private fun DocumentSnapshot.toMessage(): ChatMessage? {
         publishedAt = publishedAt,
         content = getString("content").orEmpty(),
         images = readImages(get("images")),
+        videos = readVideos(get("videos"), getString("video_url")),
         sourceMessageId = getString("sourceMessageId"),
         videoUrl = getString("video_url")?.takeIf { it.isNotBlank() },
         publishAt = epochField("publish_at"),
@@ -213,6 +216,25 @@ private fun DocumentSnapshot.toSaved(): SavedSnippet? {
         messageId = getString("messageId").orEmpty(),
     )
 }
+
+private fun readVideos(raw: Any?, legacyUrl: String?): List<ChatVideo> {
+    val parsed = (raw as? List<*>).orEmpty().mapNotNull { item ->
+        val map = item as? Map<*, *> ?: return@mapNotNull null
+        val video = ChatVideo(
+            url = map.string("url"),
+            driveId = map.string("drive_id"),
+            pageUrl = map.string("page_url"),
+            thumbUrl = map.string("thumb_url"),
+            name = map.string("name"),
+        )
+        if (video.url.isBlank() && video.pageUrl.isBlank() && video.driveId.isBlank()) null else video
+    }
+    if (parsed.isNotEmpty()) return parsed
+    val legacy = legacyUrl?.takeIf { it.isNotBlank() && isDirectVideo(it) } ?: return emptyList()
+    return listOf(ChatVideo(url = legacy))
+}
+
+private fun Map<*, *>.string(key: String): String = this[key] as? String ?: ""
 
 private fun readImages(raw: Any?): List<ChatImage> {
     val list = raw as? List<*> ?: return emptyList()
