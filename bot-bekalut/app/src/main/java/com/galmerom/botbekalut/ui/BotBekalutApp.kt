@@ -166,6 +166,7 @@ private fun ReadyPane(
                     SavedScreen(
                         snippets = saved,
                         onBack = { showSaved = false },
+                        onDelete = viewModel::deleteSaved,
                         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                     )
                 } else if (showPages) {

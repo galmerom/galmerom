@@ -130,6 +130,11 @@ class FirestoreRepository {
         return prepareMessages(snap.documents.mapNotNull { it.toMessage() }, now, MESSAGE_RETENTION_MS)
     }
 
+    suspend fun deleteSaved(id: String) {
+        if (id.isBlank()) return
+        db.collection("saved").document(id).delete().await()
+    }
+
     suspend fun loadSaved(): List<SavedSnippet> {
         val snap = db.collection("saved").get().await()
         return snap.documents.mapNotNull { it.toSaved() }.sortedByDescending { it.savedAt }

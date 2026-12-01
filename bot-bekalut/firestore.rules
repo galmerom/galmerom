@@ -18,8 +18,8 @@ service cloud.firestore {
     }
 
     match /saved/{id} {
-      allow read, create: if isAllowedUser();
-      allow update, delete: if false;
+      allow read, create, delete: if isAllowedUser();
+      allow update: if false;
     }
 
     match /users/{userId}/fcmTokens/{tokenId} {

@@ -73,7 +73,7 @@ Exists if the user hid that page. Unhide = delete the doc.
 
 ## `saved/{id}`
 
-Snippets the reader saved from a text selection. No TTL and no delete in the app. The client may create and read; it does not update or delete.
+Snippets the reader saved from a text selection. No TTL. The client may create, read, and delete; it does not update.
 
 Fields:
 

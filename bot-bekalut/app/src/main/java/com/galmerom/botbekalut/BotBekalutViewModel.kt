@@ -312,6 +312,19 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun deleteSaved(snippet: SavedSnippet) {
+        if (snippet.id.isBlank() || _state.value.gate !is Gate.Ready) return
+        viewModelScope.launch {
+            val ok = runCatching { repo.deleteSaved(snippet.id) }.isSuccess
+            if (ok) {
+                _toasts.emit("נמחק")
+                reloadSaved()
+            } else {
+                _toasts.emit("לא הצלחתי למחוק")
+            }
+        }
+    }
+
     fun reloadSaved() {
         if (_state.value.gate !is Gate.Ready) return
         viewModelScope.launch {
