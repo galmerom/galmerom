@@ -7,6 +7,7 @@ import com.galmerom.botbekalut.domain.DISPLAY_WINDOW_MS
 import com.galmerom.botbekalut.domain.MESSAGE_RETENTION_MS
 import com.galmerom.botbekalut.domain.PageEntry
 import com.galmerom.botbekalut.domain.SavedSnippet
+import com.galmerom.botbekalut.domain.parseWeather
 import com.galmerom.botbekalut.domain.prepareMessages
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
@@ -179,6 +180,7 @@ private fun DocumentSnapshot.toMessage(): ChatMessage? {
         groupId = getString("group_id")?.takeIf { it.isNotBlank() },
         partIndex = intField("part_index"),
         partCount = intField("part_count"),
+        weather = parseWeather(get("weather")),
     )
 }
 

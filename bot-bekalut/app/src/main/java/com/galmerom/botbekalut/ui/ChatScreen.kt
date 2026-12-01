@@ -460,6 +460,12 @@ private fun MessageBubble(
                 )
             }
         }
+        message.weather?.let { weather ->
+            WeatherCardView(
+                weather,
+                Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
+            )
+        }
         SelectionContainer(
             state = selectionState,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).appendTextContextMenuComponents {

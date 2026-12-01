@@ -30,6 +30,40 @@ data class ChatMessage(
     val partIndex: Int? = null,
     /** Firestore `part_count`. */
     val partCount: Int? = null,
+    /** Firestore `weather`. Null on older documents. */
+    val weather: WeatherCard? = null,
+)
+
+@Serializable
+data class WeatherNow(
+    val temp: Double? = null,
+    val feels: Double? = null,
+    val humidity: Int? = null,
+    val windKmh: Double? = null,
+    val code: Int? = null,
+)
+
+@Serializable
+data class WeatherDay(
+    val max: Double? = null,
+    val min: Double? = null,
+    val rainPct: Int? = null,
+)
+
+@Serializable
+data class WeatherHour(
+    val h: Int = 0,
+    val code: Int? = null,
+    val temp: Double? = null,
+    val rainPct: Int? = null,
+)
+
+@Serializable
+data class WeatherCard(
+    val place: String = "",
+    val now: WeatherNow = WeatherNow(),
+    val day: WeatherDay = WeatherDay(),
+    val hours: List<WeatherHour> = emptyList(),
 )
 
 @Serializable

@@ -22,6 +22,7 @@ Fields:
 - `images` (array of maps, optional): `{ "url": string, "alt": string }`.
 - `sourceMessageId` (string, optional): id in the originating chat, if any, for de-duplication.
 - `video_url` (string, optional): https link only (YouTube, X, or another video page). The app shows a thumbnail (YouTube `https://img.youtube.com/vi/{id}/hqdefault.jpg` when the id can be derived) and a play button. Tap opens the URL with `ACTION_VIEW`.
+- `weather` (map, optional): a forecast card drawn above the message text. Missing means no card, and old documents render exactly as before. Shape: `{ place, now: { temp, feels, humidity, wind_kmh, code }, day: { max, min, rain_pct }, hours: [{ h, code, temp, rain_pct }] }`. `code` is a WMO weather code. Numbers may be integers or doubles. Unknown codes use a neutral icon.
 - `publish_at` (timestamp, optional): the app shows the message only when this is `<= now`. Missing means show immediately. Do not send FCM for a part whose `publish_at` is still in the future; the app also ignores such a data message. In FCM data, if present, send epoch milliseconds.
 - `group_id` (string, optional): shared by the parts of one long message.
 - `part_index` (number, optional): 1-based index of this part.
