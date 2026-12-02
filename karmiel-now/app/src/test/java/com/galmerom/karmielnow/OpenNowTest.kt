@@ -5,6 +5,7 @@ import com.galmerom.karmielnow.domain.TimeRange
 import com.galmerom.karmielnow.domain.isOpenAt
 import com.galmerom.karmielnow.domain.parseWeeklyHours
 import com.galmerom.karmielnow.domain.parsePlace
+import com.galmerom.karmielnow.domain.orderProviderLabel
 import com.galmerom.karmielnow.domain.placeVisible
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,11 +89,30 @@ class OpenNowTest {
         assertEquals(32.0, place?.menuItems?.first()?.price)
         assertNull(place?.menuItems?.get(1)?.section)
         assertEquals(28.5, place?.menuItems?.get(1)?.price)
-        assertEquals(listOf("wolt", "10bis"), place?.orderLinks?.map { it.provider })
+        assertEquals(listOf("wolt", "10bis", "other"), place?.orderLinks?.map { it.provider })
         val old = parsePlace("old", mapOf("name" to "ישן"))
         assertNull(old?.menuSource)
         assertEquals(emptyList<Any>(), old?.menuItems)
         assertEquals(emptyList<Any>(), old?.orderLinks)
-        assertNull(parsePlace("bad", mapOf("name" to "רע", "menu_source" to "facebook"))?.menuSource)
+        val delivery = parsePlace(
+            "d",
+            mapOf("name" to "משלוח", "menu_source" to "delivery", "menu_provider" to "mishlohim"),
+        )
+        assertEquals("delivery", delivery?.menuSource)
+        assertEquals("mishlohim", delivery?.menuProvider)
+        assertEquals("facebook", parsePlace("s", mapOf("name" to "רשת", "menu_source" to "social"))?.menuSource)
+    }
+
+    @Test
+    fun orderProviderLabels() {
+        assertEquals("Wolt", orderProviderLabel("wolt"))
+        assertEquals("Wolt", orderProviderLabel("Wolt"))
+        assertEquals("משלוחים", orderProviderLabel("mishlohim"))
+        assertEquals("הזמנה", orderProviderLabel("plweb"))
+        assertEquals("הזמנה", orderProviderLabel("hopa"))
+        assertEquals("הזמנה", orderProviderLabel("shopix"))
+        assertEquals("הזמנה", orderProviderLabel("herokuapp"))
+        assertEquals("הזמנה", orderProviderLabel("something-else"))
+        assertEquals("הזמנה", orderProviderLabel(""))
     }
 }

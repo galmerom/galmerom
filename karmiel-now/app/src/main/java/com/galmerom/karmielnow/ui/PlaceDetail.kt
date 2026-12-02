@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material3.Button
@@ -33,6 +34,7 @@ import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.hoursLines
 import com.galmerom.karmielnow.domain.ilsPrice
 import com.galmerom.karmielnow.domain.isOpenNow
+import com.galmerom.karmielnow.domain.orderProviderLabel
 import com.galmerom.karmielnow.domain.kindLabel
 import com.galmerom.karmielnow.domain.menuGroups
 import com.galmerom.karmielnow.domain.priceLabel
@@ -108,7 +110,12 @@ fun PlaceDetail(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             ) {
                 Text("תפריט", style = MaterialTheme.typography.titleMedium)
-                MenuSourceMark(place.menuSource, showLabel = true, modifier = Modifier.weight(1f))
+                MenuSourceMark(
+                    place.menuSource,
+                    showLabel = true,
+                    provider = place.menuProvider,
+                    modifier = Modifier.weight(1f),
+                )
             }
             menuGroups(place.menuItems).forEach { (section, items) ->
                 if (section != null) {
@@ -132,7 +139,7 @@ fun PlaceDetail(
         }
         place.orderLinks.forEach { link ->
             Button(onClick = { openOrder(context, link) }, modifier = Modifier.fillMaxWidth()) {
-                Text(orderButton(link.provider))
+                Text(orderProviderLabel(link.provider))
             }
         }
         Button(onClick = onRate, modifier = Modifier.fillMaxWidth()) {
@@ -159,8 +166,13 @@ fun PlaceDetail(
 }
 
 @Composable
-fun MenuSourceMark(source: String?, showLabel: Boolean, modifier: Modifier = Modifier) {
-    val spec = menuSourceSpec(source) ?: return
+fun MenuSourceMark(
+    source: String?,
+    showLabel: Boolean,
+    modifier: Modifier = Modifier,
+    provider: String? = null,
+) {
+    val spec = menuSourceSpec(source, provider) ?: return
     Row(
         modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -184,36 +196,39 @@ fun MenuSourceMark(source: String?, showLabel: Boolean, modifier: Modifier = Mod
 
 private data class MenuSourceSpec(val icon: ImageVector, val label: String)
 
-private fun menuSourceSpec(source: String?): MenuSourceSpec? = when (source) {
-    "site" -> MenuSourceSpec(Icons.Outlined.Language, "מהאתר של המסעדה")
-    "wolt", "10bis" -> MenuSourceSpec(Icons.Outlined.DeliveryDining, "מאפליקציית משלוחים, ייתכן שחסר")
-    "gmaps" -> MenuSourceSpec(Icons.Outlined.Map, "מגוגל מפות, ייתכן שלא עדכני")
-    else -> null
-}
-
-private fun orderButton(provider: String): String = when (provider) {
-    "wolt" -> "להזמנה ב-Wolt"
-    "10bis" -> "להזמנה ב-10bis"
-    else -> "להזמנה"
+private fun menuSourceSpec(source: String?, provider: String?): MenuSourceSpec? {
+    val value = source?.trim().orEmpty()
+    if (value.isEmpty()) return null
+    val rawProvider = provider?.trim().orEmpty()
+    val deliveryLabel = when (rawProvider.lowercase()) {
+        "" -> "מאפליקציית משלוחים, ייתכן שחסר"
+        "mishlohim" -> "משלוחים"
+        "wolt" -> "Wolt"
+        else -> rawProvider
+    }
+    return when (value) {
+        "site" -> MenuSourceSpec(Icons.Outlined.Language, "מהאתר של המסעדה")
+        "gmaps" -> MenuSourceSpec(Icons.Outlined.Map, "מגוגל מפות, ייתכן שלא עדכני")
+        "social" -> MenuSourceSpec(Icons.Outlined.Groups, "רשת חברתית")
+        "wolt", "10bis" -> MenuSourceSpec(Icons.Outlined.DeliveryDining, "מאפליקציית משלוחים, ייתכן שחסר")
+        else -> MenuSourceSpec(Icons.Outlined.DeliveryDining, deliveryLabel)
+    }
 }
 
 private fun openOrder(context: android.content.Context, link: OrderLink) {
     val uri = Uri.parse(link.url)
-    val pkg = when (link.provider) {
-        "wolt" -> "com.wolt.android"
-        "10bis" -> "com.tenbis.culture"
-        else -> null
-    }
-    if (pkg != null) {
+    val view = Intent(Intent.ACTION_VIEW, uri)
+    if (orderProviderLabel(link.provider) == "הזמנה") {
+        view.setPackage("com.android.chrome")
         try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg))
+            context.startActivity(view)
             return
         } catch (_: ActivityNotFoundException) {
-            // The delivery app is not installed; open the link itself.
+            view.setPackage(null)
         }
     }
     try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+        context.startActivity(view)
     } catch (_: ActivityNotFoundException) {
         // No handler installed.
     }

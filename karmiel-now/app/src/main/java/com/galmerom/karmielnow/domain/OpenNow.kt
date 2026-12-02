@@ -41,6 +41,7 @@ data class Place(
     val menuUrl: String? = null,
     val menuText: String? = null,
     val menuSource: String? = null,
+    val menuProvider: String? = null,
     val menuItems: List<MenuItem> = emptyList(),
     val orderLinks: List<OrderLink> = emptyList(),
     val menuCheckedAt: Long? = null,
@@ -72,6 +73,7 @@ fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
         menuUrl = asString(raw["menu_url"]),
         menuText = asString(raw["menu_text"]),
         menuSource = parseMenuSource(raw["menu_source"]),
+        menuProvider = asString(raw["menu_provider"]),
         menuItems = parseMenuItems(raw["menu_items"]),
         orderLinks = parseOrderLinks(raw["order_links"]),
         menuCheckedAt = epochMillis(raw["menu_checked_at"]),
@@ -83,10 +85,7 @@ fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
     )
 }
 
-private val MENU_SOURCES = setOf("site", "wolt", "10bis", "gmaps")
-private val ORDER_PROVIDERS = setOf("wolt", "10bis")
-
-fun parseMenuSource(raw: Any?): String? = asString(raw)?.takeIf { it in MENU_SOURCES }
+fun parseMenuSource(raw: Any?): String? = asString(raw)
 
 fun parseMenuItems(raw: Any?): List<MenuItem> = asMapList(raw).mapNotNull { row ->
     val name = asString(row["name"]) ?: return@mapNotNull null
@@ -99,9 +98,15 @@ fun parseMenuItems(raw: Any?): List<MenuItem> = asMapList(raw).mapNotNull { row 
 }
 
 fun parseOrderLinks(raw: Any?): List<OrderLink> = asMapList(raw).mapNotNull { row ->
-    val provider = asString(row["provider"])?.takeIf { it in ORDER_PROVIDERS } ?: return@mapNotNull null
     val url = asString(row["url"]) ?: return@mapNotNull null
-    OrderLink(provider, url)
+    OrderLink(provider = asString(row["provider"]).orEmpty(), url = url)
+}
+
+/** Button title for an order link. Unknown providers use the generic label. */
+fun orderProviderLabel(provider: String): String = when (provider.trim().lowercase()) {
+    "wolt" -> "Wolt"
+    "mishlohim" -> "משלוחים"
+    else -> "הזמנה"
 }
 
 fun menuGroups(items: List<MenuItem>): List<Pair<String?, List<MenuItem>>> {
