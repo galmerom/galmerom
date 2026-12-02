@@ -8,6 +8,7 @@ import com.galmerom.voicenotebook.data.SettingsStore
 import com.galmerom.voicenotebook.record.AppNotifications
 import com.galmerom.voicenotebook.reminder.ReminderScheduler
 import com.galmerom.voicenotebook.transcribe.GeminiTranscriber
+import androidx.glance.appwidget.updateAll
 import com.galmerom.voicenotebook.widget.RecordWidget
 import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.CoroutineScope

@@ -52,7 +52,7 @@ class DriveAuth(private val context: Context) {
             .build()
 
     private fun com.google.android.gms.auth.api.identity.AuthorizationResult.emailOrNull(): String? =
-        runCatching { toGoogleSignInAccount().email }.getOrNull()
+        runCatching { toGoogleSignInAccount()?.email }.getOrNull()
 
     companion object {
         const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"

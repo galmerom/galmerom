@@ -52,6 +52,7 @@ import com.galmerom.voicenotebook.backup.DriveAuthOutcome
 import com.galmerom.voicenotebook.record.RecordingBus
 import com.galmerom.voicenotebook.record.RecordingService
 import com.galmerom.voicenotebook.ui.theme.paletteById
+import androidx.glance.appwidget.updateAll
 import com.galmerom.voicenotebook.widget.RecordWidget
 import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.delay
