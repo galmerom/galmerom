@@ -3,7 +3,7 @@ rules_version = '2';
 // bot-bekalut matches: cursor/bot-bekalut-754f @ a919ad2 (bot-bekalut/firestore.rules).
 // voice-notebook: no firestore.rules and no match blocks on
 // cursor/voice-notebook-1d97 or cursor/voice-notebook-a3c3, so nothing was added for it.
-// kn_* matches are new. Family emails are still only energy2@gmail.com.
+// kn_* matches are new. isFamily() is Gal and Sharon. Kids' addresses are not listed yet.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAllowedUser() {
@@ -16,7 +16,8 @@ service cloud.firestore {
       return request.auth != null
         && request.auth.token.email_verified == true
         && request.auth.token.email in [
-          'energy2@gmail.com'
+          'energy2@gmail.com',
+          'sharon.gold@gmail.com'
         ];
     }
 

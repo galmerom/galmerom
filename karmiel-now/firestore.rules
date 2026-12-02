@@ -3,8 +3,7 @@ rules_version = '2';
 // The bot-bekalut matches below are copied from cursor/bot-bekalut-754f
 // (commit a919ad2) so this file can be diffed against the live rules.
 // Do not publish this file over the live rules until that diff is clean.
-// Add Sharon and the kids to isFamily() — the same addresses as Family.kt —
-// before they sign in. Only energy2@gmail.com is known today.
+// isFamily() matches Family.kt: Gal and Sharon. Kids' addresses are not listed yet.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAllowedUser() {
@@ -17,7 +16,8 @@ service cloud.firestore {
       return request.auth != null
         && request.auth.token.email_verified == true
         && request.auth.token.email in [
-          'energy2@gmail.com'
+          'energy2@gmail.com',
+          'sharon.gold@gmail.com'
         ];
     }
 

@@ -102,7 +102,7 @@ This machine could not call `firebase apps:create` (no Firebase login). Until th
    `57:D8:CA:E7:31:B9:48:FF:98:C5:A0:CB:E6:24:06:7B:E7:2A:FC:5D:CB:EB:08:C5:99:B6:56:66:1B:E2:AA:9B`
 5. `karmiel-now/app/google-services.json` is already the registered multi-app file (packages `com.galmerom.botbekalut`, `com.galmerom.karmielnow`, `com.galmerom.voicenotebook`). Leave the Google sign-in provider as it is. The app uses web client `797629258178-bg0gokehgjnhubeq10iv3fuj38vm8uls.apps.googleusercontent.com`.
 6. Firestore → Rules. Publish `karmiel-now/firestore.rules.merged` after diffing it against the live rules. It keeps the בוט בקלות matches from `cursor/bot-bekalut-754f` at `a919ad2` and adds `kn_*`. Voice-notebook has no rules file in the repo, so none were merged. Do not remove `messages`, `pages`, `saved`, or the בוט בקלות `users` matches if the console has newer ones.
-7. Add Sharon's and the kids' verified Gmail addresses in both `firestore.rules.merged` (`isFamily`) and `Family.kt` (`FAMILY_EMAILS`) when Gal provides them. Until then only `energy2@gmail.com` can enter.
+7. `isFamily()` and `Family.kt` already include `energy2@gmail.com` and `sharon.gold@gmail.com`. Add the kids' verified Gmail addresses in both places when Gal provides them.
 8. Install `https://github.com/galmerom/galmerom/releases/download/karmiel-now-latest/karmiel-now.apk`. First launch: **כניסה עם Google**. There is no notification prompt.
 
 Empty screens are expected until the box scripts write `kn_*` documents. The weather **רענון** button calls Open-Meteo directly after sign-in.

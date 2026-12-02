@@ -32,6 +32,6 @@ Scroll position (which row, pixel offset) stays in DataStore on the phone. It is
 3. `ims_warnings[]` had no element shape. The app shows a string, or a map's `text`, `title`, or `message`.
 4. The weather refresh button calls Open-Meteo on the phone (Karmiel 32.919, 35.296, `Asia/Jerusalem`) and does not write `kn_weather`. Client writes to content collections stay forbidden. IMS warnings stay the ones last read from Firestore.
 5. `price` is shown as text. A number is accepted and rendered without a trailing `.0`.
-6. Only `energy2@gmail.com` is on the family list. Sharon and the kids are not omitted by a schema change; their Google addresses were not provided. Add them in `firestore.rules` `isFamily()` and in `Family.kt` together.
+6. `isFamily()` and `Family.kt` list `energy2@gmail.com` and `sharon.gold@gmail.com`. The kids' addresses are not listed yet. Add them in both places together.
 
 Instagram is not stored and not shown. There is no push-notification collection.
