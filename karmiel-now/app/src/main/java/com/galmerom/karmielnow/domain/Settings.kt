@@ -15,6 +15,8 @@ data class AppSettings(
     val anchors: Map<String, ScrollAnchor> = emptyMap(),
     val homeArea: String = "",
     val updatedAt: Long = 0L,
+    val ynetAlerts: Boolean = true,
+    val trucksOpenedAt: Long = 0L,
 ) {
     fun sanitized(): AppSettings = copy(
         themeId = ThemeId.fromId(themeId).id,

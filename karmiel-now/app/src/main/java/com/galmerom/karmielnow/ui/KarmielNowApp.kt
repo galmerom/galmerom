@@ -2,7 +2,13 @@
 
 package com.galmerom.karmielnow.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -84,7 +91,10 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 @Composable
 fun KarmielNowApp(viewModel: KarmielNowViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val notice by YnetInbox.notice.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.refresh(userInitiated = false) }
+    YnetPermissionRequest(state.settingsLoaded && state.settings.ynetAlerts)
+    val context = LocalContext.current
     KarmielNowTheme(
         theme = ThemeId.fromId(state.settings.themeId),
         font = FontSizeId.fromId(state.settings.fontScale),
@@ -97,20 +107,33 @@ fun KarmielNowApp(viewModel: KarmielNowViewModel = viewModel()) {
                 onSignIn = viewModel::signIn,
             )
             is Gate.Denied -> DeniedPane(email = gate.email, onSignOut = viewModel::signOut)
-            is Gate.Ready -> Home(viewModel = viewModel, email = gate.email)
+            is Gate.Ready -> Home(viewModel = viewModel, email = gate.email, notice = notice)
+        }
+        val article = notice
+        if (article != null && state.gate !is Gate.Ready) {
+            YnetArticleScreen(
+                notice = article,
+                signedIn = false,
+                onClose = { YnetInbox.clear(context) },
+            )
         }
     }
 }
 
 @Composable
-private fun Home(viewModel: KarmielNowViewModel, email: String) {
+private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galmerom.karmielnow.domain.YnetNotice?) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val snackbar = androidx.compose.runtime.remember { SnackbarHostState() }
     var tabName by rememberSaveable { mutableStateOf(Tab.Now.name) }
+    var showTrucks by rememberSaveable { mutableStateOf(false) }
     val tab = Tab.valueOf(tabName)
     val now = System.currentTimeMillis()
+    if (showTrucks && notice == null) {
+        BackHandler { showTrucks = false }
+    }
     LaunchedEffect(Unit) {
         viewModel.toasts.collect { snackbar.showSnackbar(it) }
     }
@@ -123,6 +146,11 @@ private fun Home(viewModel: KarmielNowViewModel, email: String) {
                     email = email,
                     onTheme = viewModel::setTheme,
                     onFont = viewModel::setFont,
+                    onYnetAlerts = viewModel::setYnetAlerts,
+                    onTrucks = {
+                        scope.launch { drawerState.close() }
+                        showTrucks = true
+                    },
                     onSignOut = {
                         scope.launch { drawerState.close() }
                         viewModel.signOut()
@@ -135,7 +163,15 @@ private fun Home(viewModel: KarmielNowViewModel, email: String) {
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
-                    title = { Text(tab.label) },
+                    title = {
+                        Text(
+                            when {
+                                notice != null -> "ynet כרמיאל"
+                                showTrucks -> "פודטראקים"
+                                else -> tab.label
+                            },
+                        )
+                    },
                     navigationIcon = {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
                             Icon(Icons.Filled.Menu, contentDescription = "תפריט")
@@ -158,7 +194,10 @@ private fun Home(viewModel: KarmielNowViewModel, email: String) {
                             tab = item,
                             selected = tab == item,
                             unread = unreadFor(item, state, now),
-                            onClick = { tabName = item.name },
+                            onClick = {
+                                showTrucks = false
+                                tabName = item.name
+                            },
                         )
                     }
                 }
@@ -174,13 +213,23 @@ private fun Home(viewModel: KarmielNowViewModel, email: String) {
                     )
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    when (tab) {
+                    val article = notice
+                    if (article != null) {
+                        YnetArticleScreen(
+                            notice = article,
+                            signedIn = true,
+                            onClose = { YnetInbox.clear(context) },
+                        )
+                    } else if (showTrucks) {
+                        TrucksScreen(email = email, now = now, refreshTick = state.refreshing)
+                    } else when (tab) {
                         Tab.Now -> NowScreen(
                             state = state,
                             now = now,
                             onRefreshWeather = viewModel::refreshWeather,
                             onAnchor = { id, offset -> viewModel.saveAnchor("now", id, offset) },
                             onMarkRead = viewModel::markRead,
+                            onTrucks = { showTrucks = true },
                         )
                         Tab.News -> NewsScreen(
                             state = state,
@@ -327,6 +376,20 @@ private fun DeniedPane(email: String?, onSignOut: () -> Unit) {
 @Composable
 private fun Centered(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+}
+
+@Composable
+private fun YnetPermissionRequest(enabled: Boolean) {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(enabled) {
+        if (!enabled || Build.VERSION.SDK_INT < 33) return@LaunchedEffect
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 }
 
 private fun firebasePlaceholder(context: Context): Boolean {

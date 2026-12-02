@@ -19,10 +19,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.galmerom.karmielnow.domain.asPlace
 import com.galmerom.karmielnow.domain.averagesOf
 import com.galmerom.karmielnow.domain.menuIsProcessing
 import com.galmerom.karmielnow.domain.ratingsFor
 import com.galmerom.karmielnow.domain.shabbatPlaces
+import com.galmerom.karmielnow.domain.sortTrucks
+import com.galmerom.karmielnow.domain.truckIsNew
+import com.galmerom.karmielnow.domain.truckVisible
 
 @Composable
 fun ShabbatScreen(
@@ -32,17 +36,37 @@ fun ShabbatScreen(
     now: Long,
     refreshTick: Boolean,
     viewModel: FoodViewModel = viewModel(),
+    trucksModel: TrucksViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsState()
+    val trucksState by trucksModel.state.collectAsState()
     var selected by rememberSaveable { mutableStateOf("") }
+    var selectedTruck by rememberSaveable { mutableStateOf("") }
     var ratingFor by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(refreshTick) {
-        if (!refreshTick) viewModel.refresh()
+        if (!refreshTick) {
+            viewModel.refresh()
+            trucksModel.refresh()
+        }
     }
     val averages = averagesOf(state.ratings)
     val shown = shabbatPlaces(state.places, averages, now)
+    val shabbatTrucks = sortTrucks(trucksState.trucks.filter { it.openShabbat && truckVisible(it, now) })
+    val truck = trucksState.trucks.firstOrNull { it.id == selectedTruck && selectedTruck.isNotEmpty() }
     val place = state.places.firstOrNull { it.id == selected && selected.isNotEmpty() }
-    if (place != null) {
+    if (truck != null) {
+        BackHandler { selectedTruck = "" }
+        TruckDetail(
+            truck = truck,
+            now = now,
+            isNew = trucksState.openedBaseline?.let { truckIsNew(truck.firstSeen, it) } == true,
+            email = email,
+            pendingPlaces = trucksState.pendingPlaces,
+            uploadProgress = trucksState.uploadLabel,
+            photos = trucksModel,
+            onBack = { selectedTruck = "" },
+        )
+    } else if (place != null) {
         BackHandler { selected = "" }
         PlaceDetail(
             place = place,
@@ -65,9 +89,12 @@ fun ShabbatScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (!state.loading && shown.isEmpty()) EmptyNote("אין מקומות שמסומנים כפתוחים בשבת.")
+            trucksState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (!state.loading && !trucksState.loading && shown.isEmpty() && shabbatTrucks.isEmpty()) {
+                EmptyNote("אין מקומות שמסומנים כפתוחים בשבת.")
+            }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(shown, key = { it.id }) { item ->
+                items(shown, key = { "place:${it.id}" }) { item ->
                     PlaceRow(
                         item,
                         averages[item.id],
@@ -77,6 +104,23 @@ fun ShabbatScreen(
                         state.uploadLabel,
                         viewModel,
                     ) { selected = item.id }
+                }
+                if (shabbatTrucks.isNotEmpty()) {
+                    item(key = "trucks-header") {
+                        Text("פודטראקים", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                    }
+                }
+                items(shabbatTrucks, key = { "truck:${it.id}" }) { item ->
+                    TruckCard(
+                        truck = item,
+                        now = now,
+                        isNew = trucksState.openedBaseline?.let { truckIsNew(item.firstSeen, it) } == true,
+                        processing = menuIsProcessing(item.asPlace(), trucksState.pendingPlaces),
+                        email = email,
+                        uploadProgress = trucksState.uploadLabel,
+                        photos = trucksModel,
+                        onClick = { selectedTruck = item.id },
+                    )
                 }
             }
         }

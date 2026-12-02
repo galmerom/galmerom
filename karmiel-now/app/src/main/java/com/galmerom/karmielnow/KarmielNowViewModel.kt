@@ -31,7 +31,9 @@ import com.galmerom.karmielnow.domain.NewsItem
 import com.galmerom.karmielnow.domain.ScrollAnchor
 import com.galmerom.karmielnow.domain.WEB_CLIENT_ID
 import com.galmerom.karmielnow.domain.WeatherSnapshot
+import com.galmerom.karmielnow.domain.YNET_TOPIC
 import com.galmerom.karmielnow.domain.isFamilyEmail
+import com.google.firebase.messaging.FirebaseMessaging
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
@@ -72,6 +74,7 @@ data class UiState(
     val signingIn: Boolean = false,
     val authError: String? = null,
     val banner: String? = null,
+    val settingsLoaded: Boolean = false,
 )
 
 class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
@@ -101,10 +104,11 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var first = true
             store.settings.collect { settings ->
-                _state.update { it.copy(settings = settings) }
+                _state.update { it.copy(settings = settings, settingsLoaded = true) }
                 if (first) {
                     first = false
                     settingsReady.complete(Unit)
+                    syncYnetTopic(settings.ynetAlerts)
                 }
             }
         }
@@ -201,6 +205,11 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
     fun setTheme(themeId: String) = updateSettings { it.copy(themeId = themeId) }
 
     fun setFont(fontId: String) = updateSettings { it.copy(fontScale = fontId) }
+
+    fun setYnetAlerts(enabled: Boolean) {
+        updateSettings { it.copy(ynetAlerts = enabled) }
+        syncYnetTopic(enabled)
+    }
 
     fun saveAnchor(feed: String, itemId: String, offset: Int) {
         val current = _state.value.settings.anchors[feed]
@@ -321,6 +330,16 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
                     homeArea = remote.homeArea ?: it.homeArea,
                     updatedAt = remote.updatedAt,
                 )
+            }
+        }
+    }
+
+    private fun syncYnetTopic(enabled: Boolean) {
+        viewModelScope.launch {
+            val messaging = FirebaseMessaging.getInstance()
+            runCatching {
+                if (enabled) messaging.subscribeToTopic(YNET_TOPIC).await()
+                else messaging.unsubscribeFromTopic(YNET_TOPIC).await()
             }
         }
     }

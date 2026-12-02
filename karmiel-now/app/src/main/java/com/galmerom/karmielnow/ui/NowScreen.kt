@@ -3,8 +3,10 @@ package com.galmerom.karmielnow.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +48,7 @@ fun NowScreen(
     onRefreshWeather: () -> Unit,
     onAnchor: (String, Int) -> Unit,
     onMarkRead: (String, Long, String) -> Unit,
+    onTrucks: () -> Unit,
 ) {
     val context = LocalContext.current
     val alerts = remember(state.alerts, now) { alertsForFeed(state.alerts, now) }
@@ -79,27 +82,34 @@ fun NowScreen(
             if (railIndex != null) "rail:${rail[railIndex].id}" else null
         }
     }
-    UnreadColumn(
-        ids = ids,
-        unreadId = unreadId,
-        anchor = state.settings.anchors["now"],
-        onAnchor = onAnchor,
-        onReachedEnd = {
-            alerts.maxByOrNull { it.postedAt }?.let { onMarkRead(FEED_ALERTS, it.postedAt, it.id) }
-            rail.maxByOrNull { it.publishedAt }?.let { onMarkRead(FEED_RAIL, it.publishedAt, it.id) }
-        },
-    ) { index, highlighted ->
-        when (val row = rows[index]) {
-            NowRow.Weather -> WeatherBlock(state, now, alerts.isEmpty(), onRefreshWeather)
-            is NowRow.Alert -> AlertCard(row.item, highlighted) {
-                row.item.url?.let { openHttp(context, it) }
-            }
-            NowRow.RailHeader -> Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
-                Text("רכבת", style = MaterialTheme.typography.titleLarge)
-                if (rail.isEmpty()) EmptyNote("אין עדכוני רכבת.")
-            }
-            is NowRow.Rail -> RailCard(row.item, highlighted) {
-                if (row.item.url.isNotBlank()) openHttp(context, row.item.url)
+    Column(Modifier.fillMaxSize()) {
+        Button(
+            onClick = onTrucks,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        ) { Text("פודטראקים") }
+        UnreadColumn(
+            ids = ids,
+            unreadId = unreadId,
+            anchor = state.settings.anchors["now"],
+            onAnchor = onAnchor,
+            modifier = Modifier.weight(1f),
+            onReachedEnd = {
+                alerts.maxByOrNull { it.postedAt }?.let { onMarkRead(FEED_ALERTS, it.postedAt, it.id) }
+                rail.maxByOrNull { it.publishedAt }?.let { onMarkRead(FEED_RAIL, it.publishedAt, it.id) }
+            },
+        ) { index, highlighted ->
+            when (val row = rows[index]) {
+                NowRow.Weather -> WeatherBlock(state, now, alerts.isEmpty(), onRefreshWeather)
+                is NowRow.Alert -> AlertCard(row.item, highlighted) {
+                    row.item.url?.let { openHttp(context, it) }
+                }
+                NowRow.RailHeader -> Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+                    Text("רכבת", style = MaterialTheme.typography.titleLarge)
+                    if (rail.isEmpty()) EmptyNote("אין עדכוני רכבת.")
+                }
+                is NowRow.Rail -> RailCard(row.item, highlighted) {
+                    if (row.item.url.isNotBlank()) openHttp(context, row.item.url)
+                }
             }
         }
     }

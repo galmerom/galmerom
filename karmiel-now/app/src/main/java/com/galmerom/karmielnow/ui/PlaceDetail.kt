@@ -53,7 +53,7 @@ fun PlaceDetail(
     email: String,
     pendingPlaces: Set<String>,
     uploadProgress: String?,
-    viewModel: FoodViewModel,
+    viewModel: MenuPhotoStore,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -110,36 +110,7 @@ fun PlaceDetail(
                 Text("אתר")
             }
         }
-        if (menuIsProcessing(place, pendingPlaces)) {
-            Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        }
-        MenuUploadButton(place, email, uploadProgress, viewModel)
-        if (place.menuSource == "photo") {
-            MenuHeading(place)
-            if (place.menuPhotos.isNotEmpty()) MenuPhotoSection(place.menuPhotos, viewModel)
-            MenuItemBlock(place.menuItems)
-        } else {
-            if (place.menuItems.isNotEmpty() || place.menuSource != null) {
-                MenuHeading(place)
-                MenuItemBlock(place.menuItems)
-            }
-            if (place.menuPhotos.isNotEmpty() || place.photoMenuItems.isNotEmpty() || !place.photoMenuText.isNullOrBlank()) {
-                Text("תמונות תפריט", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                if (place.menuPhotos.isNotEmpty()) MenuPhotoSection(place.menuPhotos, viewModel)
-                place.photoMenuText?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-                MenuItemBlock(place.photoMenuItems)
-            }
-        }
-        if (!place.menuUrl.isNullOrBlank()) {
-            TextButton(onClick = { openHttp(context, place.menuUrl) }, modifier = Modifier.fillMaxWidth()) {
-                Text("קישור לתפריט")
-            }
-        }
-        place.orderLinks.forEach { link ->
-            Button(onClick = { openOrder(context, link) }, modifier = Modifier.fillMaxWidth()) {
-                Text(orderProviderLabel(link.provider))
-            }
-        }
+        PlaceMenuSection(place, email, pendingPlaces, uploadProgress, viewModel)
         Button(onClick = onRate, modifier = Modifier.fillMaxWidth()) {
             Text(if (mine == null) "הדירוג שלי" else "עריכת הדירוג שלי · ${mine.stars}★")
         }
@@ -159,6 +130,47 @@ fun PlaceDetail(
             if (extra.isNotEmpty()) {
                 Text(extra.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
             }
+        }
+    }
+}
+
+@Composable
+fun PlaceMenuSection(
+    place: Place,
+    email: String,
+    pendingPlaces: Set<String>,
+    uploadProgress: String?,
+    photos: MenuPhotoStore,
+) {
+    val context = LocalContext.current
+    if (menuIsProcessing(place, pendingPlaces)) {
+        Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    }
+    MenuUploadButton(place, email, uploadProgress, photos)
+    if (place.menuSource == "photo") {
+        MenuHeading(place)
+        if (place.menuPhotos.isNotEmpty()) MenuPhotoSection(place.menuPhotos, photos)
+        MenuItemBlock(place.menuItems)
+    } else {
+        if (place.menuItems.isNotEmpty() || place.menuSource != null) {
+            MenuHeading(place)
+            MenuItemBlock(place.menuItems)
+        }
+        if (place.menuPhotos.isNotEmpty() || place.photoMenuItems.isNotEmpty() || !place.photoMenuText.isNullOrBlank()) {
+            Text("תמונות תפריט", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            if (place.menuPhotos.isNotEmpty()) MenuPhotoSection(place.menuPhotos, photos)
+            place.photoMenuText?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            MenuItemBlock(place.photoMenuItems)
+        }
+    }
+    if (!place.menuUrl.isNullOrBlank()) {
+        TextButton(onClick = { openHttp(context, place.menuUrl) }, modifier = Modifier.fillMaxWidth()) {
+            Text("קישור לתפריט")
+        }
+    }
+    place.orderLinks.forEach { link ->
+        Button(onClick = { openOrder(context, link) }, modifier = Modifier.fillMaxWidth()) {
+            Text(orderProviderLabel(link.provider))
         }
     }
 }

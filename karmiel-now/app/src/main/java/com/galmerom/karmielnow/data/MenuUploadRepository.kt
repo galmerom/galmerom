@@ -110,6 +110,7 @@ class MenuUploadRepository {
         placeName: String,
         email: String,
         images: List<ByteArray>,
+        target: String? = null,
         onProgress: (done: Int, total: Int) -> Unit,
     ) {
         val uploadId = db.collection("kn_menu_uploads").document().id
@@ -126,15 +127,15 @@ class MenuUploadRepository {
             ).await()
             onProgress(index + 1, encoded.size)
         }
-        db.collection("kn_menu_uploads").document(uploadId).set(
-            mapOf(
-                "place_id" to placeId,
-                "place_name" to placeName,
-                "uploader_email" to email,
-                "created_at" to FieldValue.serverTimestamp(),
-                "image_count" to encoded.size,
-                "status" to "pending",
-            ),
-        ).await()
+        val upload = mutableMapOf<String, Any>(
+            "place_id" to placeId,
+            "place_name" to placeName,
+            "uploader_email" to email,
+            "created_at" to FieldValue.serverTimestamp(),
+            "image_count" to encoded.size,
+            "status" to "pending",
+        )
+        if (target == "truck") upload["target"] = "truck"
+        db.collection("kn_menu_uploads").document(uploadId).set(upload).await()
     }
 }

@@ -7,7 +7,10 @@ import com.galmerom.karmielnow.domain.parseWeeklyHours
 import com.galmerom.karmielnow.domain.parsePlace
 import com.galmerom.karmielnow.domain.menuSourceLabel
 import com.galmerom.karmielnow.domain.orderProviderLabel
+import com.galmerom.karmielnow.domain.parseTruck
 import com.galmerom.karmielnow.domain.placeVisible
+import com.galmerom.karmielnow.domain.truckIsNew
+import com.galmerom.karmielnow.domain.truckStatusLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -118,5 +121,26 @@ class OpenNowTest {
         assertEquals("תן ביס", orderProviderLabel("10bis"))
         assertEquals("הזמנה אונליין", orderProviderLabel("uppsale"))
         assertEquals("תמונה", menuSourceLabel("photo"))
+    }
+
+    @Test
+    fun truckHoursAndNewMarker() {
+        val open = Instant.parse("2026-12-02T19:30:00Z")
+        val closed = Instant.parse("2026-12-02T14:30:00Z")
+        val hours = mapOf("wed" to listOf(TimeRange("20:00", "02:00")))
+        assertEquals("שעות לא ידועות", truckStatusLabel(null, open))
+        assertEquals("פתוח", truckStatusLabel(hours, open))
+        assertEquals("סגור", truckStatusLabel(hours, closed))
+        assertEquals("סגור", truckStatusLabel(emptyMap<String, List<TimeRange>>(), open))
+        assertTrue(truckIsNew(200L, 100L))
+        assertFalse(truckIsNew(100L, 100L))
+        assertFalse(truckIsNew(50L, 100L))
+        assertFalse(truckIsNew(null, 0L))
+        assertNull(parseTruck("t", mapOf("name" to "עגלה"))?.hours)
+        val known = parseTruck(
+            "t",
+            mapOf("name" to "עגלה", "hours" to mapOf("sat" to listOf(listOf("10:00", "14:00")))),
+        )
+        assertEquals("10:00", known?.hours?.get("sat")?.single()?.open)
     }
 }

@@ -62,7 +62,7 @@ data class FoodState(
     val uploadLabel: String? = null,
 )
 
-class FoodViewModel(app: Application) : AndroidViewModel(app) {
+class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
     private val placesRepo = PlacesRepository()
     private val ratingsRepo = RatingsRepository()
     private val menuRepo = MenuUploadRepository()
@@ -119,7 +119,7 @@ class FoodViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun uploadMenu(place: Place, email: String, images: List<ByteArray>, onDone: (Boolean) -> Unit) {
+    override fun uploadMenu(place: Place, email: String, images: List<ByteArray>, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
             _state.update { it.copy(uploadLabel = "מכין ${images.size} תמונות…") }
             val saved = runCatching {
@@ -138,7 +138,7 @@ class FoodViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun menuPhoto(id: String): ByteArray? {
+    override suspend fun menuPhoto(id: String): ByteArray? {
         photoCache[id]?.let { return it }
         val bytes = menuRepo.imageBytes(id) ?: return null
         photoCache[id] = bytes

@@ -11,7 +11,9 @@ import com.galmerom.karmielnow.domain.parseEvent
 import com.galmerom.karmielnow.domain.parseFilm
 import com.galmerom.karmielnow.domain.parseMeta
 import com.galmerom.karmielnow.domain.parseNews
+import com.galmerom.karmielnow.domain.YnetArticle
 import com.galmerom.karmielnow.domain.parseWeatherSnapshot
+import com.galmerom.karmielnow.domain.parseYnetArticle
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -113,6 +115,16 @@ class KnRepository {
                 SetOptions.merge(),
             )
             .await()
+    }
+
+    suspend fun newsByIds(ids: List<String>): List<YnetArticle> = ids.map { id ->
+        try {
+            val snap = db.collection("kn_news").document(id).get().await()
+            val data = snap.data
+            if (data == null) YnetArticle(id = id, title = "", text = "", url = "") else parseYnetArticle(id, data)
+        } catch (_: Exception) {
+            YnetArticle(id = id, title = "", text = "", url = "")
+        }
     }
 
     suspend fun saveCursor(uid: String, feed: String, readAt: Long, itemId: String) {

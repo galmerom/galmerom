@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,16 +33,14 @@ import com.galmerom.karmielnow.domain.FontSizeId
 import com.galmerom.karmielnow.domain.ThemeId
 import com.galmerom.karmielnow.ui.theme.themeSwatch
 
-/**
- * Food, Shabbat hours, city info, medicines, discounts, and the 106 hotline
- * stay out of the menu until those phases. Instagram is not part of the app.
- */
 @Composable
 fun SideMenu(
     settings: AppSettings,
     email: String,
     onTheme: (String) -> Unit,
     onFont: (String) -> Unit,
+    onYnetAlerts: (Boolean) -> Unit,
+    onTrucks: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -55,6 +54,13 @@ fun SideMenu(
         Text("כרמיאל עכשיו", style = MaterialTheme.typography.headlineSmall)
         if (email.isNotBlank()) {
             Text(email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = onTrucks, modifier = Modifier.fillMaxWidth()) {
+            Text("פודטראקים", style = MaterialTheme.typography.titleLarge)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("התראות ynet כרמיאל", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Switch(checked = settings.ynetAlerts, onCheckedChange = onYnetAlerts)
         }
         Text("צבע", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

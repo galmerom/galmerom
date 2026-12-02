@@ -50,12 +50,17 @@ import com.galmerom.karmielnow.domain.Place
 import kotlinx.coroutines.launch
 import java.io.File
 
+interface MenuPhotoStore {
+    fun uploadMenu(place: Place, email: String, images: List<ByteArray>, onDone: (Boolean) -> Unit)
+    suspend fun menuPhoto(id: String): ByteArray?
+}
+
 @Composable
 fun MenuUploadButton(
     place: Place,
     email: String,
     progress: String?,
-    viewModel: FoodViewModel,
+    viewModel: MenuPhotoStore,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -165,7 +170,7 @@ private fun newCameraUri(context: android.content.Context): Uri {
 @Composable
 fun MenuPhotoSection(
     ids: List<String>,
-    viewModel: FoodViewModel,
+    viewModel: MenuPhotoStore,
 ) {
     var zoom by remember { mutableStateOf<ImageBitmap?>(null) }
     Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
@@ -185,7 +190,7 @@ fun MenuPhotoSection(
 }
 
 @Composable
-private fun MenuPhotoThumb(id: String, viewModel: FoodViewModel, onOpen: (ImageBitmap) -> Unit) {
+private fun MenuPhotoThumb(id: String, viewModel: MenuPhotoStore, onOpen: (ImageBitmap) -> Unit) {
     var bitmap by remember(id) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id) {
