@@ -13,9 +13,13 @@ on:
 permissions:
   contents: write
 
+# Newest run for this workflow and ref wins. Push and pull_request use different
+# github.ref values (refs/heads/... vs refs/pull/N/merge) and different event names,
+# so a pull_request run cannot cancel a push run. Within one push ref, a newer push
+# cancels the older one before it can publish a stale APK.
 concurrency:
-  group: voice-notebook-latest-release
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
 
 jobs:
   assemble-debug:
