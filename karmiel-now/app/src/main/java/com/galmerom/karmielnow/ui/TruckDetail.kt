@@ -37,7 +37,9 @@ import com.galmerom.karmielnow.domain.distanceLabel
 import com.galmerom.karmielnow.domain.hoursLines
 import com.galmerom.karmielnow.domain.truckKindLabel
 import com.galmerom.karmielnow.domain.truckStatusLabel
+import com.galmerom.karmielnow.domain.truckPlaceLine
 import com.galmerom.karmielnow.domain.truckStatusLine
+import com.galmerom.karmielnow.domain.truckWideFallback
 import com.galmerom.karmielnow.domain.truckWazeUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,7 +58,7 @@ fun TruckCard(
 ) {
     val context = LocalContext.current
     FeedCard(highlighted = false, onClick = onClick) {
-        TruckPhoto(truck.photoUrl, Modifier.fillMaxWidth().height(140.dp))
+        WidePicture(truck.photoUrl, truckWideFallback(truck.kind), truck.name)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(truck.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             if (isNew) {
@@ -64,6 +66,8 @@ fun TruckCard(
             }
         }
         Text(truckStatusLine(truck, now), style = MaterialTheme.typography.bodyMedium)
+        val where = truckPlaceLine(truck)
+        if (where.isNotBlank()) Text(where, style = MaterialTheme.typography.bodyMedium)
         if (processing) {
             Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
@@ -104,7 +108,7 @@ fun TruckDetail(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TextButton(onClick = onBack) { Text("חזרה") }
-        TruckPhoto(truck.photoUrl, Modifier.fillMaxWidth().height(200.dp))
+        WidePicture(truck.photoUrl, truckWideFallback(truck.kind), truck.name)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(truck.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             if (isNew) {

@@ -18,6 +18,7 @@ data class CityService(
     val distanceKm: Double? = null,
     val firstSeenAt: Long? = null,
     val noteHe: String? = null,
+    val onDuty: Boolean = false,
 )
 
 fun parseService(id: String, raw: Map<String, Any?>): CityService? {
@@ -46,8 +47,53 @@ fun parseService(id: String, raw: Map<String, Any?>): CityService? {
         distanceKm = asDouble(raw["distance_km"]),
         firstSeenAt = epochMillis(raw["first_seen_at"]),
         noteHe = asString(raw["note_he"]),
+        onDuty = asBool(raw["on_duty"]) == true,
     )
 }
+
+fun pharmacyDistanceKm(service: CityService, homeLat: Double?, homeLng: Double?): Double {
+    val lat = service.lat
+    val lng = service.lng
+    if (lat == null || lng == null || homeLat == null || homeLng == null) return Double.MAX_VALUE
+    val earth = 6371.0
+    val dLat = Math.toRadians(lat - homeLat)
+    val dLng = Math.toRadians(lng - homeLng)
+    val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+        kotlin.math.cos(Math.toRadians(homeLat)) * kotlin.math.cos(Math.toRadians(lat)) *
+        kotlin.math.sin(dLng / 2) * kotlin.math.sin(dLng / 2)
+    return earth * 2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
+}
+
+fun sortPharmacies(
+    list: List<CityService>,
+    now: Long,
+    homeLat: Double?,
+    homeLng: Double?,
+    chainKeys: List<String>,
+): List<CityService> = list.sortedWith(
+    compareBy<CityService> { pharmacyBand(it, now) }
+        .thenBy { if (isChain(it, chainKeys)) 0 else 1 }
+        .thenBy { pharmacyDistanceKm(it, homeLat, homeLng) }
+        .thenBy { it.name },
+)
+
+private fun pharmacyBand(service: CityService, now: Long): Int = when {
+    service.hoursKnown && isOpenNow(service.asPlace(), now) -> 0
+    service.hoursKnown -> 1
+    else -> 2
+}
+
+private fun isChain(service: CityService, keys: List<String>): Boolean =
+    keys.any { key -> key.isNotBlank() && service.name.contains(key, ignoreCase = true) }
+
+private fun CityService.asPlace(): Place = Place(
+    id = id,
+    name = name,
+    kind = kind,
+    hours = hours,
+    lat = lat,
+    lng = lng,
+)
 
 /** Null when hours are unknown: Shabbat lists hide those places. */
 fun shabbatUntilLabel(hours: List<TimeRange>, open24h: Boolean, hoursKnown: Boolean): String? {

@@ -2,7 +2,7 @@
 
 Family Android app (package `com.galmerom.karmielnow`) for news, municipal alerts, rail notes, weather, events, and cinema in Karmiel. Hebrew, right to left, light color themes only. It reads Firestore in the existing Firebase project `bot-bekalut` and does not write those collections.
 
-Box scripts that fill `kn_*` are built separately. The home screen is an 11-icon grid (no bottom bar). It covers weather, restaurants, news, events, deals, a 106 WhatsApp report, cinema, food trucks, city info, Shabbat lists, and a Gal-only medicines hand-off. Family ratings are shared in `kn_ratings`. Round icons live in `res/drawable-nodpi`. Firestore rules in this folder are a sync of the live box copy and are not deployed from here.
+Box scripts that fill `kn_*` are built separately. The home screen is an 11-icon grid (no bottom bar). It covers weather, restaurants, news, events, deals, a 106 WhatsApp report, cinema, food trucks, city info, Shabbat lists, and a Gal-only medicines hand-off. Family ratings are shared in `kn_reviews` (legacy `kn_ratings` is still read). Info includes a vet page. Event and truck cards use wide photos, with a generic picture when none exists. Round icons live in `res/drawable-nodpi`. Firestore rules in this folder are a sync of the live box copy and are not deployed from here.
 
 ## Architecture
 

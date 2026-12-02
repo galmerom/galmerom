@@ -4,6 +4,7 @@ rules_version = '2';
 // voice-notebook: no firestore.rules and no match blocks on
 // cursor/voice-notebook-1d97 or cursor/voice-notebook-a3c3, so nothing was added for it.
 // T-33 (02.12): kn_deals, kn_services, kn_info (family read); kn_med_requests/_images (Gal only).
+// R2 (03.12): kn_reviews + kn_review_images (family write, author-only edit/delete).
 // kn_* matches are new. isFamily() is Gal, Sharon and daughter Ayelet (added 02.12). Other kids not listed yet.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -164,12 +165,73 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // T-33 TEMPORARY (Cody 02.12): app icons for the cloud agent (public anyway once committed to the public repo).
-    // Read-only, this collection only. Remove after the agent commits the icons (see icons/upload_build_assets.py).
-    match /kn_build_assets/{id} {
-      allow read: if true;
-      allow write: if false;
+    // R2 (Gal 03.12): family reviews of a restaurant (target 'place') or of one dish (target 'dish').
+    // Any family member writes; only the author may edit or delete. Photos in kn_review_images.
+    function validCatStars(c) {
+      return c is map
+        && c.keys().hasOnly(['service', 'food', 'atmosphere', 'value', 'cleanliness'])
+        && (!('service' in c) || (c['service'] is int && c['service'] >= 1 && c['service'] <= 5))
+        && (!('food' in c) || (c.food is int && c.food >= 1 && c.food <= 5))
+        && (!('atmosphere' in c) || (c.atmosphere is int && c.atmosphere >= 1 && c.atmosphere <= 5))
+        && (!('value' in c) || (c.value is int && c.value >= 1 && c.value <= 5))
+        && (!('cleanliness' in c) || (c.cleanliness is int && c.cleanliness >= 1 && c.cleanliness <= 5));
     }
+
+    function validReview(d) {
+      return d.keys().hasOnly(['target', 'place_id', 'place_name', 'dish_name', 'dish_section', 'stars',
+                               'cat_stars', 'text', 'photo_count', 'author_uid', 'author_name',
+                               'created_at', 'updated_at'])
+        && d.keys().hasAll(['target', 'place_id', 'stars', 'photo_count', 'author_uid', 'author_name',
+                            'created_at', 'updated_at'])
+        && d.target in ['place', 'dish']
+        && d.place_id is string && d.place_id.size() > 0 && d.place_id.size() <= 200
+        && (!('place_name' in d) || (d.place_name is string && d.place_name.size() <= 200))
+        && (!('dish_name' in d) || (d.dish_name is string && d.dish_name.size() > 0 && d.dish_name.size() <= 200))
+        && (d.target == 'place' || 'dish_name' in d)
+        && (!('dish_section' in d) || (d.dish_section is string && d.dish_section.size() <= 200))
+        && d.stars is int && d.stars >= 1 && d.stars <= 5
+        && (!('cat_stars' in d) || validCatStars(d.cat_stars))
+        && (!('text' in d) || (d.text is string && d.text.size() <= 5000))
+        && d.photo_count is int && d.photo_count >= 0
+        && d.author_uid == request.auth.uid
+        && d.author_name is string && d.author_name.size() <= 100
+        && d.created_at is timestamp
+        && d.updated_at == request.time;
+    }
+
+    match /kn_reviews/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily()
+        && validReview(request.resource.data)
+        && request.resource.data.created_at == request.time;
+      allow update: if isFamily()
+        && resource.data.author_uid == request.auth.uid
+        && validReview(request.resource.data)
+        && request.resource.data.created_at == resource.data.created_at
+        && request.resource.data.target == resource.data.target
+        && request.resource.data.place_id == resource.data.place_id
+        && request.resource.data.get('dish_name', '') == resource.data.get('dish_name', '');
+      allow delete: if isFamily() && resource.data.author_uid == request.auth.uid;
+    }
+
+    // Review photos: {reviewId}_{idx}; written AFTER the review doc, only by that review's author.
+    match /kn_review_images/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily()
+        && request.resource.data.keys().hasOnly(['review_id', 'idx', 'mime', 'data_b64', 'author_uid', 'created_at'])
+        && request.resource.data.review_id is string
+        && request.resource.data.idx is int && request.resource.data.idx >= 0
+        && id == request.resource.data.review_id + '_' + string(request.resource.data.idx)
+        && request.resource.data.author_uid == request.auth.uid
+        && get(/databases/$(database)/documents/kn_reviews/$(request.resource.data.review_id)).data.author_uid == request.auth.uid
+        && request.resource.data.mime == 'image/jpeg'
+        && request.resource.data.data_b64 is string
+        && request.resource.data.data_b64.size() < 1000000
+        && request.resource.data.created_at == request.time;
+      allow update: if false;
+      allow delete: if isFamily() && resource.data.author_uid == request.auth.uid;
+    }
+
 
     // T-33 medicines: ONLY Gal may create and read requests (the grey icon in the app is display only;
     // this is the real gate). No client update/delete. The box (admin) answers and deletes images.

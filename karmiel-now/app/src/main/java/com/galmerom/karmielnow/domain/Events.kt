@@ -31,6 +31,7 @@ data class EventItem(
     val sourceKinds: List<String> = emptyList(),
     val expireAt: Long? = null,
     val firstSeenAt: Long? = null,
+    val imageUrl: String? = null,
 )
 
 fun parseEvent(id: String, raw: Map<String, Any?>): EventItem? {
@@ -64,7 +65,16 @@ fun parseEvent(id: String, raw: Map<String, Any?>): EventItem? {
         sourceKinds = asStringList(raw["source_kinds"]),
         expireAt = epochMillis(raw["expire_at"]),
         firstSeenAt = epochMillis(raw["first_seen_at"]),
+        imageUrl = asString(raw["image_url"]),
     )
+}
+
+fun eventFallbackDrawable(type: String): Int = when (type.trim().lowercase()) {
+    "concert" -> com.galmerom.karmielnow.R.drawable.kn_wide_event_concert
+    "theater" -> com.galmerom.karmielnow.R.drawable.kn_wide_event_theater
+    "festival" -> com.galmerom.karmielnow.R.drawable.kn_wide_event_festival
+    "lecture" -> com.galmerom.karmielnow.R.drawable.kn_wide_event_lecture
+    else -> com.galmerom.karmielnow.R.drawable.kn_wide_event_general
 }
 
 const val EVENT_HISTORY_MS = 14L * 24 * 60 * 60 * 1000

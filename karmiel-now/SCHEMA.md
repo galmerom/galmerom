@@ -29,6 +29,8 @@ The phone reads each collection in full and filters locally, so `firestore.index
 
 - `users/{uid}/kn_settings/app`: `theme` (`blue` | `ocean` | `sage` | `lilac` | `warm`), `font_scale` (`medium` | `large` | `xlarge` | `huge`), `home_area` (kept if present; this phase has no editor), `updated_at`.
 - `users/{uid}/kn_cursor/{feed}`: `read_at`, `item_id`. Feed ids: `news`, `alerts`, `rail`, `events`, `cinema`. An item is unread when its time is strictly after `read_at`. Reaching the bottom of a feed moves `read_at` to the newest item in that feed.
+- `kn_reviews/{id}`: family reviews of a place or a dish (`target`, `stars`, optional `cat_stars`, `text`, `photo_count`, `author_uid`, `author_name`). Photos are `kn_review_images/{reviewId}_{idx}`. Legacy `kn_ratings` is still read.
+- `kn_events` may include `image_url`. `kn_trucks` may include `settlement` and `settlement_area`. `kn_info/vet` lists on-call vets. Yard waste may include `default_street` and `extra_streets`. Pharmacies info includes a home point for sorting.
 - `kn_ratings/{placeId}__{uid}`: `place_id`, `uid`, `email`, `display_name`, `stars` (1–5), `text`, `price` (text as typed), `with_whom`, `reorder`, `date`, `updated_at`. Every family member can read all ratings. Create, update, and delete are only the signed-in user's own document (doc id ends with `__` + uid, and `uid` matches). The app sorts by the family average. `users/{uid}/kn_ratings` is not read or written. The old per-user rule is still in the rules file and unused.
 - `users/{uid}/kn_saved/{id}` stays allowed for a later phase. This app does not write it.
 

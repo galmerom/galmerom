@@ -18,6 +18,8 @@ data class Truck(
     val lng: Double? = null,
     val distanceKm: Double? = null,
     val city: String = "",
+    val settlement: String = "",
+    val settlementArea: String = "",
     val phone: String = "",
     val website: String = "",
     val photoUrl: String? = null,
@@ -56,6 +58,8 @@ fun parseTruck(id: String, raw: Map<String, Any?>): Truck? {
         lng = place.lng,
         distanceKm = asDouble(raw["distance_km"]),
         city = place.city,
+        settlement = asString(raw["settlement"]).orEmpty(),
+        settlementArea = asString(raw["settlement_area"]).orEmpty(),
         phone = place.phone,
         website = place.website,
         photoUrl = asString(raw["photo_url"]),
@@ -175,6 +179,21 @@ fun truckKindLabel(kind: String): String = when (kind) {
 
 fun distanceLabel(km: Double): String =
     String.format(java.util.Locale.US, "%.1f ק״מ", km)
+
+fun truckPlaceLine(truck: Truck): String {
+    val where = when {
+        truck.settlement.isNotBlank() -> "📍 ${truck.settlement}"
+        truck.settlementArea.isNotBlank() -> "📍 ליד ${truck.settlementArea.removePrefix("מועצה אזורית ").trim()}"
+        else -> ""
+    }
+    val km = truck.distanceKm?.let { "· ${distanceLabel(it)}" }.orEmpty()
+    return listOf(where, km).filter { it.isNotBlank() }.joinToString(" ")
+}
+
+fun truckWideFallback(kind: String): Int = when (kind) {
+    "coffee_cart" -> com.galmerom.karmielnow.R.drawable.kn_wide_coffeecart
+    else -> com.galmerom.karmielnow.R.drawable.kn_wide_foodtruck
+}
 
 fun truckWazeUrl(truck: Truck): String {
     if (truck.wazeUrl.isNotBlank()) return truck.wazeUrl

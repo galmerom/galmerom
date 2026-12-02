@@ -21,6 +21,7 @@ data class AppSettings(
     val installTime: Long = 0L,
     val openedAt: Map<String, Long> = emptyMap(),
     val yardNeighborhood: String = "",
+    val yardStreet: String = "",
     val medRequestId: String = "",
 ) {
     fun sanitized(): AppSettings = copy(

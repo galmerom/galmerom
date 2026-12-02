@@ -13,11 +13,25 @@ data class YardSite(
     val hoursHe: String = "",
 )
 
+data class ExtraStreet(
+    val street: String,
+    val neighborhood: String,
+    val noteHe: String? = null,
+)
+
+data class StreetHit(
+    val neighborhood: YardNeighborhood,
+    val note: String? = null,
+    val fromExtra: Boolean = false,
+)
+
 data class YardWaste(
     val neighborhoods: List<YardNeighborhood> = emptyList(),
     val rules: List<String> = emptyList(),
     val site: YardSite = YardSite(),
     val phone: String = "",
+    val defaultStreet: String = "",
+    val extraStreets: List<ExtraStreet> = emptyList(),
 )
 
 data class TeremPlace(
@@ -28,11 +42,39 @@ data class TeremPlace(
     val hours: Map<String, List<TimeRange>> = emptyMap(),
     val mapsUrl: String = "",
     val noteHe: String = "",
+    val hoursRows: List<Pair<String, String>> = emptyList(),
+    val sameEveryDay: Boolean = false,
+    val hoursNote: String = "",
 )
+
+data class PharmacyHome(val label: String = "", val lat: Double? = null, val lng: Double? = null)
 
 data class PharmacyInfo(
     val noteHe: String = "",
     val mohUrl: String = "",
+    val home: PharmacyHome = PharmacyHome(),
+    val priorityChainKeys: List<String> = emptyList(),
+    val onDutySource: String? = null,
+)
+
+data class VetEntry(
+    val name: String,
+    val city: String = "",
+    val address: String = "",
+    val phone: String = "",
+    val emergencyPhone: String = "",
+    val emergency24h: Boolean = false,
+    val hoursHe: String = "",
+    val hours: Map<String, List<TimeRange>> = emptyMap(),
+    val wazeHint: String = "",
+    val mapsUrl: String = "",
+    val sourceUrl: String = "",
+)
+
+data class VetInfo(
+    val titleHe: String = "",
+    val noteHe: String = "",
+    val entries: List<VetEntry> = emptyList(),
 )
 
 fun parseYardWaste(raw: Map<String, Any?>?): YardWaste? {
@@ -54,6 +96,11 @@ fun parseYardWaste(raw: Map<String, Any?>?): YardWaste? {
             hoursHe = asString(site?.get("hours_he")).orEmpty(),
         ),
         phone = asString(raw["phone"]).orEmpty(),
+        defaultStreet = asString(raw["default_street"]).orEmpty(),
+        extraStreets = asMapList(raw["extra_streets"]).mapNotNull { row ->
+            val street = asString(row["street"]) ?: return@mapNotNull null
+            ExtraStreet(street, asString(row["neighborhood"]).orEmpty(), asString(row["note_he"]))
+        },
     )
 }
 
@@ -68,11 +115,65 @@ fun parseTerem(raw: Map<String, Any?>?): TeremPlace? {
         hours = parseWeeklyHours(raw["hours"]),
         mapsUrl = asString(raw["maps_url"]).orEmpty(),
         noteHe = asString(raw["note_he"]).orEmpty(),
+        hoursRows = asMapList(raw["hours_rows_he"]).map { row ->
+            asString(row["days_he"]).orEmpty() to asString(row["hours"]).orEmpty()
+        },
+        sameEveryDay = asBool(raw["same_every_day"]) == true,
+        hoursNote = asString(raw["hours_note_he"]).orEmpty(),
     )
 }
 
-fun findStreet(waste: YardWaste, query: String): YardNeighborhood? {
-    val needle = query.trim()
+fun parseVet(raw: Map<String, Any?>?): VetInfo? {
+    if (raw == null) return null
+    return VetInfo(
+        titleHe = asString(raw["title_he"]).orEmpty(),
+        noteHe = asString(raw["note_he"]).orEmpty(),
+        entries = asMapList(raw["entries"]).mapNotNull { row ->
+            val name = asString(row["name"]) ?: return@mapNotNull null
+            VetEntry(
+                name = name,
+                city = asString(row["city"]).orEmpty(),
+                address = asString(row["address"]).orEmpty(),
+                phone = asString(row["phone"]).orEmpty(),
+                emergencyPhone = asString(row["emergency_phone"]).orEmpty(),
+                emergency24h = asBool(row["emergency_24h"]) == true,
+                hoursHe = asString(row["hours_he"]).orEmpty(),
+                hours = parseWeeklyHours(row["hours"]),
+                wazeHint = asString(row["waze_hint"]).orEmpty(),
+                mapsUrl = asString(row["maps_url"]).orEmpty(),
+                sourceUrl = asString(row["source_url"]).orEmpty(),
+            )
+        },
+    )
+}
+
+fun yardKey(value: String): String = value.trim()
+    .replace("\"", "")
+    .replace("'", "")
+    .replace("׳", "")
+    .replace("״", "")
+    .replace(Regex("\\s+"), " ")
+
+fun findStreet(waste: YardWaste, query: String): StreetHit? {
+    val needle = yardKey(query)
     if (needle.isEmpty()) return null
-    return waste.neighborhoods.firstOrNull { area -> area.streets.any { it.contains(needle) } }
+    waste.extraStreets.firstOrNull { yardKey(it.street) == needle }?.let { extra ->
+        val area = waste.neighborhoods.firstOrNull { yardKey(it.name) == yardKey(extra.neighborhood) }
+            ?: YardNeighborhood(extra.neighborhood, "", "", emptyList())
+        return StreetHit(area, extra.noteHe, fromExtra = true)
+    }
+    waste.neighborhoods.firstOrNull { area -> area.streets.any { yardKey(it) == needle } }?.let {
+        return StreetHit(it)
+    }
+    waste.neighborhoods.firstOrNull { area -> area.streets.any { streetWords(it, needle) } }?.let {
+        return StreetHit(it)
+    }
+    return null
+}
+
+private fun streetWords(street: String, query: String): Boolean {
+    val words = yardKey(street).split(" ").filter { it.isNotEmpty() }
+    val needle = yardKey(query).split(" ").filter { it.isNotEmpty() }
+    if (needle.isEmpty() || words.size < needle.size) return false
+    return words.take(needle.size) == needle
 }

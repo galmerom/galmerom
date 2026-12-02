@@ -6,6 +6,10 @@ import com.galmerom.karmielnow.domain.parseEvent
 import com.galmerom.karmielnow.domain.parseFilm
 import com.galmerom.karmielnow.domain.parseMeta
 import com.galmerom.karmielnow.domain.parseNews
+import com.galmerom.karmielnow.domain.parseTerem
+import com.galmerom.karmielnow.domain.parseTruck
+import com.galmerom.karmielnow.domain.parseVet
+import com.galmerom.karmielnow.domain.parseYardWaste
 import com.galmerom.karmielnow.domain.parseWeatherSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -163,5 +167,26 @@ class SchemaParseTest {
         assertEquals(instant, row.lastOkAt)
         assertEquals("timeout", row.lastError)
         assertEquals(4, row.items)
+    }
+
+    @Test
+    fun roundTwoFieldsStayOptional() {
+        assertNull(parseEvent("e", mapOf("title" to "ישן", "start_at" to instant))?.imageUrl)
+        assertEquals("https://img", parseEvent("e", mapOf("title" to "חדש", "image_url" to "https://img"))?.imageUrl)
+        val truck = parseTruck("t", mapOf("name" to "עגלה", "settlement" to "ראמה", "settlement_area" to "מועצה אזורית משגב"))
+        assertEquals("ראמה", truck?.settlement)
+        assertEquals("מועצה אזורית משגב", truck?.settlementArea)
+        val yard = parseYardWaste(
+            mapOf(
+                "default_street" to "רמים",
+                "extra_streets" to listOf(mapOf("street" to "רמים", "neighborhood" to "מגדים", "note_he" to "הערה")),
+            ),
+        )
+        assertEquals("רמים", yard?.defaultStreet)
+        assertEquals("מגדים", yard?.extraStreets?.single()?.neighborhood)
+        val terem = parseTerem(mapOf("name" to "טרם", "hours_rows_he" to listOf(mapOf("days_he" to "א׳-ה׳", "hours" to "08:00-01:00"))))
+        assertEquals("א׳-ה׳", terem?.hoursRows?.single()?.first)
+        val vet = parseVet(mapOf("title_he" to "וטרינר", "entries" to listOf(mapOf("name" to "בן", "emergency_phone" to "052"))))
+        assertEquals("בן", vet?.entries?.single()?.name)
     }
 }

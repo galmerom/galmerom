@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.UiState
 import com.galmerom.karmielnow.domain.EventItem
 import com.galmerom.karmielnow.domain.eventDayTitle
+import com.galmerom.karmielnow.domain.eventFallbackDrawable
 import com.galmerom.karmielnow.domain.eventInQuickRange
 import com.galmerom.karmielnow.domain.eventShareText
 import com.galmerom.karmielnow.domain.eventTypeLabel
@@ -43,6 +44,7 @@ fun EventsScreen(state: UiState, now: Long, dotFloor: Long) {
     var type by remember { mutableStateOf("") }
     var hidden by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
+    var zoom by remember { mutableStateOf<String?>(null) }
     val items = state.events.filter { event ->
         eventVisible(event, now, hidden, tier) &&
             eventInQuickRange(event, now, range) &&
@@ -71,13 +73,14 @@ fun EventsScreen(state: UiState, now: Long, dotFloor: Long) {
                 items(rows, key = { it.id }) { item ->
                     EventCard(item, tier != 1, expanded.contains(item.id), (item.firstSeenAt ?: 0L) > dotFloor, {
                         expanded = if (item.id in expanded) expanded - item.id else expanded + item.id
-                    }) {
+                    }, { item.imageUrl?.let { zoom = it } }) {
                         shareText(context, eventShareText(item))
                     }
                 }
             }
         }
     }
+    zoom?.let { ZoomImageScreen(url = it) { zoom = null } }
 }
 
 @Composable
@@ -87,10 +90,12 @@ private fun EventCard(
     expanded: Boolean,
     isNew: Boolean,
     onMore: () -> Unit,
+    onPoster: () -> Unit,
     onShare: () -> Unit,
 ) {
     val context = LocalContext.current
     FeedCard(false, null) {
+        WidePicture(item.imageUrl, eventFallbackDrawable(item.type), item.title, if (item.imageUrl.isNullOrBlank()) null else onPoster)
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         Row(Modifier.fillMaxWidth()) {
             Text(formatEventWhen(item.startAt), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(end = 8.dp))

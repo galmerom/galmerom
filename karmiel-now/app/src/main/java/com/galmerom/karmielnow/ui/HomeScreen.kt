@@ -4,8 +4,11 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -43,22 +46,16 @@ data class HomeIcon(
 @Composable
 fun HomeScreen(rows: List<List<HomeIcon>>, medEnabled: Boolean, onMedLocked: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.SpaceEvenly,
     ) {
         rows.forEach { row ->
-            androidx.compose.foundation.layout.Row(
-                Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                horizontalArrangement = if (row.size < 3) {
-                    androidx.compose.foundation.layout.Arrangement.Center
-                } else {
-                    androidx.compose.foundation.layout.Arrangement.SpaceEvenly
-                },
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                horizontalArrangement = if (row.size < 3) Arrangement.Center else Arrangement.SpaceEvenly,
             ) {
                 row.forEach { icon ->
                     HomeCell(icon, medEnabled, onMedLocked, Modifier.weight(1f))
-                }
-                if (row.size == 2) {
-                    // weight already centers the two cells when the row is centered
                 }
             }
         }
@@ -71,16 +68,17 @@ private fun HomeCell(icon: HomeIcon, medEnabled: Boolean, onMedLocked: () -> Uni
     val locked = !icon.enabled && !medEnabled
     Column(
         modifier
-            .padding(4.dp)
+            .padding(2.dp)
             .then(Modifier),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(contentAlignment = Alignment.TopEnd) {
+        BoxWithConstraints(contentAlignment = Alignment.TopEnd) {
+            val iconSize = minOf(124.dp, maxWidth - 8.dp)
             Image(
                 painterResource(icon.icon),
                 contentDescription = icon.label,
                 modifier = Modifier
-                    .size(96.dp)
+                    .size(iconSize)
                     .clip(CircleShape)
                     .then(
                         if (locked) {
@@ -123,7 +121,9 @@ private fun HomeCell(icon: HomeIcon, medEnabled: Boolean, onMedLocked: () -> Uni
             icon.label,
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.padding(top = 4.dp),
+            maxLines = 2,
+            softWrap = true,
         )
     }
 }

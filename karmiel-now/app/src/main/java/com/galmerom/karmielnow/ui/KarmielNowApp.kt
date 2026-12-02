@@ -287,6 +287,7 @@ private fun AppPage(
         "info-alerts" -> CityAlertsPage(state, now)
         "info-terem" -> TeremPage(now)
         "info-pharmacies" -> PharmacyPage(now)
+        "info-vet" -> VetPage(now)
         "shabbat" -> ShabbatMenu { id -> onOpen(if (id == "food") "shabbat-food" else "shabbat-$id") }
         "shabbat-food" -> ShabbatScreen(uid, email, name, now, state.refreshing)
         "shabbat-supermarket" -> ShabbatServicePage("supermarket", now)

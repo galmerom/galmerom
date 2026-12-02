@@ -1,5 +1,6 @@
 package com.galmerom.karmielnow.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,7 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
     var todayOnly by remember { mutableStateOf(true) }
     var byFilm by remember { mutableStateOf(true) }
     var outside by remember { mutableStateOf(false) }
+    var zoom by remember { mutableStateOf<String?>(null) }
     val cards = groupFilms(state.cinema, now, todayOnly, outside)
     val regular = cards.filter { !it.special }
     val special = cards.filter { it.special }
@@ -48,18 +50,21 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
         }
         LazyColumn(Modifier.weight(1f)) {
             items(regular, key = { it.filmKey }) { card ->
-                FilmRow(card, byFilm, dotFloor, state)
+                FilmRow(card, byFilm, dotFloor, state) { card.posterUrl?.let { zoom = it } }
             }
             if (special.isNotEmpty()) {
                 item { Text("הקרנות מיוחדות", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 8.dp)) }
             }
-            items(special, key = { "s:${it.filmKey}" }) { card -> FilmRow(card, byFilm, dotFloor, state) }
+            items(special, key = { "s:${it.filmKey}" }) { card ->
+                FilmRow(card, byFilm, dotFloor, state) { card.posterUrl?.let { zoom = it } }
+            }
         }
     }
+    zoom?.let { ZoomImageScreen(url = it) { zoom = null } }
 }
 
 @Composable
-private fun FilmRow(card: FilmCard, byFilm: Boolean, dotFloor: Long, state: UiState) {
+private fun FilmRow(card: FilmCard, byFilm: Boolean, dotFloor: Long, state: UiState, onPoster: () -> Unit) {
     val fresh = state.cinema.any { (it.filmKey ?: it.title) == card.filmKey && (it.firstSeenAt ?: 0L) > dotFloor }
     FeedCard(false, null) {
         if (fresh) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
@@ -68,7 +73,7 @@ private fun FilmRow(card: FilmCard, byFilm: Boolean, dotFloor: Long, state: UiSt
                 AsyncImage(
                     card.posterUrl,
                     contentDescription = card.title,
-                    modifier = Modifier.width(88.dp).height(124.dp).clip(RoundedCornerShape(8.dp)),
+                    modifier = Modifier.width(96.dp).height(140.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onPoster),
                 )
             } else {
                 Surface(Modifier.size(88.dp, 124.dp), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {

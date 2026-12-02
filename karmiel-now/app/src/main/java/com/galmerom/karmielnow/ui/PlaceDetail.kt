@@ -36,6 +36,7 @@ import com.galmerom.karmielnow.domain.hoursLines
 import com.galmerom.karmielnow.domain.ilsPrice
 import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.orderProviderLabel
+import com.galmerom.karmielnow.domain.googleStarsLine
 import com.galmerom.karmielnow.domain.kindLabel
 import com.galmerom.karmielnow.domain.menuGroups
 import com.galmerom.karmielnow.domain.menuIsProcessing
@@ -54,6 +55,8 @@ fun PlaceDetail(
     pendingPlaces: Set<String>,
     uploadProgress: String?,
     viewModel: MenuPhotoStore,
+    reviews: List<com.galmerom.karmielnow.domain.Review> = emptyList(),
+    onDish: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -78,10 +81,7 @@ fun PlaceDetail(
         if (place.openShabbat) Text("פתוח בשבת", style = MaterialTheme.typography.bodyLarge)
         priceLabel(place.priceLevel)?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
         if (place.delivery == true) Text("יש משלוחים", style = MaterialTheme.typography.bodyLarge)
-        place.googleRating?.let { rating ->
-            val count = place.googleCount?.let { " ($it)" }.orEmpty()
-            Text("Google $rating$count", style = MaterialTheme.typography.bodyMedium)
-        }
+        googleStarsLine(place.googleRating, place.googleCount)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         if (place.address.isNotBlank()) Text(place.address, style = MaterialTheme.typography.bodyLarge)
         Text("שעות", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
         Text(
@@ -110,7 +110,7 @@ fun PlaceDetail(
                 Text("אתר")
             }
         }
-        PlaceMenuSection(place, email, pendingPlaces, uploadProgress, viewModel)
+        PlaceMenuSection(place, email, pendingPlaces, uploadProgress, viewModel, reviews, onDish)
         Button(onClick = onRate, modifier = Modifier.fillMaxWidth()) {
             Text(if (mine == null) "הדירוג שלי" else "עריכת הדירוג שלי · ${mine.stars}★")
         }
@@ -141,6 +141,8 @@ fun PlaceMenuSection(
     pendingPlaces: Set<String>,
     uploadProgress: String?,
     photos: MenuPhotoStore,
+    reviews: List<com.galmerom.karmielnow.domain.Review> = emptyList(),
+    onDish: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     if (menuIsProcessing(place, pendingPlaces)) {
@@ -150,11 +152,11 @@ fun PlaceMenuSection(
     if (place.menuSource == "photo") {
         MenuHeading(place)
         if (place.menuPhotos.isNotEmpty()) MenuPhotoSection(place.menuPhotos, photos)
-        MenuItemBlock(place.menuItems)
+        MenuItemBlock(place.menuItems, place.id, reviews, onDish)
     } else {
         if (place.menuItems.isNotEmpty() || place.menuSource != null) {
             MenuHeading(place)
-            MenuItemBlock(place.menuItems)
+            MenuItemBlock(place.menuItems, place.id, reviews, onDish)
         }
         if (place.menuPhotos.isNotEmpty() || place.photoMenuItems.isNotEmpty() || !place.photoMenuText.isNullOrBlank()) {
             Text("תמונות תפריט", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
@@ -192,7 +194,7 @@ fun MenuSourceMark(
             spec.icon,
             contentDescription = spec.label,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(if (showLabel) 22.dp else 18.dp),
+            modifier = Modifier.size(if (showLabel) 32.dp else 28.dp),
         )
         if (showLabel) {
             Text(
@@ -231,7 +233,12 @@ private fun MenuHeading(place: Place) {
 }
 
 @Composable
-private fun MenuItemBlock(items: List<com.galmerom.karmielnow.domain.MenuItem>) {
+private fun MenuItemBlock(
+    items: List<com.galmerom.karmielnow.domain.MenuItem>,
+    placeId: String = "",
+    reviews: List<com.galmerom.karmielnow.domain.Review> = emptyList(),
+    onDish: (String) -> Unit = {},
+) {
     menuGroups(items).forEach { (section, rows) ->
         if (section != null) {
             Text(section, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -243,6 +250,14 @@ private fun MenuItemBlock(items: List<com.galmerom.karmielnow.domain.MenuItem>) 
             }
             item.desc?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val dish = com.galmerom.karmielnow.domain.dishReviews(placeId, item.name, reviews)
+            if (dish.isNotEmpty()) {
+                val avg = dish.map { it.stars }.average()
+                Text("★ ${String.format(java.util.Locale.US, "%.1f", avg)} (${dish.size})", style = MaterialTheme.typography.labelLarge)
+            }
+            if (placeId.isNotBlank()) {
+                TextButton(onClick = { onDish(item.name) }) { Text("ביקורת על המנה") }
             }
         }
     }

@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -50,10 +52,11 @@ import java.time.Instant
 data class InfoState(
     val yard: YardWaste? = null,
     val terem: TeremPlace? = null,
-    val note: String = "",
-    val mohUrl: String = "",
+    val pharmacies: com.galmerom.karmielnow.domain.PharmacyInfo = com.galmerom.karmielnow.domain.PharmacyInfo(),
+    val vet: com.galmerom.karmielnow.domain.VetInfo? = null,
     val services: List<CityService> = emptyList(),
     val neighborhood: String = "",
+    val street: String = "",
 )
 
 class InfoViewModel(app: Application) : AndroidViewModel(app) {
@@ -64,15 +67,17 @@ class InfoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun load() {
         viewModelScope.launch {
-            val saved = settings.settings.first().yardNeighborhood
+            val saved = settings.settings.first()
+            val pharmacies = repo.pharmacyNote()
             _state.update {
                 it.copy(
                     yard = repo.yard() ?: it.yard,
                     terem = repo.terem() ?: it.terem,
-                    note = repo.pharmacyNote().noteHe,
-                    mohUrl = repo.pharmacyNote().mohUrl,
+                    pharmacies = pharmacies,
+                    vet = repo.vet() ?: it.vet,
                     services = repo.services() ?: it.services,
-                    neighborhood = saved,
+                    neighborhood = saved.yardNeighborhood,
+                    street = saved.yardStreet,
                 )
             }
         }
@@ -82,6 +87,13 @@ class InfoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             settings.update { it.copy(yardNeighborhood = name) }
             _state.update { it.copy(neighborhood = name) }
+        }
+    }
+
+    fun saveStreet(street: String) {
+        viewModelScope.launch {
+            settings.update { it.copy(yardStreet = street) }
+            _state.update { it.copy(street = street) }
         }
     }
 }
@@ -94,6 +106,7 @@ fun InfoMenu(onPick: (String) -> Unit) {
             RoundIcon("התראות עירייה", R.drawable.kn_info_city_alerts) { onPick("alerts") },
             RoundIcon("טרם", R.drawable.kn_info_terem) { onPick("terem") },
             RoundIcon("בתי מרקחת", R.drawable.kn_info_pharmacies) { onPick("pharmacies") },
+            RoundIcon("וטרינר תורן", R.drawable.kn_info_vet) { onPick("vet") },
         ),
     )
 }
@@ -114,21 +127,43 @@ fun ShabbatMenu(onPick: (String) -> Unit) {
 fun YardWastePage(model: InfoViewModel = viewModel()) {
     val state by model.state.collectAsState()
     var query by rememberMutable("")
+    var started by rememberMutableFlag()
     LaunchedEffect(Unit) { model.load() }
-    val yard = state.yard
-    val picked = yard?.neighborhoods?.firstOrNull { it.name == state.neighborhood }
-    val found = yard?.let { findStreet(it, query) }
-    val shown = found ?: picked
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("פינוי גזם", style = MaterialTheme.typography.titleLarge)
-        OutlinedTextField(query, { query = it }, label = { Text("חיפוש רחוב") }, modifier = Modifier.fillMaxWidth())
-        yard?.neighborhoods?.forEach { area ->
-            TextButton(onClick = { model.saveNeighborhood(area.name) }) {
-                Text(if (area.name == state.neighborhood) "✓ ${area.name}" else area.name)
-            }
+    LaunchedEffect(state.street, state.yard?.defaultStreet) {
+        if (!started && query.isEmpty()) {
+            query = state.street.ifBlank { state.yard?.defaultStreet.orEmpty() }
+            started = true
         }
-        shown?.let { area ->
-            Text("יום הוצאה: ${area.dayHe} ${area.hours} · האיסוף למחרת", style = MaterialTheme.typography.titleMedium)
+    }
+    val yard = state.yard
+    val found = yard?.let { findStreet(it, query) }
+    val picked = yard?.neighborhoods?.firstOrNull { it.name == state.neighborhood }
+    val area = found?.neighborhood ?: picked
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Text("פינוי גזם", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(
+            query,
+            {
+                query = it
+                model.saveStreet(it)
+            },
+            label = { Text("רחוב") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        area?.let {
+            Text(
+                "שכונת ${it.name} · יום הוצאה: ${it.dayHe} ${it.hours} · האיסוף למחרת",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        if (found?.fromExtra == true) {
+            Text(found.note ?: "לא ברשימת העירייה, לפי המפה — כדאי לוודא", style = MaterialTheme.typography.bodyMedium)
+        }
+        yard?.neighborhoods?.forEach { item ->
+            TextButton(onClick = { model.saveNeighborhood(item.name) }) {
+                Text(if (item.name == state.neighborhood) "✓ ${item.name}" else item.name)
+            }
         }
         yard?.rules?.forEach { Text("• $it", style = MaterialTheme.typography.bodyLarge) }
         yard?.site?.let { site ->
@@ -139,6 +174,10 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
         }
     }
 }
+
+@Composable
+private fun rememberMutableFlag(): androidx.compose.runtime.MutableState<Boolean> =
+    androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
 @Composable
 fun CityAlertsPage(state: UiState, now: Long) {
@@ -165,7 +204,18 @@ fun TeremPage(now: Long, model: InfoViewModel = viewModel()) {
         Text(terem.name, style = MaterialTheme.typography.headlineSmall)
         if (terem.subtitle.isNotBlank()) Text(terem.subtitle)
         val place = Place(id = "terem", name = terem.name, kind = "urgent_care", hours = terem.hours, phone = terem.phone, address = terem.address, mapsUrl = terem.mapsUrl)
-        Text(openStatusText(place, Instant.ofEpochMilli(now)))
+        Text(openStatusText(place, Instant.ofEpochMilli(now)), style = MaterialTheme.typography.titleMedium)
+        Text("שעות פתיחה", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        val rows = terem.hoursRows.ifEmpty {
+            listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat").map { day ->
+                com.galmerom.karmielnow.domain.hebrewDay(day) to
+                    terem.hours[day].orEmpty().joinToString(", ") { "${it.open}–${it.close}" }.ifBlank { "סגור" }
+            }
+        }
+        rows.forEach { (days, hours) ->
+            Text("$days $hours", style = MaterialTheme.typography.bodyLarge)
+        }
+        if (terem.hoursNote.isNotBlank()) Text(terem.hoursNote, style = MaterialTheme.typography.labelLarge)
         if (terem.phone.isNotBlank()) DialButton(terem.phone)
         if (terem.mapsUrl.isNotBlank()) {
             val context = LocalContext.current
@@ -180,13 +230,20 @@ fun PharmacyPage(now: Long, model: InfoViewModel = viewModel()) {
     val state by model.state.collectAsState()
     LaunchedEffect(Unit) { model.load() }
     val context = LocalContext.current
-    val rows = state.services.filter { it.kind == "pharmacy" }.sortedWith(
-        compareBy<CityService> { !isOpenNow(it.asPlace(), now) }.thenBy { it.distanceKm ?: Double.MAX_VALUE },
+    val info = state.pharmacies
+    val rows = com.galmerom.karmielnow.domain.sortPharmacies(
+        state.services.filter { it.kind == "pharmacy" },
+        now,
+        info.home.lat,
+        info.home.lng,
+        info.priorityChainKeys,
     )
     LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
-        if (state.note.isNotBlank()) item { Text(state.note, style = MaterialTheme.typography.bodyLarge) }
-        if (state.mohUrl.isNotBlank()) item { TextButton(onClick = { openHttp(context, state.mohUrl) }) { Text("אתר משרד הבריאות") } }
-        items(rows, key = { it.id }) { service -> ServiceCard(service, now, shabbat = false) }
+        if (info.noteHe.isNotBlank()) item { Text(info.noteHe, style = MaterialTheme.typography.bodyLarge) }
+        if (info.mohUrl.isNotBlank()) item { TextButton(onClick = { openHttp(context, info.mohUrl) }) { Text("אתר משרד הבריאות") } }
+        items(rows, key = { it.id }) { service ->
+            ServiceCard(service, now, shabbat = false, homeLat = info.home.lat, homeLng = info.home.lng)
+        }
     }
 }
 
@@ -202,7 +259,13 @@ fun ShabbatServicePage(kind: String, now: Long, model: InfoViewModel = viewModel
 }
 
 @Composable
-private fun ServiceCard(service: CityService, now: Long, shabbat: Boolean) {
+private fun ServiceCard(
+    service: CityService,
+    now: Long,
+    shabbat: Boolean,
+    homeLat: Double? = null,
+    homeLng: Double? = null,
+) {
     val context = LocalContext.current
     FeedCard(false, null) {
         Text(service.name, style = MaterialTheme.typography.titleMedium)
@@ -210,7 +273,12 @@ private fun ServiceCard(service: CityService, now: Long, shabbat: Boolean) {
         if (shabbat) {
             shabbatUntilLabel(service.shabbatHours, service.open24h, service.hoursKnown)?.let { Text(it) }
         } else {
+            val open = service.hoursKnown && isOpenNow(service.asPlace(), now)
+            Text(if (open) "פתוח עכשיו" else if (service.hoursKnown) "סגור" else "שעות לא ידועות", color = MaterialTheme.colorScheme.primary)
             Text(openStatusText(service.asPlace(), Instant.ofEpochMilli(now)))
+            val km = com.galmerom.karmielnow.domain.pharmacyDistanceKm(service, homeLat, homeLng)
+            if (km < Double.MAX_VALUE) Text(String.format(java.util.Locale.US, "%.1f ק״מ מהבית", km))
+            if (service.onDuty) Text("תורן", color = MaterialTheme.colorScheme.error)
             if (service.openShabbat) Text("פתוח בשבת", color = MaterialTheme.colorScheme.primary)
         }
         if (service.phone.isNotBlank()) DialButton(service.phone)
@@ -230,6 +298,34 @@ private fun CityService.asPlace(): Place = Place(
     lat = lat,
     lng = lng,
 )
+
+@Composable
+fun VetPage(now: Long, model: InfoViewModel = viewModel()) {
+    val state by model.state.collectAsState()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { model.load() }
+    val vet = state.vet
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
+        val note = vet?.noteHe
+        if (!note.isNullOrBlank()) item { Text(note, style = MaterialTheme.typography.bodyLarge) }
+        items(vet?.entries.orEmpty(), key = { it.name }) { entry ->
+            val place = Place(id = entry.name, name = entry.name, kind = "vet", hours = entry.hours, phone = entry.phone, address = entry.address, mapsUrl = entry.mapsUrl)
+            FeedCard(false, null) {
+                Text(entry.name, style = MaterialTheme.typography.titleMedium)
+                Text(listOf(entry.city, entry.address).filter { it.isNotBlank() }.joinToString(" · "))
+                if (entry.hoursHe.isNotBlank()) Text(entry.hoursHe)
+                if (entry.hours.isNotEmpty()) Text(openStatusText(place, Instant.ofEpochMilli(now)))
+                if (entry.emergencyPhone.isNotBlank()) {
+                    TextButton(onClick = {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:${entry.emergencyPhone}")))
+                    }) { Text("חירום 24 שעות: ${entry.emergencyPhone}") }
+                }
+                if (entry.phone.isNotBlank()) DialButton(entry.phone)
+                if (entry.mapsUrl.isNotBlank()) TextButton(onClick = { openHttp(context, entry.mapsUrl) }) { Text("מפה") }
+            }
+        }
+    }
+}
 
 @Composable
 private fun DialButton(phone: String) {

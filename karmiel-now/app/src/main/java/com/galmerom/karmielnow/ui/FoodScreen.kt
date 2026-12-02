@@ -1,6 +1,7 @@
 package com.galmerom.karmielnow.ui
 
 import android.app.Application
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,16 +35,19 @@ import com.galmerom.karmielnow.domain.FamilyRating
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.averagesOf
 import com.galmerom.karmielnow.domain.isOpenNow
+import com.galmerom.karmielnow.domain.googleStarsLine
 import com.galmerom.karmielnow.domain.kindLabel
 import com.galmerom.karmielnow.domain.menuIsProcessing
 import com.galmerom.karmielnow.domain.menuUpdatedLabel
 import com.galmerom.karmielnow.domain.openStatusText
 import com.galmerom.karmielnow.domain.placeHasMenu
-import com.galmerom.karmielnow.domain.matchesQuery
+import com.galmerom.karmielnow.domain.matchingDishes
+import com.galmerom.karmielnow.domain.placeHasAnyMenu
 import com.galmerom.karmielnow.domain.placeVisible
 import com.galmerom.karmielnow.domain.priceLabel
 import com.galmerom.karmielnow.domain.ratingsFor
-import com.galmerom.karmielnow.domain.sortPlaces
+import com.galmerom.karmielnow.domain.sortByFamily
+import com.galmerom.karmielnow.domain.sortByGoogle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -63,11 +67,13 @@ data class FoodState(
     val error: String? = null,
     val pendingPlaces: Set<String> = emptySet(),
     val uploadLabel: String? = null,
+    val reviews: List<com.galmerom.karmielnow.domain.Review> = emptyList(),
 )
 
 class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
     private val placesRepo = PlacesRepository()
     private val ratingsRepo = RatingsRepository()
+    private val reviewsRepo = com.galmerom.karmielnow.data.ReviewsRepository()
     private val menuRepo = MenuUploadRepository()
     private val photoCache = mutableMapOf<String, ByteArray>()
     private val _state = MutableStateFlow(FoodState(loading = true))
@@ -78,11 +84,13 @@ class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
             _state.update { it.copy(loading = true, error = null) }
             val places = placesRepo.load()
             val ratings = ratingsRepo.load()
+            val reviews = reviewsRepo.load()
             val pending = menuRepo.pendingPlaceIds()
             _state.update {
                 it.copy(
                     places = places ?: it.places,
                     ratings = ratings ?: it.ratings,
+                    reviews = reviews ?: it.reviews,
                     pendingPlaces = pending ?: it.pendingPlaces,
                     loading = false,
                     error = if (places == null && ratings == null && it.places.isEmpty()) "לא הצלחתי לטעון מקומות." else null,
@@ -148,6 +156,22 @@ class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
         return bytes
     }
 
+    fun saveReview(review: com.galmerom.karmielnow.domain.Review, images: List<ByteArray>, remove: List<Int>, isNew: Boolean) {
+        viewModelScope.launch {
+            runCatching { reviewsRepo.save(review, images, remove, isNew) }
+            refresh()
+        }
+    }
+
+    fun deleteReview(review: com.galmerom.karmielnow.domain.Review) {
+        viewModelScope.launch {
+            runCatching { reviewsRepo.delete(review) }
+            refresh()
+        }
+    }
+
+    suspend fun reviewImage(reviewId: String, idx: Int): ByteArray? = reviewsRepo.image(reviewId, idx)
+
     fun delete(placeId: String, uid: String) {
         viewModelScope.launch {
             _state.update { it.copy(saving = true) }
@@ -175,23 +199,31 @@ fun FoodScreen(
     var kinds by rememberSaveable { mutableStateOf("restaurant,cafe") }
     var selected by rememberSaveable { mutableStateOf("") }
     var ratingFor by rememberSaveable { mutableStateOf("") }
+    var googleSort by rememberSaveable { mutableStateOf(true) }
+    var sheetFor by rememberSaveable { mutableStateOf("") }
+    var editDish by rememberSaveable { mutableStateOf("") }
     androidx.compose.runtime.LaunchedEffect(refreshTick) {
         if (!refreshTick) viewModel.refresh()
     }
     val selectedKinds = (if (bars) kinds + ",bar" else kinds).split(",").filter { it.isNotBlank() }.toSet()
-    val averages = averagesOf(state.ratings)
-    val shown = sortPlaces(
-        state.places.filter { place ->
-            placeVisible(place, now) &&
-                place.kind in selectedKinds &&
-                (!openOnly || isOpenNow(place, now)) &&
-                (!onlineOnly || place.orderLinks.isNotEmpty()) &&
-                matchesQuery(place, query)
-        },
-        averages,
-        openFirst = !openOnly,
-        now = now,
-    )
+    val family = com.galmerom.karmielnow.domain.familyAverages(state.reviews, state.ratings)
+    val base = state.places.filter { place ->
+        placeVisible(place, now) &&
+            place.kind in selectedKinds &&
+            (!openOnly || isOpenNow(place, now)) &&
+            (!onlineOnly || place.orderLinks.isNotEmpty())
+    }
+    val needle = query.trim()
+    val searched = if (needle.isEmpty()) base else base.filter { place ->
+        val nameHit = com.galmerom.karmielnow.domain.normKey(place.name).contains(com.galmerom.karmielnow.domain.normKey(needle))
+        val dishes = matchingDishes(place, needle)
+        nameHit || (placeHasAnyMenu(place) && dishes.isNotEmpty())
+    }
+    val shown = if (googleSort) {
+        sortByGoogle(searched, openFirst = !openOnly, now = now)
+    } else {
+        sortByFamily(searched, family, openFirst = !openOnly, now = now)
+    }
     val place = state.places.firstOrNull { it.id == selected && selected.isNotEmpty() }
     if (place != null) {
         androidx.activity.compose.BackHandler { selected = "" }
@@ -206,6 +238,8 @@ fun FoodScreen(
             pendingPlaces = state.pendingPlaces,
             uploadProgress = state.uploadLabel,
             viewModel = viewModel,
+            reviews = state.reviews.filter { it.placeId == place.id },
+            onDish = { dish -> editDish = dish; ratingFor = place.id },
         )
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -221,8 +255,16 @@ fun FoodScreen(
                 TextButton(onClick = { openOnly = !openOnly }) { Text(if (openOnly) "✓ פתוח עכשיו" else "פתוח עכשיו") }
                 TextButton(onClick = { onlineOnly = !onlineOnly }) { Text(if (onlineOnly) "✓ יש הזמנה אונליין" else "יש הזמנה אונליין") }
             }
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                TextButton(onClick = { googleSort = true }) { Text(if (googleSort) "✓ דירוג גוגל" else "דירוג גוגל") }
+                TextButton(onClick = { googleSort = false }) { Text(if (!googleSort) "✓ הדירוג שלנו" else "הדירוג שלנו") }
+            }
             Text(
-                if (openOnly) "${shown.size} מקומות פתוחים עכשיו" else "${shown.size} מקומות",
+                when {
+                    needle.isNotEmpty() -> "נמצאו ${shown.size} מקומות עם \"$needle\""
+                    openOnly -> "${shown.size} מקומות פתוחים עכשיו"
+                    else -> "${shown.size} מקומות"
+                },
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
@@ -238,33 +280,47 @@ fun FoodScreen(
                 items(shown, key = { it.id }) { item ->
                     PlaceRow(
                         item,
-                        averages[item.id],
+                        family[item.id],
                         now,
                         menuIsProcessing(item, state.pendingPlaces),
                         email,
                         state.uploadLabel,
                         viewModel,
+                        dishes = if (needle.isEmpty()) emptyList() else matchingDishes(item, needle),
+                        reviewCount = state.reviews.count { it.placeId == item.id && it.target != "dish" } +
+                            state.ratings.count { it.placeId == item.id },
+                        onReviews = { sheetFor = item.id },
+                        onWrite = { ratingFor = item.id; editDish = "" },
                     ) { selected = item.id }
                 }
             }
         }
     }
-    if (ratingFor.isNotEmpty()) {
-        val ratingPlace = ratingFor
-        RatingSheet(
-            existing = state.ratings.firstOrNull { it.placeId == ratingPlace && it.uid == uid },
-            saving = state.saving,
+    val reviewPlace = state.places.firstOrNull { it.id == ratingFor }
+    if (reviewPlace != null) {
+        ReviewEditor(
+            place = reviewPlace,
+            presetDish = editDish,
+            authorUid = uid,
+            authorName = com.galmerom.karmielnow.domain.reviewAuthorName(displayName, email),
             onDismiss = { ratingFor = "" },
-            onSave = { stars, text, price, withWhom, reorder ->
-                viewModel.save(ratingPlace, uid, email, displayName, stars, text, price, withWhom, reorder)
+            onSave = { review, images ->
+                viewModel.saveReview(review, images, emptyList(), true)
                 ratingFor = ""
             },
-            onDelete = state.ratings.firstOrNull { it.placeId == ratingPlace && it.uid == uid }?.let {
-                {
-                    viewModel.delete(ratingPlace, uid)
-                    ratingFor = ""
-                }
-            },
+        )
+    }
+    val sheetPlace = state.places.firstOrNull { it.id == sheetFor }
+    if (sheetPlace != null) {
+        ReviewsSheet(
+            place = sheetPlace,
+            reviews = state.reviews.filter { it.placeId == sheetPlace.id },
+            legacy = state.ratings.filter { it.placeId == sheetPlace.id },
+            uid = uid,
+            image = viewModel::reviewImage,
+            onDismiss = { sheetFor = "" },
+            onAdd = { ratingFor = sheetPlace.id; sheetFor = ""; editDish = "" },
+            onDelete = { viewModel.deleteReview(it) },
         )
     }
 }
@@ -278,6 +334,10 @@ fun PlaceRow(
     email: String,
     uploadProgress: String?,
     viewModel: FoodViewModel,
+    dishes: List<com.galmerom.karmielnow.domain.MenuItem> = emptyList(),
+    reviewCount: Int = 0,
+    onReviews: () -> Unit = {},
+    onWrite: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     FeedCard(highlighted = false, onClick = onClick) {
@@ -297,10 +357,23 @@ fun PlaceRow(
         )
         Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
         Text(openStatusText(place, java.time.Instant.ofEpochMilli(now)), style = MaterialTheme.typography.bodyLarge)
-        val family = average?.let { "משפחה ${String.format(java.util.Locale.US, "%.1f", it)}★" }
-            ?: place.googleRating?.let { "Google $it" }
-            ?: "בלי דירוג משפחתי"
-        Text(family, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+        googleStarsLine(place.googleRating, place.googleCount)?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge)
+        }
+        Text(
+            average?.let { "הדירוג שלנו ★ ${String.format(java.util.Locale.US, "%.1f", it)} ($reviewCount ביקורות)" }
+                ?: "אין עדיין ביקורת שלנו",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable(onClick = onReviews),
+        )
+        dishes.forEach { dish ->
+            Text(
+                listOfNotNull(dish.name, dish.price?.takeIf { it > 0 }?.let { "₪${it.toInt()}" }, dish.section).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        TextButton(onClick = onWrite) { Text("כתיבת ביקורת") }
         menuUpdatedLabel(place.menuCheckedAt, now)?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
         if (!placeHasMenu(place)) MenuUploadButton(place, email, uploadProgress, viewModel)
     }

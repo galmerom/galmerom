@@ -26,6 +26,33 @@ fun sortPlaces(
             .thenBy { it.name },
     )
 
+/** Google stars first. Unrated places last. Open places come before closed ones inside each group. */
+fun sortByGoogle(places: List<Place>, openFirst: Boolean = false, now: Long = 0L): List<Place> =
+    places.sortedWith(
+        compareBy<Place> { if (it.googleRating == null) 1 else 0 }
+            .thenBy { if (openFirst && !isOpenNow(it, now)) 1 else 0 }
+            .thenByDescending { it.googleRating ?: -1.0 }
+            .thenByDescending { it.googleCount ?: -1 }
+            .thenBy { it.name },
+    )
+
+/** Family average first. Places with no family review follow, ordered by Google. */
+fun sortByFamily(places: List<Place>, averages: Map<String, Double>, openFirst: Boolean = false, now: Long = 0L): List<Place> =
+    places.sortedWith(
+        compareBy<Place> { if (averages[it.id] == null) 1 else 0 }
+            .thenBy { if (openFirst && !isOpenNow(it, now)) 1 else 0 }
+            .thenByDescending { averages[it.id] ?: -1.0 }
+            .thenByDescending { it.googleRating ?: -1.0 }
+            .thenBy { it.name },
+    )
+
+fun googleStarsLine(rating: Double?, count: Int?): String? {
+    rating ?: return null
+    val stars = String.format(java.util.Locale.US, "%.1f", rating)
+    val reviewers = count?.let { " (${String.format(java.util.Locale.US, "%,d", it)})" }.orEmpty()
+    return "★ $stars$reviewers"
+}
+
 fun shabbatPlaces(places: List<Place>, averages: Map<String, Double>, now: Long): List<Place> =
     sortPlaces(
         places.filter { it.openShabbat && placeVisible(it, now) && it.hours.isNotEmpty() },

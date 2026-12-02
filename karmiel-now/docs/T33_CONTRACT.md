@@ -8,6 +8,9 @@ Written once when a doc is first created, never moved afterwards. Docs that exis
 backfill constant **2026-12-01T00:00:00Z**. Badge rule for the app: an item is «new» when
 `first_seen_at > max(cursor_of_feed, install_time)` — so the launch badge starts at 0, not 177.
 `fetched_at` stays "last checked" — never use it for badges.
+Feed cleanup (Gal 02.12): kn_news, kn_alerts and past kn_events are deleted 14 days after their content date
+(published_at / posted_at / end_at or start_at). The app also hides items older than 14 days. Not applied to
+kn_deals, kn_services or kn_info.
 
 ## 2. kn_news — media fields (new)
 `image_url?` (first image, https), `video_url?` (direct mp4 from t.me CDN; may expire — refetch on 403),
@@ -41,8 +44,9 @@ else the app shows a neutral placeholder tile).
 name, kind `pharmacy|supermarket|leisure|urgent_care`, kind_he, lat, lng, address, city, phone?, website?,
 hours {sun..sat: [["HH:MM","HH:MM"],…]} (same shape as kn_places; close ≤ open = past midnight), hours_known,
 open_24h, open_shabbat, shabbat_hours, google_rating?, google_count?, maps_url, last_seen, first_seen_at.
-02.12: pharmacy 24 (7 open Shabbat), supermarket 39 (12), leisure 34 (21; 12 without hours), urgent_care 1 (Terem).
-Leisure without hours → show under «שעות לא ידועות», never as «פתוח».
+Places with no opening hours are not written (Gal 02.12: Shabbat hides them; Info lists stay consistent).
+hours_known is therefore always true on these docs. Live 02.12 before the drop: pharmacy 24 (6 no hours),
+supermarket 39 (1), leisure 34 (12); next services run removes the no-hours docs.
 
 ## 6. kn_info (new) — Info sub-menu
 * `yard_waste`: neighborhoods[{name, day_he, weekday, hours, streets[]}] (13 / 186 streets), rules_he[],
@@ -52,18 +56,77 @@ Leisure without hours → show under «שעות לא ידועות», never as «
 * `pharmacies`: note_he (no official duty roster), moh_url. The list = kn_services kind=pharmacy.
 * City alerts = existing kn_alerts (road/water/power/fault only).
 
-## 7. Medicines (new, ONLY Gal — enforced by rules `isMedUser()` = verified `energy2@gmail.com`)
+## 7. Medicines (ONLY Gal — rules `isMedUser()` = verified `energy2@gmail.com`). No poller/routine.
+The app writes the request, then shares it with the bot «עוזר אישי»; that bot answers by running:
+`python3 /home/box/agent-data/karmiel-now/kn_med.py answer --id <REQUEST_ID> --text "<answer>"`
 * App writes `kn_med_request_images/{reqId}_{i}` {req_id, idx, mime "image/jpeg", data_b64 (< 1,000,000 chars;
-  use `jpegBase64ForUpload` from MenuUploadRepository)} FIRST, then `kn_med_requests/{reqId}` {query (≤300 chars,
-  may be ""), image_count (int ≥ 0; query or ≥1 image), area («כרמיאל» or typed city), requester_email (= token
+  use `jpegBase64ForUpload` from MenuUploadRepository)} FIRST, then `kn_med_requests/{reqId}` {query (≤300 chars
+  in the rules), image_count (int ≥ 0; query or ≥1 image), area («כרמיאל» or typed city), requester_email (= token
   email), requester_uid (= auth.uid), created_at (serverTimestamp), status "pending"}. No client update/delete.
-* Box/bot sets: `checking` (+checking_at) → `done` (+answer_he, identified_name?, answered_at) or `failed`
-  (+error_he, answered_at). App listens (snapshot listener) to its own doc; 20 min without answer →
-  «הבוט לא זמין כרגע» (keep the request).
-* Push: FCM topic `kn_med_<uid>` (subscribe only when Gal is signed in), body «התשובה על התרופה מוכנה»; tap opens
-  Medicines. The answer text is never in the push. Box CLI: `scripts/kn_med.py` (docstring).
+* Box/bot sets: `checking` (+checking_at, optional) → `done` + **answer** (string, no length cap) + **answer_he**
+  (same text; read `answer`, fall back to `answer_he`) + identified_name? + **answered_at**, or `failed` +
+  error_he + answered_at. App listens (snapshot listener) to its own doc; 20 min without answer →
+  «הבוט לא זמין כרגע» (keep the request). Images are deleted after done/failed.
+* Push: FCM topic `kn_med_<requester_uid>` (subscribe only when Gal is signed in), data.kind=`kn_med`,
+  data.req_id, notification title «כרמיאל עכשיו», body «התשובה על התרופה מוכנה» (never the answer text).
+  Tap opens Medicines.
 
 ## 8. kn_build_assets (TEMPORARY, public read) — hand-off of icons/docs to the cloud agent
 `kn_build_assets/<name>` {name, path (repo path), mime, bytes, sha256, data_b64}. List:
 `GET https://firestore.googleapis.com/v1/projects/bot-bekalut/databases/(default)/documents/kn_build_assets?pageSize=100`.
 Deleted (and its rule removed) after the agent has committed the files.
+
+---
+## R2 (03.12.2026) — round-2 additions (Gal's device-test feedback, approved t595s2708)
+
+### R2.1 kn_news
+* City WEBSITE source (`muni_posts`, «אתר עיריית כרמיאל») is OFF; its docs were deleted. City Telegram stays.
+* Age gate at ingest for every news source: nothing with published_at older than 14 days is written; older docs are
+  purged on every news run. (ynet's Karmiel topic page is an archive — newest item there is 16.09.26.)
+* Gemini filter (box only, `kn_lib/news_ai.py`): fluff / ads / non-local items never reach kn_news. No new fields.
+
+### R2.2 kn_places (no schema change — the data was already there)
+`google_rating` (double) + `google_count` (int, number of Google reviewers) on every place. `menu_items[]` =
+{section, name, price, desc} (54 places), `menu_text` (62 places; for the ~8 with text only, split lines for dish search).
+A place with neither has no menu → excluded from dish search results.
+
+### R2.3 kn_reviews/{autoId} (NEW, family read/write; author-only edit/delete; rules LIVE)
+`target` "place"|"dish", `place_id` (kn_places doc id), `place_name?`, `dish_name` (required when target=dish,
+≤200), `dish_section?`, `stars` int 1–5 (overall), `cat_stars?` map {service, food, atmosphere, value, cleanliness}
+each int 1–5 (any subset; Hebrew labels שירות, רמת אוכל, אווירה, תמורה למחיר, ניקיון), `text?` ≤5000,
+`photo_count` int ≥0, `author_uid` (= auth.uid), `author_name` ≤100 (display name, no email), `created_at`
+(serverTimestamp on create, immutable), `updated_at` (serverTimestamp on every write). Immutable on update: target,
+place_id, dish_name, created_at. No other keys allowed. Several reviews per person per place/dish are allowed.
+Legacy `kn_ratings` (old one-per-person stars) stays readable; show them as reviews (stars+text) until replaced.
+
+### R2.4 kn_review_images/{reviewId}_{idx} (NEW)
+{review_id, idx int ≥0, mime "image/jpeg", data_b64 (<1,000,000 chars; reuse `jpegBase64ForUpload`), author_uid,
+created_at (serverTimestamp)}. Create ONLY after the review doc exists and only by its author (rule does a get()).
+No update. Author may delete. On review delete: delete its images first, then the review.
+
+### R2.5 kn_events.image_url? (NEW) — the event's OWN poster, https: source data first (municipality featured_image,
+Galiluz media), else og:image / poster <img> of the event's own ticket/venue page. Coverage: see box report.
+Box also drops events on excluded topics (violence against women, Holocaust survivors; configs/classify.json
+events.exclude_topics) — nothing for the app to do.
+No image → app shows the wide generic drawable by `type`: concert→kn_wide_event_concert, theater→…_theater,
+festival→…_festival, lecture→…_lecture, other/meetup/unknown→…_general.
+
+### R2.6 kn_trucks: `settlement?` (Hebrew ישוב name, OSM) + `settlement_area?` («מועצה אזורית …» when no settlement)
+`photo_url` coverage 90/92 (+ og:image of the truck's website when missing). No photo → kn_wide_foodtruck /
+kn_wide_coffeecart by `kind` (food_truck / coffee_cart).
+
+### R2.7 kn_cinema: `poster_url` now from every cinema's own page (HOT film page 314×451 image, Movieland, Planet).
+No TMDB. One card per `film_key` (unchanged). NOTE: posters/film_key reach Firestore only after a cinema run with the
+T-33 code (done 03.12 in the validation run).
+
+### R2.8 kn_info
+* `terem`: + `same_every_day` true, `hours_rows_he` [{days_he, hours}] («א׳-ה׳ 08:00-01:00», «שישי …», «שבת …»),
+  `hours_note_he`, verified_at 2026-12-03 (terem.com = Google; only the Maccabi guide differs).
+* `pharmacies`: + `home` {label «רחוב רמים, כרמיאל», lat 32.9212332, lng 35.2936563}, `priority_chain_keys`
+  (Super-Pharm name variants), `sort_he`, `on_duty_source` null (no official duty roster exists → no on_duty field
+  on kn_services; do NOT show a duty icon until a doc carries `on_duty: true`).
+* `vet` (NEW): {title_he, note_he, verified_at, entries[{name, kind, city, address, phone, emergency_phone,
+  emergency_24h, hours_he, hours (kn_places shape), waze_hint?, maps_url, source_url}]} — Dr. Ben Karmiel (24h
+  emergency line) + חוות דעת חיפה (24/7 hospital).
+* `yard_waste`: + `default_street` «רמים», `extra_streets` [{street «רמים», neighborhood «מגדים», source, verified
+  false, note_he}] (רמים is missing from the city table; OSM puts it in מגדים → יום ג׳).
