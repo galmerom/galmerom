@@ -4,6 +4,7 @@ package com.galmerom.botbekalut.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -46,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -82,14 +85,26 @@ import com.galmerom.botbekalut.domain.stripVideoMarkers
 import com.galmerom.botbekalut.domain.visibleBots
 import com.galmerom.botbekalut.domain.visibleMessages
 import com.galmerom.botbekalut.domain.formatBroadcastStamp
+import com.galmerom.botbekalut.share.sendSelectionToGrokBot
 import com.galmerom.botbekalut.ui.theme.rgbColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
+private fun botIdAtTop(rows: List<ChatRow>, index: Int, fallback: String): String {
+    if (rows.isEmpty()) return fallback
+    val start = index.coerceIn(0, rows.lastIndex)
+    for (cursor in start..rows.lastIndex) {
+        val row = rows[cursor]
+        if (row is ChatRow.Message && row.message.botId.isNotBlank()) return row.message.botId
+    }
+    return fallback
+}
+
 private data object CopyAllKey
 private data object SaveSnippetKey
+private data object SendToBotKey
 
 @Composable
 fun ChatPane(
@@ -125,6 +140,7 @@ fun ChatPane(
             BotTopBar(
                 bots = emptyList(),
                 activeId = null,
+                readingBotId = null,
                 refreshing = state.refreshing,
                 onOpenDrawer = onOpenDrawer,
                 onRefresh = onRefresh,
@@ -161,6 +177,7 @@ fun ChatPane(
         bots.getOrNull(pagerState.settledPage)?.let { onBotSettled(it.id) }
     }
     val current = bots.firstOrNull { it.id == activeId }
+    var readingBotId by remember { mutableStateOf(activeId) }
     var playingVideo by remember { mutableStateOf<String?>(null) }
     var pullReveal by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var sawStoredPull by remember { mutableStateOf(false) }
@@ -176,6 +193,7 @@ fun ChatPane(
         BotTopBar(
             bots = bots,
             activeId = activeId,
+            readingBotId = readingBotId,
             refreshing = state.refreshing,
             onOpenDrawer = onOpenDrawer,
             onRefresh = onRefresh,
@@ -209,6 +227,7 @@ fun ChatPane(
                 beyondViewportPageCount = 1,
             ) { page ->
                 val bot = bots[page]
+                val pageIsSettled = pagerState.settledPage == page
                 BotMessageList(
                     botId = bot.id,
                     messages = shownMessages.filter { it.botId == bot.id }.sortedBy { it.displayAt() },
@@ -220,6 +239,11 @@ fun ChatPane(
                     revealPullAt = pullReveal?.takeIf { it.first == bot.id }?.second ?: 0L,
                     playingVideo = playingVideo,
                     onPlayVideo = { playingVideo = it },
+                    onReadingBot = if (pageIsSettled) { id ->
+                        if (id != readingBotId) readingBotId = id
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -230,11 +254,20 @@ fun ChatPane(
 private fun BotTopBar(
     bots: List<BotButton>,
     activeId: String?,
+    readingBotId: String?,
     refreshing: Boolean,
     onOpenDrawer: () -> Unit,
     onRefresh: () -> Unit,
     onSelect: (String) -> Unit,
 ) {
+    val ordered = remember(bots, readingBotId) {
+        val reading = bots.firstOrNull { it.id == readingBotId }
+        if (reading == null) bots else listOf(reading) + bots.filter { it.id != reading.id }
+    }
+    val chipListState = rememberLazyListState()
+    LaunchedEffect(readingBotId) {
+        if (readingBotId != null) chipListState.animateScrollToItem(0)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -258,30 +291,61 @@ private fun BotTopBar(
             }
         }
         LazyRow(
+            state = chipListState,
             modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             contentPadding = PaddingValues(horizontal = 8.dp),
         ) {
-            items(bots, key = { it.id }) { bot ->
-                BotChip(bot = bot, selected = bot.id == activeId, onClick = { onSelect(bot.id) })
+            items(ordered, key = { it.id }) { bot ->
+                BotChip(
+                    bot = bot,
+                    selected = bot.id == activeId,
+                    emphasized = bot.id == readingBotId,
+                    onClick = { onSelect(bot.id) },
+                    modifier = Modifier.animateItem().animateContentSize(),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun BotChip(bot: BotButton, selected: Boolean, onClick: () -> Unit) {
+private fun BotChip(
+    bot: BotButton,
+    selected: Boolean,
+    emphasized: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val color = rgbColor(bot.colorRgb)
-    Box {
+    val scale = if (emphasized) 1.15f else 1f
+    val luminance = 0.299f * color.red + 0.587f * color.green + 0.114f * color.blue
+    val emphasisBorder = if (luminance > 0.25f) {
+        Color(red = color.red * 0.55f, green = color.green * 0.55f, blue = color.blue * 0.55f)
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val border = when {
+        emphasized -> BorderStroke(2.dp, emphasisBorder)
+        selected -> BorderStroke(2.dp, Color.White)
+        else -> null
+    }
+    Box(modifier) {
         Button(
             onClick = onClick,
             colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = (16 * scale).dp, vertical = (8 * scale).dp),
             shape = CircleShape,
-            border = if (selected) BorderStroke(2.dp, Color.White) else null,
+            border = border,
         ) {
-            Text(bot.name, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.titleMedium)
+            Text(
+                bot.name,
+                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = MaterialTheme.typography.titleMedium.fontSize * scale,
+                ),
+            )
         }
         if (bot.hasUnread) {
             Box(
@@ -311,8 +375,15 @@ private fun BotMessageList(
     revealPullAt: Long,
     playingVideo: String?,
     onPlayVideo: (String) -> Unit,
+    onReadingBot: ((String) -> Unit)?,
 ) {
     val rows = remember(messages) { buildChatRows(messages) }
+    if (onReadingBot != null) {
+        val reading by remember(rows, botId) {
+            derivedStateOf { botIdAtTop(rows, listState.firstVisibleItemIndex, botId) }
+        }
+        LaunchedEffect(reading) { onReadingBot(reading) }
+    }
     var appliedNonce by remember(botId) { mutableLongStateOf(0L) }
     var saveEnabled by remember(botId) { mutableStateOf(false) }
     var highlightId by remember(botId) { mutableStateOf<String?>(null) }
@@ -494,6 +565,13 @@ private fun MessageBubble(
                 item(key = SaveSnippetKey, label = "שמור") {
                     val snippet = selectionSnippet(visibleContent, selectionState.selectedTexts.map { it.text })
                     if (snippet.isNotBlank()) onSaveSnippet(snippet)
+                    close()
+                }
+                item(key = SendToBotKey, label = "שלח לבוט") {
+                    val selected = selectionState.selectedTexts.joinToString("\n") { it.text }.trim()
+                    if (selected.isNotBlank()) {
+                        sendSelectionToGrokBot(context, message.botId, message.botName, selected)
+                    }
                     close()
                 }
             },
