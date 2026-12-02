@@ -8,7 +8,7 @@ Phases 1 and 2 only: news, alerts, rail, weather, events, cinema, plus sign-in, 
 
 - Do not edit `bot-bekalut/`, `voice-notebook/`, `outfit-tracker/`, `quick-dial/`, or their workflows. The only workflow for this app is `.github/workflows/karmiel-now.yml`.
 - Do not enable Firebase billing, Blaze, Cloud Functions, or Firestore TTL.
-- Do not commit `app/keystore.properties`, `app/*.keystore`, or a real API key. CI copies the bot-bekalut debug keystore at build time. `app/google-services.json` in git is a placeholder until Gal registers the Android app.
+- Do not commit `app/keystore.properties` or `app/*.keystore`. CI copies the bot-bekalut debug keystore at build time. `app/google-services.json` is the shared bot-bekalut config (bot-bekalut, karmiel-now, and voice-notebook). Replace it only with a file downloaded from that Firebase project.
 - Do not write `kn_*` content from the phone. User writes are only `users/{uid}/kn_settings` and `users/{uid}/kn_cursor`.
 - Do not run local Gradle loops. CI builds and publishes the APK.
 

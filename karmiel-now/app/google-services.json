@@ -7,12 +7,20 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:797629258178:android:0000000000000000000000",
+        "mobilesdk_app_id": "1:797629258178:android:e0e45c6e96443389b11e5b",
         "android_client_info": {
-          "package_name": "com.galmerom.karmielnow"
+          "package_name": "com.galmerom.botbekalut"
         }
       },
       "oauth_client": [
+        {
+          "client_id": "797629258178-19mjvedf20slofbvonu4p4tp5h74shba.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.galmerom.botbekalut",
+            "certificate_hash": "e4487d58de6c898ff5b56d43a4d7a0dbb5bc0933"
+          }
+        },
         {
           "client_id": "797629258178-bg0gokehgjnhubeq10iv3fuj38vm8uls.apps.googleusercontent.com",
           "client_type": 3
@@ -20,7 +28,81 @@
       ],
       "api_key": [
         {
-          "current_key": "REPLACE_AFTER_FIREBASE_APP_REGISTRATION"
+          "current_key": "AIzaSyD2F6OuJB3gk_ekEk0SMO_dcJ4Gc9MVhuQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "797629258178-bg0gokehgjnhubeq10iv3fuj38vm8uls.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:797629258178:android:33a90d3aef2619b9b11e5b",
+        "android_client_info": {
+          "package_name": "com.galmerom.karmielnow"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "797629258178-qh40h4473ad9s24rq6alj67cqeh23ebv.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.galmerom.karmielnow",
+            "certificate_hash": "e4487d58de6c898ff5b56d43a4d7a0dbb5bc0933"
+          }
+        },
+        {
+          "client_id": "797629258178-bg0gokehgjnhubeq10iv3fuj38vm8uls.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD2F6OuJB3gk_ekEk0SMO_dcJ4Gc9MVhuQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "797629258178-bg0gokehgjnhubeq10iv3fuj38vm8uls.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:797629258178:android:fa9c32690e3580cbb11e5b",
+        "android_client_info": {
+          "package_name": "com.galmerom.voicenotebook"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "797629258178-8fobo3sul2l9ahqsck34hv5qlh56vbm3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.galmerom.voicenotebook",
+            "certificate_hash": "bf0c2b60d5ad8e024901829bf60fa18cee9e80e7"
+          }
+        },
+        {
+          "client_id": "797629258178-bg0gokehgjnhubeq10iv3fuj38vm8uls.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD2F6OuJB3gk_ekEk0SMO_dcJ4Gc9MVhuQ"
         }
       ],
       "services": {
