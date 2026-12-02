@@ -1,12 +1,21 @@
 package com.galmerom.botbekalut
 
+import com.galmerom.botbekalut.data.CacheFile
+import com.galmerom.botbekalut.domain.ChatMessage
+import com.galmerom.botbekalut.domain.WeatherCard
+import com.galmerom.botbekalut.domain.WeatherDayForecast
+import com.galmerom.botbekalut.domain.WeatherHour
 import com.galmerom.botbekalut.domain.clampRainPct
+import com.galmerom.botbekalut.domain.forecastDayLabel
 import com.galmerom.botbekalut.domain.formatHour
 import com.galmerom.botbekalut.domain.parseWeather
 import com.galmerom.botbekalut.domain.weatherGlyph
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class WeatherTest {
     @Test
@@ -88,5 +97,69 @@ class WeatherTest {
         assertEquals(8, card?.hours?.single()?.h)
         assertEquals(0, card?.hours?.single()?.rainPct)
         assertEquals("גשם", weatherGlyph(card?.now?.code).label)
+    }
+
+    @Test
+    fun firestoreValueWrappersAndDayList() {
+        val card = parseWeather(
+            mapOf(
+                "place" to "חיפה",
+                "hours" to listOf(
+                    mapOf(
+                        "h" to mapOf("integerValue" to "8"),
+                        "code" to mapOf("integerValue" to "1"),
+                        "temp" to mapOf("doubleValue" to 19.5),
+                        "rain_pct" to mapOf("integerValue" to "12"),
+                    ),
+                ),
+                "days" to listOf(
+                    mapOf("date" to "2026-12-02", "code" to 3, "max" to 22, "min" to 14, "rain_pct" to 5),
+                    mapOf("date" to "not-a-date", "code" to 0, "max" to 1, "min" to 0),
+                ),
+            ),
+        )
+        assertEquals(8, card?.hours?.single()?.h)
+        assertEquals(19.5, card?.hours?.single()?.temp)
+        assertEquals(12, card?.hours?.single()?.rainPct)
+        assertEquals(listOf("2026-12-02"), card?.days?.map { it.date })
+        val today = LocalDate.of(2026, 12, 2)
+        assertEquals("היום", forecastDayLabel("2026-12-02", today))
+        assertEquals("מחר", forecastDayLabel("2026-12-03", today))
+        assertEquals("יום שישי", forecastDayLabel("2026-12-04", today))
+        assertNull(forecastDayLabel("02-12-2026", today))
+    }
+
+    @Test
+    fun cacheRoundTripKeepsHoursAndDays() {
+        val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+        val payload = CacheFile(
+            savedAt = 1L,
+            messages = listOf(
+                ChatMessage(
+                    id = "6udfTwZpyAdhcyBispcH",
+                    botId = "groki",
+                    publishedAt = 1L,
+                    weather = WeatherCard(
+                        place = "תל אביב",
+                        hours = (8..23).map { hour ->
+                            WeatherHour(h = hour, code = 2, temp = 18.0 + hour, rainPct = if (hour == 9) 20 else 0)
+                        },
+                        days = listOf(
+                            WeatherDayForecast(date = "2026-12-03", code = 61, max = 21.0, min = 13.0, rainPct = 40),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val restored = json.decodeFromString<CacheFile>(json.encodeToString(payload))
+        val weather = restored.messages.single().weather
+        assertEquals((8..23).toList(), weather?.hours?.map { it.h })
+        assertEquals(20, weather?.hours?.first { it.h == 9 }?.rainPct)
+        assertEquals("2026-12-03", weather?.days?.single()?.date)
+        assertEquals(61, weather?.days?.single()?.code)
+        assertTrue(weather?.days?.single()?.max == 21.0)
     }
 }

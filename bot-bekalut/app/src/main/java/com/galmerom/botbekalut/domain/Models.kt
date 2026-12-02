@@ -62,6 +62,15 @@ data class WeatherDay(
 )
 
 @Serializable
+data class WeatherDayForecast(
+    val date: String = "",
+    val code: Int? = null,
+    val max: Double? = null,
+    val min: Double? = null,
+    val rainPct: Int? = null,
+)
+
+@Serializable
 data class WeatherHour(
     val h: Int = 0,
     val code: Int? = null,
@@ -75,6 +84,7 @@ data class WeatherCard(
     val now: WeatherNow = WeatherNow(),
     val day: WeatherDay = WeatherDay(),
     val hours: List<WeatherHour> = emptyList(),
+    val days: List<WeatherDayForecast> = emptyList(),
 )
 
 @Serializable

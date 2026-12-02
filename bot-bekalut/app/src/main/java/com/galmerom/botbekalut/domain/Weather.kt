@@ -1,6 +1,22 @@
 package com.galmerom.botbekalut.domain
 
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneId
+
 data class WeatherGlyph(val emoji: String, val label: String)
+
+private val FORECAST_DATE = Regex("""\d{4}-\d{2}-\d{2}""")
+private val JERUSALEM: ZoneId = ZoneId.of("Asia/Jerusalem")
+private val HEBREW_WEEKDAY = mapOf(
+    DayOfWeek.SUNDAY to "יום ראשון",
+    DayOfWeek.MONDAY to "יום שני",
+    DayOfWeek.TUESDAY to "יום שלישי",
+    DayOfWeek.WEDNESDAY to "יום רביעי",
+    DayOfWeek.THURSDAY to "יום חמישי",
+    DayOfWeek.FRIDAY to "יום שישי",
+    DayOfWeek.SATURDAY to "שבת",
+)
 
 /** WMO weather code to a glyph. Unknown codes stay neutral and never throw. */
 fun weatherGlyph(code: Int?): WeatherGlyph = when (code) {
@@ -21,6 +37,20 @@ fun formatHour(h: Int): String = if (h in 0..23) "%02d:00".format(h) else h.toSt
 
 fun clampRainPct(value: Int): Int = value.coerceIn(0, 100)
 
+/** «היום» / «מחר» in Asia/Jerusalem, otherwise the Hebrew weekday. Null when [date] is not YYYY-MM-DD. */
+fun forecastDayLabel(
+    date: String,
+    today: LocalDate = LocalDate.now(JERUSALEM),
+): String? {
+    val parsed = if (FORECAST_DATE.matches(date)) runCatching { LocalDate.parse(date) }.getOrNull() else null
+    parsed ?: return null
+    return when (parsed) {
+        today -> "היום"
+        today.plusDays(1) -> "מחר"
+        else -> HEBREW_WEEKDAY[parsed.dayOfWeek]
+    }
+}
+
 /**
  * Reads a Firestore `weather` map. Numbers may be Long or Double.
  * A missing or non-map value is null. Missing keys inside the map stay null on the card.
@@ -30,13 +60,25 @@ fun parseWeather(raw: Any?): WeatherCard? {
     if (map.isEmpty()) return null
     val now = map["now"] as? Map<*, *>
     val day = map["day"] as? Map<*, *>
-    val hours = (map["hours"] as? List<*>).orEmpty().mapNotNull { item ->
+    val hours = asItemList(map["hours"]).mapNotNull { item ->
         val hour = item as? Map<*, *> ?: return@mapNotNull null
         WeatherHour(
             h = asInt(hour["h"]) ?: 0,
             code = asInt(hour["code"]),
             temp = asDouble(hour["temp"]),
             rainPct = asInt(hour["rain_pct"])?.let(::clampRainPct),
+        )
+    }
+    val days = asItemList(map["days"]).mapNotNull { item ->
+        val entry = item as? Map<*, *> ?: return@mapNotNull null
+        val date = (entry["date"] as? String)?.trim().orEmpty()
+        if (!FORECAST_DATE.matches(date) || runCatching { LocalDate.parse(date) }.isFailure) return@mapNotNull null
+        WeatherDayForecast(
+            date = date,
+            code = asInt(entry["code"]),
+            max = asDouble(entry["max"]),
+            min = asDouble(entry["min"]),
+            rainPct = asInt(entry["rain_pct"])?.let(::clampRainPct),
         )
     }
     return WeatherCard(
@@ -54,17 +96,35 @@ fun parseWeather(raw: Any?): WeatherCard? {
             rainPct = asInt(day?.get("rain_pct"))?.let(::clampRainPct),
         ),
         hours = hours,
+        days = days,
     )
 }
 
-private fun asDouble(value: Any?): Double? = when (value) {
-    is Number -> value.toDouble()
-    is String -> value.toDoubleOrNull()
+private fun asItemList(value: Any?): List<*> = when (value) {
+    is List<*> -> value
+    is Map<*, *> -> value.entries
+        .sortedBy { it.key.toString().toIntOrNull() ?: Int.MAX_VALUE }
+        .map { it.value }
+    else -> emptyList()
+}
+
+private fun unwrapFirestoreNumber(value: Any?): Any? {
+    val map = value as? Map<*, *> ?: return value
+    return when {
+        map.containsKey("integerValue") -> map["integerValue"]
+        map.containsKey("doubleValue") -> map["doubleValue"]
+        else -> value
+    }
+}
+
+private fun asDouble(value: Any?): Double? = when (val raw = unwrapFirestoreNumber(value)) {
+    is Number -> raw.toDouble()
+    is String -> raw.toDoubleOrNull()
     else -> null
 }
 
-private fun asInt(value: Any?): Int? = when (value) {
-    is Number -> value.toInt()
-    is String -> value.toIntOrNull()
+private fun asInt(value: Any?): Int? = when (val raw = unwrapFirestoreNumber(value)) {
+    is Number -> raw.toInt()
+    is String -> raw.toIntOrNull()
     else -> null
 }
