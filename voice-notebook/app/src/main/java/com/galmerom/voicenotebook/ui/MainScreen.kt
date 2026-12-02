@@ -1,0 +1,296 @@
+package com.galmerom.voicenotebook.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.galmerom.voicenotebook.data.db.CategoryEntity
+import com.galmerom.voicenotebook.data.db.IdeaEntity
+import com.galmerom.voicenotebook.domain.IdeaStatus
+import com.galmerom.voicenotebook.domain.IdeaSummary
+import com.galmerom.voicenotebook.domain.filterIdeas
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private data class Section(val id: String, val title: String, val ideas: List<IdeaEntity>)
+
+private sealed interface RowItem {
+    data class Header(val section: Section, val expanded: Boolean) : RowItem
+    data class Card(val idea: IdeaEntity) : RowItem
+}
+
+@Composable
+fun MainScreen(
+    categories: List<CategoryEntity>,
+    ideas: List<IdeaEntity>,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var query by remember { mutableStateOf("") }
+    var collapsed by remember { mutableStateOf(setOf<String>()) }
+    var highlighted by remember { mutableStateOf<String?>(null) }
+    var pendingScroll by remember { mutableStateOf<String?>(null) }
+    val sections = remember(categories, ideas, query) { buildSections(categories, ideas, query) }
+    val rows = remember(sections, collapsed) { flatten(sections, collapsed) }
+    val listState = rememberLazyListState()
+    val newIds = remember(sections) {
+        sections.flatMap { section -> section.ideas }
+            .filter { IdeaStatus.fromStored(it.status) == IdeaStatus.NEW }
+            .map { it.id }
+    }
+    LaunchedEffect(newIds) {
+        if (newIds.isEmpty() || query.isNotBlank()) return@LaunchedEffect
+        val target = ideas.firstOrNull { it.id == newIds.first() } ?: return@LaunchedEffect
+        val sectionId = if (target.pendingTranscription) "pending" else target.categoryId
+        collapsed = collapsed - sectionId
+        pendingScroll = target.id
+    }
+    LaunchedEffect(pendingScroll, rows) {
+        val id = pendingScroll ?: return@LaunchedEffect
+        val index = rows.indexOfFirst { it is RowItem.Card && it.idea.id == id }
+        if (index >= 0) {
+            listState.animateScrollToItem(index)
+            highlighted = id
+            pendingScroll = null
+        }
+    }
+    LaunchedEffect(highlighted) {
+        val id = highlighted ?: return@LaunchedEffect
+        delay(1500)
+        if (highlighted == id) highlighted = null
+    }
+    Column(modifier = modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            label = { Text("חיפוש") },
+            singleLine = true,
+        )
+        if (rows.isEmpty()) {
+            Text(
+                text = if (query.isBlank()) "אין רעיונות עדיין. לחצו על ההקלטה." else "אין תוצאות",
+                modifier = Modifier.padding(24.dp),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        } else {
+            BoxWithJump(listState = listState, modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(rows, key = { row ->
+                        when (row) {
+                            is RowItem.Header -> "h-${row.section.id}"
+                            is RowItem.Card -> row.idea.id
+                        }
+                    }) { row ->
+                        when (row) {
+                            is RowItem.Header -> SectionHeader(row.section, row.expanded) {
+                                collapsed = if (row.section.id in collapsed) collapsed - row.section.id else collapsed + row.section.id
+                            }
+                            is RowItem.Card -> IdeaCard(
+                                idea = row.idea,
+                                highlighted = highlighted == row.idea.id,
+                                onClick = { onOpen(row.idea.id) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ArchiveScreen(
+    ideas: List<IdeaEntity>,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var query by remember { mutableStateOf("") }
+    val visible = remember(ideas, query) {
+        val summaries = ideas.map { it.toSummary() }
+        val ids = filterIdeas(summaries, query, archive = true).map { it.id }.toSet()
+        ideas.filter { it.id in ids }.sortedByDescending { it.createdAt }
+    }
+    val listState = rememberLazyListState()
+    Column(modifier = modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            label = { Text("חיפוש בארכיון") },
+            singleLine = true,
+        )
+        if (visible.isEmpty()) {
+            Text(
+                text = if (query.isBlank()) "הארכיון ריק" else "אין תוצאות",
+                modifier = Modifier.padding(24.dp),
+            )
+        } else {
+            BoxWithJump(listState, Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(visible, key = { it.id }) { idea ->
+                        IdeaCard(idea = idea, highlighted = false, onClick = { onOpen(idea.id) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxWithJump(
+    listState: LazyListState,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val showJump by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48 }
+    }
+    androidx.compose.foundation.layout.Box(modifier) {
+        content()
+        if (showJump) {
+            FilledTonalButton(
+                onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 96.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+            ) {
+                Text("לחדש")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(section: Section, expanded: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = "${section.title} (${section.ideas.size})",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Icon(
+            imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            contentDescription = if (expanded) "סגירה" else "פתיחה",
+        )
+    }
+}
+
+@Composable
+private fun IdeaCard(idea: IdeaEntity, highlighted: Boolean, onClick: () -> Unit) {
+    val container by animateColorAsState(
+        targetValue = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        animationSpec = tween(700),
+        label = "highlight",
+    )
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = container),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(idea.title.ifBlank { "רעיון" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(IdeaStatus.fromStored(idea.status).label(), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+            }
+            if (idea.pendingTranscription) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(modifier = Modifier.padding(2.dp), strokeWidth = 2.dp)
+                    Text("מתמלל…")
+                }
+            }
+            if (idea.transcript.isNotBlank()) {
+                Text(idea.transcript, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            }
+            idea.transcriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+private fun buildSections(categories: List<CategoryEntity>, ideas: List<IdeaEntity>, query: String): List<Section> {
+    val visibleIds = filterIdeas(ideas.map { it.toSummary() }, query, archive = false).map { it.id }.toSet()
+    val visible = ideas.filter { it.id in visibleIds }.sortedByDescending { it.createdAt }
+    val pending = visible.filter { it.pendingTranscription }
+    val rest = visible.filter { !it.pendingTranscription }
+    val sections = mutableListOf<Section>()
+    if (pending.isNotEmpty()) sections += Section("pending", "בתמלול", pending)
+    for (category in categories.sortedBy { it.sortOrder }) {
+        val rows = rest.filter { it.categoryId == category.id }
+        if (query.isNotBlank() && rows.isEmpty()) continue
+        sections += Section(category.id, category.name, rows)
+    }
+    return sections
+}
+
+private fun flatten(sections: List<Section>, collapsed: Set<String>): List<RowItem> = buildList {
+    for (section in sections) {
+        val expanded = section.id !in collapsed
+        add(RowItem.Header(section, expanded))
+        if (expanded) section.ideas.forEach { add(RowItem.Card(it)) }
+    }
+}
+
+private fun IdeaEntity.toSummary() = IdeaSummary(
+    id = id,
+    title = title,
+    transcript = transcript,
+    status = IdeaStatus.fromStored(status),
+    createdAt = createdAt,
+)

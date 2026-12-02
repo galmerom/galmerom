@@ -1,0 +1,122 @@
+package com.galmerom.voicenotebook.domain
+
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+data class ParsedClassification(
+    val transcript: String,
+    val title: String,
+    val category: String,
+    val reminder: Instant?,
+)
+
+object CategoryParsing {
+    const val FALLBACK = "לא לשכוח"
+    const val PENDING_TITLE = "רעיון חדש"
+
+    val defaults: List<String> = listOf(
+        "אפליקציות וסקריפטים",
+        "השקעות",
+        "בית ומשפחה",
+        "קניות",
+        "רעיונות לסיפור",
+        "תובנות",
+        FALLBACK,
+        "דברים לאמא",
+        "דברים לבית",
+    )
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    fun buildPrompt(categories: List<String>, now: Instant): String {
+        val nowText = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(now.atZone(Times.zone))
+        val list = categories.joinToString("\n") { "- $it" }
+        return """
+            תמלל את ההקלטה כלשונה. הדיבור יכול לערבב עברית ואנגלית; שמור את שתי השפות כמו שנאמרו, בלי לתרגם.
+            title: כותרת קצרה בעברית.
+            category: בדיוק אחת מהקטגוריות הבאות, בלי לשנות את הניסוח:
+            $list
+            reminder: אם הדיבור מזכיר זמן לעשות משהו או לא לשכוח, תאריך-שעה ISO-8601 באזור Asia/Jerusalem. אם אין זמן, השמט את reminder.
+            השעה עכשיו: $nowText
+        """.trimIndent()
+    }
+
+    fun parse(raw: String, categories: List<String>): ParsedClassification? {
+        val objectText = extractObject(raw) ?: return null
+        val obj = try {
+            json.parseToJsonElement(objectText).jsonObject
+        } catch (_: Exception) {
+            return null
+        }
+        val transcript = text(obj, "transcript").trim()
+        val title = text(obj, "title").trim().ifBlank { "רעיון" }.take(120)
+        val category = matchCategory(text(obj, "category"), categories)
+        val reminder = parseReminder(optionalText(obj, "reminder"))
+        return ParsedClassification(
+            transcript = transcript,
+            title = title,
+            category = category,
+            reminder = reminder,
+        )
+    }
+
+    fun matchCategory(raw: String, categories: List<String>): String {
+        val trimmed = raw.trim()
+        categories.firstOrNull { it == trimmed }?.let { return it }
+        categories.firstOrNull { it.equals(trimmed, ignoreCase = true) }?.let { return it }
+        categories.firstOrNull { it == FALLBACK }?.let { return it }
+        return categories.firstOrNull() ?: FALLBACK
+    }
+
+    fun parseReminder(value: String?): Instant? {
+        val text = value?.trim().orEmpty()
+        if (text.isEmpty() || text.equals("null", ignoreCase = true)) return null
+        try {
+            return OffsetDateTime.parse(text).toInstant()
+        } catch (_: DateTimeParseException) {
+            // try the next form
+        }
+        try {
+            return Instant.parse(text)
+        } catch (_: DateTimeParseException) {
+            // try a zone-less local time
+        }
+        return try {
+            LocalDateTime.parse(text).atZone(Times.zone).toInstant()
+        } catch (_: DateTimeParseException) {
+            null
+        }
+    }
+
+    private fun extractObject(raw: String): String? {
+        val stripped = raw.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = stripped.indexOf('{')
+        val end = stripped.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        return stripped.substring(start, end + 1)
+    }
+
+    private fun text(obj: JsonObject, key: String): String = optionalText(obj, key).orEmpty()
+
+    private fun optionalText(obj: JsonObject, key: String): String? {
+        val element = obj[key] ?: return null
+        if (element is JsonNull) return null
+        return element.jsonPrimitive.contentOrNull
+    }
+}

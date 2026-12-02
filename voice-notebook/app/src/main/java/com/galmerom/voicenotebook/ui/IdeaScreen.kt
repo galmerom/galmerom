@@ -1,0 +1,297 @@
+package com.galmerom.voicenotebook.ui
+
+import android.media.MediaPlayer
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.galmerom.voicenotebook.data.AudioFiles
+import com.galmerom.voicenotebook.data.db.CategoryEntity
+import com.galmerom.voicenotebook.data.db.ClipEntity
+import com.galmerom.voicenotebook.data.db.IdeaEntity
+import com.galmerom.voicenotebook.domain.Bots
+import com.galmerom.voicenotebook.domain.IdeaStatus
+import com.galmerom.voicenotebook.domain.ReminderShortcut
+import com.galmerom.voicenotebook.domain.ReminderShortcuts
+import com.galmerom.voicenotebook.domain.Times
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun IdeaScreen(
+    idea: IdeaEntity,
+    categories: List<CategoryEntity>,
+    clips: List<ClipEntity>,
+    recordingThis: Boolean,
+    onSave: (String, String) -> Unit,
+    onCategory: (String) -> Unit,
+    onStatus: (IdeaStatus) -> Unit,
+    onReminder: (Long?) -> Unit,
+    onConfirmSuggestion: () -> Unit,
+    onDismissSuggestion: () -> Unit,
+    onRecord: () -> Unit,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var title by remember(idea.id) { mutableStateOf(idea.title) }
+    var transcript by remember(idea.id) { mutableStateOf(idea.transcript) }
+    var edited by remember(idea.id) { mutableStateOf(false) }
+    LaunchedEffect(idea.updatedAt, idea.transcript, idea.title) {
+        if (!edited) {
+            title = idea.title
+            transcript = idea.transcript
+        }
+    }
+    DisposableEffect(idea.id) {
+        onDispose {
+            if (edited) onSave(title, transcript)
+        }
+    }
+    var menu by remember { mutableStateOf(false) }
+    var bots by remember { mutableStateOf(false) }
+    var showDate by remember { mutableStateOf(false) }
+    var showTime by remember { mutableStateOf(false) }
+    var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
+    val dateState = rememberDatePickerState()
+    val timeState = rememberTimePickerState(is24Hour = true)
+    val context = LocalContext.current
+    val categoryName = categories.firstOrNull { it.id == idea.categoryId }?.name ?: "קטגוריה"
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it; edited = true },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("כותרת") },
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("קטגוריה", style = MaterialTheme.typography.labelLarge)
+            OutlinedButton(onClick = { menu = true }) { Text(categoryName) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                categories.forEach { category ->
+                    DropdownMenuItem(
+                        text = { Text(category.name) },
+                        onClick = {
+                            menu = false
+                            onCategory(category.id)
+                        },
+                    )
+                }
+            }
+        }
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            IdeaStatus.entries.forEachIndexed { index, status ->
+                SegmentedButton(
+                    selected = idea.status == status.name,
+                    onClick = { onStatus(status) },
+                    shape = SegmentedButtonDefaults.itemShape(index, IdeaStatus.entries.size),
+                ) { Text(status.label()) }
+            }
+        }
+        OutlinedTextField(
+            value = transcript,
+            onValueChange = { transcript = it; edited = true },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("תמלול") },
+            minLines = 6,
+        )
+        Text("הקלטות", style = MaterialTheme.typography.titleMedium)
+        val ideaClips = clips.filter { it.ideaId == idea.id }.sortedBy { it.createdAt }
+        if (ideaClips.isEmpty()) {
+            Text("אין הקלטה")
+        } else {
+            ideaClips.forEach { clip -> ClipPlayer(clip) }
+        }
+        Button(onClick = onRecord, modifier = Modifier.fillMaxWidth()) {
+            Text(if (recordingThis) "עצור הקלטה" else "הוסף הקלטה")
+        }
+        idea.suggestedReminderAt?.takeIf { idea.reminderAt == null }?.let { suggested ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("זוהתה תזכורת: ${Times.format(Instant.ofEpochMilli(suggested))}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onConfirmSuggestion) { Text("אישור") }
+                        OutlinedButton(onClick = onDismissSuggestion) { Text("ביטול") }
+                    }
+                }
+            }
+        }
+        Text("תזכורת", style = MaterialTheme.typography.titleMedium)
+        idea.reminderAt?.let { at ->
+            AssistChip(
+                onClick = {},
+                label = { Text(Times.format(Instant.ofEpochMilli(at))) },
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReminderShortcut.entries.forEach { shortcut ->
+                FilterChip(
+                    selected = false,
+                    onClick = { onReminder(ReminderShortcuts.resolve(shortcut, Instant.now()).toEpochMilli()) },
+                    label = { Text(shortcut.label) },
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showDate = true }) { Text("תאריך ושעה") }
+            if (idea.reminderAt != null) {
+                TextButton(onClick = { onReminder(null) }) { Text("בלי תזכורת") }
+            }
+        }
+        Button(onClick = { bots = true }, modifier = Modifier.fillMaxWidth()) { Text("שלח לבוט") }
+        idea.transcriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+    if (showDate) {
+        DatePickerDialog(
+            onDismissRequest = { showDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val millis = dateState.selectedDateMillis
+                    if (millis != null) {
+                        pickedDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                        showDate = false
+                        showTime = true
+                    }
+                }) { Text("המשך") }
+            },
+            dismissButton = { TextButton(onClick = { showDate = false }) { Text("ביטול") } },
+        ) { DatePicker(state = dateState) }
+    }
+    if (showTime) {
+        AlertDialog(
+            onDismissRequest = { showTime = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val date = pickedDate
+                    if (date != null) {
+                        val instant = date.atTime(timeState.hour, timeState.minute).atZone(Times.zone).toInstant()
+                        onReminder(instant.toEpochMilli())
+                    }
+                    showTime = false
+                }) { Text("שמירה") }
+            },
+            dismissButton = { TextButton(onClick = { showTime = false }) { Text("ביטול") } },
+            text = { TimePicker(state = timeState) },
+        )
+    }
+    if (bots) {
+        AlertDialog(
+            onDismissRequest = { bots = false },
+            title = { Text("שלח לבוט") },
+            text = {
+                Column {
+                    Bots.all.forEach { bot ->
+                        TextButton(
+                            onClick = {
+                                bots = false
+                                if (edited) onSave(title, transcript)
+                                val ok = BotLauncher.open(context, bot.id, Bots.payload(title, transcript))
+                                if (!ok) onMessage("אפליקציית Grok Bot לא מותקנת")
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(bot.name) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { bots = false }) { Text("ביטול") } },
+        )
+    }
+}
+
+@Composable
+private fun ClipPlayer(clip: ClipEntity) {
+    val context = LocalContext.current
+    val file = AudioFiles.file(context, clip.fileName)
+    var playing by remember(clip.id) { mutableStateOf(false) }
+    val player = remember(clip.id) { MediaPlayer() }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(clip.id) {
+        onDispose {
+            runCatching { player.stop() }
+            player.release()
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(Times.format(Instant.ofEpochMilli(clip.createdAt)))
+        if (!file.isFile) {
+            Text("הקובץ חסר", color = MaterialTheme.colorScheme.error)
+        } else {
+            OutlinedButton(onClick = {
+                if (playing) {
+                    runCatching { player.pause() }
+                    playing = false
+                } else {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            player.reset()
+                            player.setDataSource(file.absolutePath)
+                            player.prepare()
+                        }
+                        player.setOnCompletionListener { playing = false }
+                        player.start()
+                        playing = true
+                    }
+                }
+            }) {
+                Icon(if (playing) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null)
+                Text(if (playing) "השהה" else "נגן")
+            }
+        }
+    }
+}
