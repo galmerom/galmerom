@@ -131,7 +131,8 @@ private fun locate(context: Context, done: (Location?, String?) -> Unit) {
             return
         }
     }
-    LocationManagerCompat.getCurrentLocation(manager, provider, null, Executors.newSingleThreadExecutor()) { location ->
+    val executor = Executors.newSingleThreadExecutor()
+    LocationManagerCompat.getCurrentLocation(manager, provider, null, executor, androidx.core.util.Consumer { location: Location? ->
         if (location == null) {
             android.os.Handler(context.mainLooper).post { done(null, null) }
         } else {
@@ -139,7 +140,7 @@ private fun locate(context: Context, done: (Location?, String?) -> Unit) {
                 android.os.Handler(context.mainLooper).post { done(location, line) }
             }
         }
-    }
+    })
 }
 
 private fun geocode(context: Context, location: Location, done: (String?) -> Unit) {

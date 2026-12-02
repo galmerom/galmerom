@@ -188,6 +188,6 @@ private fun tesseractText(context: android.content.Context, bitmap: android.grap
         api.setImage(bitmap)
         api.utF8Text.orEmpty()
     } finally {
-        api.end()
+        api.recycle()
     }
 }

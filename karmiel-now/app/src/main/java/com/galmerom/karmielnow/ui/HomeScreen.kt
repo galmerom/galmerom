@@ -2,6 +2,8 @@ package com.galmerom.karmielnow.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,7 +89,7 @@ private fun HomeCell(icon: HomeIcon, medEnabled: Boolean, onMedLocked: () -> Uni
                             Modifier
                         },
                     )
-                    .androidx.compose.foundation.clickable {
+                    .clickable {
                         if (locked) {
                             Toast.makeText(context, "הכלי הזה זמין רק לגל", Toast.LENGTH_SHORT).show()
                             onMedLocked()
@@ -110,7 +112,7 @@ private fun HomeCell(icon: HomeIcon, medEnabled: Boolean, onMedLocked: () -> Uni
                         .offset(x = 4.dp, y = (-4).dp)
                         .size(28.dp)
                         .clip(CircleShape)
-                        .androidx.compose.foundation.background(BadgeRed),
+                        .background(BadgeRed),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(badge, color = Color.White, style = MaterialTheme.typography.labelMedium)
