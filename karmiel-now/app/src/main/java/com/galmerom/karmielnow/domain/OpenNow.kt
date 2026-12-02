@@ -52,7 +52,7 @@ fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
         phone = asString(raw["phone"]).orEmpty(),
         website = asString(raw["website"]).orEmpty(),
         delivery = asBool(raw["delivery"]),
-        hours = parseHours(raw["hours"]),
+        hours = parseWeeklyHours(raw["hours"]),
         openShabbat = asBool(raw["open_shabbat"]) == true,
         menuUrl = asString(raw["menu_url"]),
         menuText = asString(raw["menu_text"]),
@@ -65,7 +65,7 @@ fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
     )
 }
 
-fun parseHours(raw: Any?): Map<String, List<TimeRange>> {
+fun parseWeeklyHours(raw: Any?): Map<String, List<TimeRange>> {
     val map = raw as? Map<*, *> ?: return emptyMap()
     return map.entries.mapNotNull { (key, value) ->
         val day = key.toString()

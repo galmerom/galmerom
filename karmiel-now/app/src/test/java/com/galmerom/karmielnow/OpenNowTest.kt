@@ -3,7 +3,7 @@ package com.galmerom.karmielnow
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.TimeRange
 import com.galmerom.karmielnow.domain.isOpenAt
-import com.galmerom.karmielnow.domain.parseHours
+import com.galmerom.karmielnow.domain.parseWeeklyHours
 import com.galmerom.karmielnow.domain.parsePlace
 import com.galmerom.karmielnow.domain.placeVisible
 import org.junit.Assert.assertEquals
@@ -56,6 +56,6 @@ class OpenNowTest {
         assertTrue(place?.openShabbat == true)
         assertTrue(placeVisible(place!!, Instant.parse("2026-12-02T00:00:00Z").toEpochMilli()))
         assertFalse(placeVisible(place, Instant.parse("2027-01-01T00:00:00Z").toEpochMilli()))
-        assertEquals(emptyMap<String, List<TimeRange>>(), parseHours(mapOf("monday" to listOf(listOf("09:00", "10:00")))))
+        assertEquals(emptyMap<String, List<TimeRange>>(), parseWeeklyHours(mapOf("monday" to listOf(listOf("09:00", "10:00")))))
     }
 }
