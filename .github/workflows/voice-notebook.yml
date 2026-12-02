@@ -17,7 +17,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: voice-notebook-latest-release
+  # Separate groups so a pull_request run does not cancel the push that publishes the APK.
+  group: voice-notebook-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
