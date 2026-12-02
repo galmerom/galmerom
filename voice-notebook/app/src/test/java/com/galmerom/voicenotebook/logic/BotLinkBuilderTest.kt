@@ -26,9 +26,11 @@ class BotLinkBuilderTest {
         val title = "א".repeat(40)
         val body = "b".repeat(2000)
         val text = BotLinkBuilder.promptText(title, body)
+        val full = title + "\n" + body
+        assertEquals(full.take(BotLinkBuilder.MAX_CHARS), text)
         assertEquals(BotLinkBuilder.MAX_CHARS, text.length)
         assertTrue(text.startsWith(title + "\n"))
-        assertFalse(text.endsWith("b".repeat(50)))
+        assertTrue(text.count { it == 'b' } < body.length)
     }
 
     @Test
