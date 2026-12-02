@@ -105,7 +105,7 @@ private fun asItemList(value: Any?): List<*> = when (value) {
     is Map<*, *> -> value.entries
         .sortedBy { it.key.toString().toIntOrNull() ?: Int.MAX_VALUE }
         .map { it.value }
-    else -> emptyList()
+    else -> emptyList<Any?>()
 }
 
 private fun unwrapFirestoreNumber(value: Any?): Any? {
