@@ -18,6 +18,17 @@ private val HEBREW_WEEKDAY = mapOf(
     DayOfWeek.SATURDAY to "שבת",
 )
 
+enum class HomeWeatherIcon { Default, Rain, Hot, Cold }
+
+/** Rain wins, then a hot day, then cold or snow, otherwise the plain icon. */
+fun homeWeatherIcon(code: Int?, rainPct: Int?, maxC: Double?, minC: Double?): HomeWeatherIcon {
+    val rainy = code != null && (code in 51..67 || code in 80..82 || code in 95..99)
+    if (rainy || (rainPct ?: 0) >= 60) return HomeWeatherIcon.Rain
+    if ((maxC ?: 0.0) >= 30.0) return HomeWeatherIcon.Hot
+    if (code != null && code in 71..77 || (minC ?: 99.0) <= 7.0) return HomeWeatherIcon.Cold
+    return HomeWeatherIcon.Default
+}
+
 /** WMO weather code to a glyph. Unknown codes stay neutral and never throw. */
 fun weatherGlyph(code: Int?): WeatherGlyph = when (code) {
     0 -> WeatherGlyph("☀️", "בהיר")

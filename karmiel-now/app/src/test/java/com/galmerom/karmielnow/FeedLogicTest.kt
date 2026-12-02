@@ -52,11 +52,11 @@ class FeedLogicTest {
     }
 
     @Test
-    fun alertsHonorUntilAndSortOldestFirst() {
+    fun alertsHonorUntilAndSortNewestFirst() {
         val early = AlertItem(id = "a", text = "כביש", postedAt = now - 1_000, kind = "road")
         val later = AlertItem(id = "b", text = "מים", postedAt = now, kind = "water")
         val ended = AlertItem(id = "c", text = "נגמר", postedAt = now, until = now - 1, kind = "power")
-        assertEquals(listOf("a", "b"), alertsForFeed(listOf(later, ended, early), now).map { it.id })
+        assertEquals(listOf("b", "a"), alertsForFeed(listOf(later, ended, early), now).map { it.id })
     }
 
     @Test

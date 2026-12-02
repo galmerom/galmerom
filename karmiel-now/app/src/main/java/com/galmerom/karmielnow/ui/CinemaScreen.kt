@@ -1,122 +1,99 @@
 package com.galmerom.karmielnow.ui
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.galmerom.karmielnow.UiState
-import com.galmerom.karmielnow.domain.FEED_CINEMA
-import com.galmerom.karmielnow.domain.Film
+import com.galmerom.karmielnow.domain.FilmCard
 import com.galmerom.karmielnow.domain.cinemaLabel
-import com.galmerom.karmielnow.domain.cinemaLists
-import com.galmerom.karmielnow.domain.firstUnreadIndex
-import com.galmerom.karmielnow.domain.filmTime
 import com.galmerom.karmielnow.domain.formatEventWhen
-import com.galmerom.karmielnow.domain.freshnessLabel
-import com.galmerom.karmielnow.domain.freshnessMillis
-import com.galmerom.karmielnow.domain.metaError
+import com.galmerom.karmielnow.domain.groupFilms
 import com.galmerom.karmielnow.domain.screeningFlags
 
-private const val SPECIAL_HEADER = "special-header"
-
 @Composable
-fun CinemaScreen(
-    state: UiState,
-    now: Long,
-    onAnchor: (String, Int) -> Unit,
-    onMarkRead: (String, Long, String) -> Unit,
-) {
-    val context = LocalContext.current
-    var kiryon by rememberSaveable { mutableStateOf(false) }
-    var cinemall by rememberSaveable { mutableStateOf(false) }
-    val lists = cinemaLists(state.cinema, now, kiryon, cinemall)
-    val rows = buildList {
-        lists.regular.forEach { add(it) }
-        if (lists.special.isNotEmpty()) add(null)
-        lists.special.forEach { add(it) }
-    }
-    val ids = rows.map { film -> film?.id ?: SPECIAL_HEADER }
-    val times = (lists.regular + lists.special).map { filmTime(it) }
-    val cursor = state.cursors[FEED_CINEMA] ?: 0L
-    val unreadFilm = firstUnreadIndex(times, cursor)?.let { (lists.regular + lists.special)[it].id }
-    Column(Modifier.fillMaxSize()) {
-    MetaLine(freshnessLabel(freshnessMillis(state.meta, FEED_CINEMA, times), now))
-    metaError(state.meta, FEED_CINEMA)?.let { MetaLine("בעיה בעדכון: $it") }
-    Row {
-        TextButton(onClick = { kiryon = !kiryon }) {
-            Text(if (kiryon) "✓ קריון" else "קריון")
+fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
+    var todayOnly by remember { mutableStateOf(true) }
+    var byFilm by remember { mutableStateOf(true) }
+    var outside by remember { mutableStateOf(false) }
+    val cards = groupFilms(state.cinema, now, todayOnly, outside)
+    val regular = cards.filter { !it.special }
+    val special = cards.filter { it.special }
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        Row {
+            TextButton(onClick = { todayOnly = !todayOnly }) { Text(if (todayOnly) "היום" else "השבוע") }
+            TextButton(onClick = { byFilm = !byFilm }) { Text(if (byFilm) "לפי סרט" else "לפי יום") }
+            TextButton(onClick = { outside = !outside }) { Text(if (outside) "✓ מחוץ לכרמיאל" else "סרטים מחוץ לכרמיאל") }
         }
-        TextButton(onClick = { cinemall = !cinemall }) {
-            Text(if (cinemall) "✓ סינמול" else "סינמול")
-        }
-    }
-    Text(
-        "מובילנד והוט כרמיאל מוצגים כברירת מחדל",
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    if (lists.regular.isEmpty() && lists.special.isEmpty()) {
-        EmptyNote("אין הקרנות להצגה.")
-        return@Column
-    }
-    Box(Modifier.weight(1f).fillMaxWidth()) {
-    key(kiryon, cinemall) {
-        UnreadColumn(
-            ids = ids,
-            unreadId = unreadFilm,
-            anchor = state.settings.anchors[FEED_CINEMA],
-            onAnchor = onAnchor,
-            onReachedEnd = {
-                (lists.regular + lists.special).maxByOrNull { filmTime(it) }?.let {
-                    onMarkRead(FEED_CINEMA, filmTime(it), it.id)
-                }
-            },
-        ) { index, highlighted ->
-            val film = rows[index]
-            if (film == null) {
-                Text(
-                    "הקרנות מיוחדות",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-            } else {
-                FilmCard(film, highlighted) { url -> openHttp(context, url) }
+        LazyColumn(Modifier.weight(1f)) {
+            items(regular, key = { it.filmKey }) { card ->
+                FilmRow(card, byFilm, dotFloor, state)
             }
+            if (special.isNotEmpty()) {
+                item { Text("הקרנות מיוחדות", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 8.dp)) }
+            }
+            items(special, key = { "s:${it.filmKey}" }) { card -> FilmRow(card, byFilm, dotFloor, state) }
         }
-    }
-    }
     }
 }
 
 @Composable
-private fun FilmCard(film: Film, highlighted: Boolean, onLink: (String) -> Unit) {
-    FeedCard(highlighted, null) {
-        Text(cinemaLabel(film.cinema), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        DirectedText(film.title, MaterialTheme.typography.titleMedium)
-        val facts = listOfNotNull(film.age?.let { "גיל $it" }, film.minutes?.let { "$it דק׳" }, film.genres.takeIf { it.isNotEmpty() }?.joinToString(", "))
-        if (facts.isNotEmpty()) MetaLine(facts.joinToString(" · "))
-        film.synopsis?.let { DirectedText(it, MaterialTheme.typography.bodyMedium, maxLines = 5) }
-        film.screenings.forEach { screening ->
-            val flags = screeningFlags(screening)
-            val line = formatEventWhen(screening.start) + if (flags.isBlank()) "" else " · $flags"
-            if (screening.url.isBlank()) {
-                MetaLine(line)
+private fun FilmRow(card: FilmCard, byFilm: Boolean, dotFloor: Long, state: UiState) {
+    val fresh = state.cinema.any { (it.filmKey ?: it.title) == card.filmKey && (it.firstSeenAt ?: 0L) > dotFloor }
+    FeedCard(false, null) {
+        if (fresh) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            if (!card.posterUrl.isNullOrBlank()) {
+                AsyncImage(
+                    card.posterUrl,
+                    contentDescription = card.title,
+                    modifier = Modifier.width(88.dp).height(124.dp).clip(RoundedCornerShape(8.dp)),
+                )
             } else {
-                TextButton(onClick = { onLink(screening.url) }) { Text(line) }
+                Surface(Modifier.size(88.dp, 124.dp), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Text(card.title.take(1), modifier = Modifier.padding(28.dp), style = MaterialTheme.typography.headlineMedium)
+                }
+            }
+            Column(Modifier.padding(start = 10.dp).weight(1f)) {
+                Text(card.title, style = MaterialTheme.typography.titleMedium)
+                card.synopsis?.let { Text(it, maxLines = 3, style = MaterialTheme.typography.bodyMedium) }
+                val facts = listOfNotNull(card.age?.let { "גיל $it" }, card.minutes?.let { "$it דק׳" })
+                if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.labelLarge)
+                card.cinemas.forEach { block ->
+                    val where = listOf(cinemaLabel(block.cinema), block.city).filter { it.isNotBlank() }.joinToString(" · ")
+                    Text(where, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    val lines = if (byFilm) {
+                        block.screenings.joinToString("\n") { screening ->
+                            listOf(formatEventWhen(screening.start), screeningFlags(screening)).filter { it.isNotBlank() }.joinToString(" · ")
+                        }
+                    } else {
+                        block.screenings.groupBy { formatEventWhen(it.start).substringBefore(" ") }.entries.joinToString("\n") { (day, rows) ->
+                            "$day " + rows.joinToString(", ") { formatEventWhen(it.start).substringAfter(" ") }
+                        }
+                    }
+                    Text(lines, style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }

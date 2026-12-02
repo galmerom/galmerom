@@ -31,8 +31,13 @@ import com.galmerom.karmielnow.domain.NewsItem
 import com.galmerom.karmielnow.domain.ScrollAnchor
 import com.galmerom.karmielnow.domain.WEB_CLIENT_ID
 import com.galmerom.karmielnow.domain.WeatherSnapshot
+import com.galmerom.karmielnow.data.DealsRepository
+import com.galmerom.karmielnow.data.PlacesRepository
+import com.galmerom.karmielnow.data.TrucksRepository
 import com.galmerom.karmielnow.domain.YNET_TOPIC
 import com.galmerom.karmielnow.domain.isFamilyEmail
+import com.galmerom.karmielnow.domain.isMedUser
+import com.galmerom.karmielnow.domain.migrateTheme
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -75,6 +80,9 @@ data class UiState(
     val authError: String? = null,
     val banner: String? = null,
     val settingsLoaded: Boolean = false,
+    val placeSeen: List<Long?> = emptyList(),
+    val truckSeen: List<Long?> = emptyList(),
+    val dealSeen: List<Long?> = emptyList(),
 )
 
 class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
@@ -103,7 +111,18 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             var first = true
-            store.settings.collect { settings ->
+            store.settings.collect { incoming ->
+                var settings = incoming
+                if (!settings.themeMigrated) {
+                    settings = migrateTheme(settings)
+                    store.update { settings }
+                    return@collect
+                }
+                if (settings.installTime == 0L) {
+                    settings = settings.copy(installTime = System.currentTimeMillis())
+                    store.update { settings }
+                    return@collect
+                }
                 _state.update { it.copy(settings = settings, settingsLoaded = true) }
                 if (first) {
                     first = false
@@ -150,6 +169,7 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
                 CredentialManager.create(getApplication()).clearCredentialState(ClearCredentialStateRequest())
             }
             cache.clear()
+            syncMedTopic(activeUid, false)
             activeUid = null
             auth.signOut()
             _state.update {
@@ -211,6 +231,30 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
         syncYnetTopic(enabled)
     }
 
+    fun markOpened(screen: String): Long {
+        val settings = _state.value.settings
+        val previous = maxOf(settings.openedAt[screen] ?: 0L, settings.installTime)
+        updateSettings { it.copy(openedAt = it.openedAt + (screen to System.currentTimeMillis())) }
+        return previous
+    }
+
+    private var medUid: String? = null
+
+    private fun syncMedTopic(uid: String?, enabled: Boolean) {
+        val id = uid ?: medUid ?: return
+        viewModelScope.launch {
+            val messaging = com.google.firebase.messaging.FirebaseMessaging.getInstance()
+            runCatching {
+                if (enabled) {
+                    messaging.subscribeToTopic("kn_med_$id").await()
+                    medUid = id
+                } else {
+                    messaging.unsubscribeFromTopic("kn_med_$id").await()
+                }
+            }
+        }
+    }
+
     fun saveAnchor(feed: String, itemId: String, offset: Int) {
         val current = _state.value.settings.anchors[feed]
         if (current?.itemId == itemId && current.offset == offset) return
@@ -251,6 +295,7 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         activeUid = fresh.uid
+        syncMedTopic(fresh.uid, isMedUser(email))
         val cached = cache.load()
         _state.update {
             it.copy(
@@ -300,6 +345,16 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
             persistCache()
         }
         pushAheadCursors(uid, localCursors, bundle.cursors)
+        val places = runCatching { PlacesRepository().load() }.getOrNull()
+        val trucks = runCatching { TrucksRepository().load() }.getOrNull()
+        val deals = runCatching { DealsRepository().load() }.getOrNull()
+        _state.update {
+            it.copy(
+                placeSeen = places?.map { place -> place.firstSeenAt } ?: it.placeSeen,
+                truckSeen = trucks?.map { truck -> truck.firstSeen } ?: it.truckSeen,
+                dealSeen = deals?.chains?.map { chain -> chain.firstSeenAt } ?: it.dealSeen,
+            )
+        }
         if (userInitiated) {
             when {
                 bundle.failed && bundle.news == null && bundle.alerts == null -> _toasts.emit("הרענון נכשל")

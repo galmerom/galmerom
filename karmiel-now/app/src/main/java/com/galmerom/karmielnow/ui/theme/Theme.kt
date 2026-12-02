@@ -64,6 +64,8 @@ private fun lightScheme(
 )
 
 private fun colorsFor(theme: ThemeId) = when (theme) {
+    ThemeId.Green -> lightScheme(KarmielGreen, KarmielGreenSoft, KarmielGreenBackground, Color.White)
+    ThemeId.Red -> lightScheme(KarmielRed, KarmielRedSoft, KarmielRedBackground, Color.White)
     ThemeId.Blue -> lightScheme(Blue, BlueSoft, BlueBackground, BlueSurface)
     ThemeId.Ocean -> lightScheme(Ocean, OceanSoft, OceanBackground, OceanSurface)
     ThemeId.Sage -> lightScheme(Sage, SageSoft, SageBackground, SageSurface)
@@ -72,6 +74,8 @@ private fun colorsFor(theme: ThemeId) = when (theme) {
 }
 
 fun themeSwatch(theme: ThemeId): Color = when (theme) {
+    ThemeId.Green -> KarmielGreen
+    ThemeId.Red -> KarmielRed
     ThemeId.Blue -> Blue
     ThemeId.Ocean -> Ocean
     ThemeId.Sage -> Sage

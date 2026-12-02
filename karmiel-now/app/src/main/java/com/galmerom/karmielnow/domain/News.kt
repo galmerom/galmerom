@@ -23,6 +23,13 @@ data class NewsItem(
     val sources: List<SourceRef> = emptyList(),
     val expireAt: Long? = null,
     val fetchedAt: Long? = null,
+    val firstSeenAt: Long? = null,
+    val imageUrl: String? = null,
+    val videoUrl: String? = null,
+    val videoThumbUrl: String? = null,
+    val embedUrl: String? = null,
+    val mediaKind: String = "none",
+    val imageOnly: Boolean = false,
 )
 
 fun parseNews(id: String, raw: Map<String, Any?>): NewsItem? {
@@ -41,7 +48,20 @@ fun parseNews(id: String, raw: Map<String, Any?>): NewsItem? {
         },
         expireAt = epochMillis(raw["expire_at"]),
         fetchedAt = epochMillis(raw["fetched_at"]),
+        firstSeenAt = epochMillis(raw["first_seen_at"]),
+        imageUrl = asString(raw["image_url"]),
+        videoUrl = asString(raw["video_url"]),
+        videoThumbUrl = asString(raw["video_thumb_url"]),
+        embedUrl = asString(raw["embed_url"]),
+        mediaKind = asString(raw["media_kind"]) ?: "none",
+        imageOnly = asBool(raw["image_only"]) == true,
     )
+}
+
+fun newsDisplayTitle(item: NewsItem): String = when {
+    item.imageOnly && item.mediaKind == "video" -> "עדכון מטלגרם העירייה (סרטון)"
+    item.imageOnly -> "עדכון מטלגרם העירייה (תמונה)"
+    else -> item.title
 }
 
 fun isRailNews(item: NewsItem): Boolean = item.sourceKind == "rail" || item.category == "rail"
@@ -52,10 +72,16 @@ fun newsVisible(item: NewsItem, now: Long): Boolean {
 }
 
 fun newsForFeed(items: List<NewsItem>, now: Long): List<NewsItem> =
-    items.filter { newsVisible(it, now) && !isRailNews(it) }.sortedBy { it.publishedAt }
+    items.filter { newsVisible(it, now) && !isRailNews(it) }.sortedByDescending { it.publishedAt }
 
 fun railForFeed(items: List<NewsItem>, now: Long): List<NewsItem> =
-    items.filter { newsVisible(it, now) && isRailNews(it) }.sortedBy { it.publishedAt }
+    items.filter { newsVisible(it, now) && isRailNews(it) }.sortedByDescending { it.publishedAt }
+
+/** Home news list, newest first, including the rail category. */
+fun newsForHome(items: List<NewsItem>, now: Long): List<NewsItem> =
+    items.filter { newsVisible(it, now) && publishedWithin(it.publishedAt, now) }.sortedByDescending { it.publishedAt }
+
+private fun publishedWithin(at: Long, now: Long): Boolean = at <= 0L || now - at <= NEWS_TTL_MS
 
 val NEWS_CATEGORIES = listOf(
     "all" to "הכל",
@@ -64,11 +90,15 @@ val NEWS_CATEGORIES = listOf(
     "culture" to "תרבות",
     "crime" to "פלילים",
     "business" to "עסקים",
+    "rail" to "רכבת",
     "general" to "כללי",
 )
 
-fun filterNewsCategory(items: List<NewsItem>, category: String): List<NewsItem> =
-    if (category == "all") items else items.filter { it.category == category }
+fun filterNewsCategory(items: List<NewsItem>, category: String): List<NewsItem> = when (category) {
+    "all" -> items
+    "rail" -> items.filter { isRailNews(it) }
+    else -> items.filter { it.category == category }
+}
 
 fun newsCategoryLabel(category: String): String =
     NEWS_CATEGORIES.firstOrNull { it.first == category }?.second ?: category

@@ -79,13 +79,20 @@ import com.galmerom.karmielnow.domain.unreadCount
 import com.galmerom.karmielnow.ui.theme.KarmielNowTheme
 import kotlinx.coroutines.launch
 
-private enum class Tab(val label: String, val icon: ImageVector) {
-    Now("עכשיו", Icons.Outlined.WbSunny),
-    News("חדשות", Icons.Outlined.Article),
-    Events("אירועים", Icons.Outlined.Event),
-    Cinema("קולנוע", Icons.Outlined.Movie),
-    Food("אוכל", Icons.Outlined.Restaurant),
-    Shabbat("פתוח בשבת", Icons.Outlined.Nightlight),
+private fun screenTitle(id: String): String = when (id) {
+    "home" -> "כרמיאל עכשיו"
+    "weather" -> "מזג אוויר"
+    "food" -> "מסעדות"
+    "news" -> "חדשות"
+    "events" -> "אירועים"
+    "deals" -> "מבצעים"
+    "report" -> "דיווח לעירייה"
+    "cinema" -> "קולנוע"
+    "trucks" -> "פודטראקים"
+    "info", "info-yard", "info-alerts", "info-terem", "info-pharmacies" -> "מידע"
+    "shabbat", "shabbat-food", "shabbat-super", "shabbat-pharm", "shabbat-leisure" -> "פתוח בשבת"
+    "medicines" -> "תרופות"
+    else -> "כרמיאל עכשיו"
 }
 
 @Composable
@@ -127,18 +134,25 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val snackbar = androidx.compose.runtime.remember { SnackbarHostState() }
-    var tabName by rememberSaveable { mutableStateOf(Tab.Now.name) }
-    var showTrucks by rememberSaveable { mutableStateOf(false) }
-    val tab = Tab.valueOf(tabName)
+    var stackRaw by rememberSaveable { mutableStateOf("home") }
+    val stack = stackRaw.split(',').filter { it.isNotBlank() }
+    val screen = stack.last()
     val now = System.currentTimeMillis()
-    if (showTrucks && notice == null) {
-        BackHandler { showTrucks = false }
+    val medId by MedInbox.requestId.collectAsStateWithLifecycle()
+    var floors by androidx.compose.runtime.remember { mutableStateOf(mapOf<String, Long>()) }
+    LaunchedEffect(medId) {
+        if (!medId.isNullOrBlank() && com.galmerom.karmielnow.domain.isMedUser(email)) stackRaw = "home,medicines"
     }
+    LaunchedEffect(screen) {
+        if (screen != "home") floors = floors + (screen to viewModel.markOpened(screen))
+    }
+    if (stack.size > 1 && notice == null) BackHandler { stackRaw = stack.dropLast(1).joinToString(",") }
     LaunchedEffect(Unit) {
         viewModel.toasts.collect { snackbar.showSnackbar(it) }
     }
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = screen == "home",
         drawerContent = {
             ModalDrawerSheet {
                 SideMenu(
@@ -147,10 +161,6 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
                     onTheme = viewModel::setTheme,
                     onFont = viewModel::setFont,
                     onYnetAlerts = viewModel::setYnetAlerts,
-                    onTrucks = {
-                        scope.launch { drawerState.close() }
-                        showTrucks = true
-                    },
                     onSignOut = {
                         scope.launch { drawerState.close() }
                         viewModel.signOut()
@@ -163,21 +173,20 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
-                    title = {
-                        Text(
-                            when {
-                                notice != null -> "ynet כרמיאל"
-                                showTrucks -> "פודטראקים"
-                                else -> tab.label
-                            },
-                        )
-                    },
+                    title = { Text(if (notice != null) "ynet כרמיאל" else screenTitle(screen)) },
                     navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(Icons.Filled.Menu, contentDescription = "תפריט")
+                        if (screen == "home") {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Filled.Menu, contentDescription = "תפריט")
+                            }
+                        } else {
+                            TextButton(onClick = { stackRaw = stack.dropLast(1).joinToString(",") }) { Text("חזרה") }
                         }
                     },
                     actions = {
+                        if (screen != "home") {
+                            TextButton(onClick = { stackRaw = "home" }) { Text("בית") }
+                        }
                         IconButton(
                             onClick = { viewModel.refresh(userInitiated = true) },
                             enabled = !state.refreshing,
@@ -186,21 +195,6 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
                         }
                     },
                 )
-            },
-            bottomBar = {
-                NavigationBar {
-                    Tab.entries.forEach { item ->
-                        NavItem(
-                            tab = item,
-                            selected = tab == item,
-                            unread = unreadFor(item, state, now),
-                            onClick = {
-                                showTrucks = false
-                                tabName = item.name
-                            },
-                        )
-                    }
-                }
             },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
@@ -220,48 +214,15 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
                             signedIn = true,
                             onClose = { YnetInbox.clear(context) },
                         )
-                    } else if (showTrucks) {
-                        TrucksScreen(email = email, now = now, refreshTick = state.refreshing)
-                    } else when (tab) {
-                        Tab.Now -> NowScreen(
+                    } else {
+                        AppPage(
+                            screen = screen,
                             state = state,
-                            now = now,
-                            onRefreshWeather = viewModel::refreshWeather,
-                            onAnchor = { id, offset -> viewModel.saveAnchor("now", id, offset) },
-                            onMarkRead = viewModel::markRead,
-                            onTrucks = { showTrucks = true },
-                        )
-                        Tab.News -> NewsScreen(
-                            state = state,
-                            now = now,
-                            onAnchor = { id, offset -> viewModel.saveAnchor(FEED_NEWS, id, offset) },
-                            onMarkRead = viewModel::markRead,
-                        )
-                        Tab.Events -> EventsScreen(
-                            state = state,
-                            now = now,
-                            onAnchor = { id, offset -> viewModel.saveAnchor(FEED_EVENTS, id, offset) },
-                            onMarkRead = viewModel::markRead,
-                        )
-                        Tab.Cinema -> CinemaScreen(
-                            state = state,
-                            now = now,
-                            onAnchor = { id, offset -> viewModel.saveAnchor(FEED_CINEMA, id, offset) },
-                            onMarkRead = viewModel::markRead,
-                        )
-                        Tab.Food -> FoodScreen(
-                            uid = (state.gate as Gate.Ready).uid,
                             email = email,
-                            displayName = FirebaseAuth.getInstance().currentUser?.displayName.orEmpty().ifBlank { email },
                             now = now,
-                            refreshTick = state.refreshing,
-                        )
-                        Tab.Shabbat -> ShabbatScreen(
-                            uid = (state.gate as Gate.Ready).uid,
-                            email = email,
-                            displayName = FirebaseAuth.getInstance().currentUser?.displayName.orEmpty().ifBlank { email },
-                            now = now,
-                            refreshTick = state.refreshing,
+                            floors = floors,
+                            medRequest = medId,
+                            onOpen = { id -> stackRaw = (stack + id).joinToString(",") },
                         )
                     }
                 }
@@ -271,39 +232,74 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
 }
 
 @Composable
-private fun RowScope.NavItem(tab: Tab, selected: Boolean, unread: Int, onClick: () -> Unit) {
-    NavigationBarItem(
-        selected = selected,
-        onClick = onClick,
-        icon = {
-            if (unread > 0) {
-                BadgedBox(badge = { Badge() }) {
-                    Icon(tab.icon, contentDescription = tab.label)
-                }
-            } else {
-                Icon(tab.icon, contentDescription = tab.label)
-            }
-        },
-        label = { Text(tab.label) },
-    )
+private fun AppPage(
+    screen: String,
+    state: com.galmerom.karmielnow.UiState,
+    email: String,
+    now: Long,
+    floors: Map<String, Long>,
+    medRequest: String?,
+    onOpen: (String) -> Unit,
+) {
+    val uid = (state.gate as Gate.Ready).uid
+    val name = FirebaseAuth.getInstance().currentUser?.displayName.orEmpty().ifBlank { email }
+    val install = state.settings.installTime
+    fun floor(id: String) = com.galmerom.karmielnow.domain.badgeFloor(state.settings.openedAt[id] ?: 0L, install)
+    val medOn = com.galmerom.karmielnow.domain.isMedUser(email)
+    val card = state.liveWeather?.card ?: state.weather?.card
+    when (screen) {
+        "home" -> HomeScreen(
+            rows = listOf(
+                listOf(
+                    HomeIcon("מזג אוויר", weatherHomeIcon(com.galmerom.karmielnow.domain.homeWeatherIcon(card?.now?.code, card?.day?.rainPct, card?.day?.max, card?.day?.min))) { onOpen("weather") },
+                    HomeIcon("מסעדות", com.galmerom.karmielnow.R.drawable.kn_home_restaurants, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.placeSeen, floor("food")))) { onOpen("food") },
+                    HomeIcon("חדשות", com.galmerom.karmielnow.R.drawable.kn_home_news, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.news.map { it.firstSeenAt }, floor("news")))) { onOpen("news") },
+                ),
+                listOf(
+                    HomeIcon("אירועים", com.galmerom.karmielnow.R.drawable.kn_home_events, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.eventBadgeCount(state.events, state.settings.openedAt["events"] ?: 0L, install, now))) { onOpen("events") },
+                    HomeIcon("מבצעים", com.galmerom.karmielnow.R.drawable.kn_home_deals, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.dealSeen, floor("deals")))) { onOpen("deals") },
+                    HomeIcon("דיווח לעירייה", com.galmerom.karmielnow.R.drawable.kn_home_report106) { onOpen("report") },
+                ),
+                listOf(
+                    HomeIcon("קולנוע", com.galmerom.karmielnow.R.drawable.kn_home_cinema, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.cinemaBadgeCount(state.cinema, state.settings.openedAt["cinema"] ?: 0L, install))) { onOpen("cinema") },
+                    HomeIcon("פודטראקים", com.galmerom.karmielnow.R.drawable.kn_home_foodtrucks, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.truckSeen, floor("trucks")))) { onOpen("trucks") },
+                    HomeIcon("מידע", com.galmerom.karmielnow.R.drawable.kn_home_info, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.alerts.map { it.firstSeenAt ?: it.postedAt }, floor("info")))) { onOpen("info") },
+                ),
+                listOf(
+                    HomeIcon("פתוח בשבת", com.galmerom.karmielnow.R.drawable.kn_home_shabbat) { onOpen("shabbat") },
+                    HomeIcon("תרופות", com.galmerom.karmielnow.R.drawable.kn_home_medicines, enabled = medOn) { onOpen("medicines") },
+                ),
+            ),
+            medEnabled = medOn,
+            onMedLocked = {},
+        )
+        "weather" -> NowScreen(state, now, viewModelRefresh(state))
+        "food" -> FoodScreen(uid, email, name, now, state.refreshing)
+        "news" -> NewsScreen(state, now, floors["news"] ?: floor("news"))
+        "events" -> EventsScreen(state, now, floors["events"] ?: floor("events"))
+        "deals" -> DealsScreen(floors["deals"] ?: floor("deals"))
+        "report" -> Report106Screen()
+        "cinema" -> CinemaScreen(state, now, floors["cinema"] ?: floor("cinema"))
+        "trucks" -> TrucksScreen(email, now, state.refreshing)
+        "info" -> InfoMenu { onOpen("info-$it") }
+        "info-yard" -> YardWastePage()
+        "info-alerts" -> CityAlertsPage(state, now)
+        "info-terem" -> TeremPage(now)
+        "info-pharmacies" -> PharmacyPage(now)
+        "shabbat" -> ShabbatMenu { id -> onOpen(if (id == "food") "shabbat-food" else "shabbat-$id") }
+        "shabbat-food" -> ShabbatScreen(uid, email, name, now, state.refreshing)
+        "shabbat-supermarket" -> ShabbatServicePage("supermarket", now)
+        "shabbat-pharmacy" -> ShabbatServicePage("pharmacy", now)
+        "shabbat-leisure" -> ShabbatServicePage("leisure", now)
+        "medicines" -> MedicinesScreen(email, uid, medRequest)
+        else -> Text("אין מסך")
+    }
 }
 
-private fun unreadFor(tab: Tab, state: com.galmerom.karmielnow.UiState, now: Long): Int = when (tab) {
-    Tab.Now -> {
-        val alerts = unreadCount(alertsForFeed(state.alerts, now).map { it.postedAt }, state.cursors["alerts"] ?: 0L)
-        val rail = unreadCount(railForFeed(state.news, now).map { it.publishedAt }, state.cursors["rail"] ?: 0L)
-        alerts + rail
-    }
-    Tab.News -> unreadCount(newsForFeed(state.news, now).map { it.publishedAt }, state.cursors[FEED_NEWS] ?: 0L)
-    Tab.Events -> unreadCount(
-        eventsForFeed(state.events, now, showHidden = false, tier = null).map { it.startAt },
-        state.cursors[FEED_EVENTS] ?: 0L,
-    )
-    Tab.Cinema -> {
-        val lists = cinemaLists(state.cinema, now, showKiryon = false, showCinemall = false)
-        unreadCount((lists.regular + lists.special).map { filmTime(it) }, state.cursors[FEED_CINEMA] ?: 0L)
-    }
-    Tab.Food, Tab.Shabbat -> 0
+@Composable
+private fun viewModelRefresh(state: com.galmerom.karmielnow.UiState): () -> Unit {
+    val owner = androidx.lifecycle.viewmodel.compose.viewModel<com.galmerom.karmielnow.KarmielNowViewModel>()
+    return owner::refreshWeather
 }
 
 @Composable

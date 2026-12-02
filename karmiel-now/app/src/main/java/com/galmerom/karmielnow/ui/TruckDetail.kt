@@ -37,6 +37,7 @@ import com.galmerom.karmielnow.domain.distanceLabel
 import com.galmerom.karmielnow.domain.hoursLines
 import com.galmerom.karmielnow.domain.truckKindLabel
 import com.galmerom.karmielnow.domain.truckStatusLabel
+import com.galmerom.karmielnow.domain.truckStatusLine
 import com.galmerom.karmielnow.domain.truckWazeUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,7 +55,6 @@ fun TruckCard(
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    val place = truck.asPlace()
     FeedCard(highlighted = false, onClick = onClick) {
         TruckPhoto(truck.photoUrl, Modifier.fillMaxWidth().height(140.dp))
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -63,7 +63,7 @@ fun TruckCard(
                 Text("חדש", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
-        Text(truckSummary(truck, now), style = MaterialTheme.typography.bodyMedium)
+        Text(truckStatusLine(truck, now), style = MaterialTheme.typography.bodyMedium)
         if (processing) {
             Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
@@ -73,12 +73,13 @@ fun TruckCard(
                 TextButton(onClick = { openHttp(context, waze) }) { Text("Waze") }
             }
             if (truck.phone.isNotBlank()) {
-                TextButton(onClick = {
+                Button(onClick = {
                     context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${truck.phone}")))
-                }) { Text("חיוג") }
+                }) { Text(if (truck.hours == null) "התקשר" else "חיוג") }
+            } else if (truck.mapsUrl.isNotBlank()) {
+                TextButton(onClick = { openHttp(context, truck.mapsUrl) }) { Text("מפה") }
             }
         }
-        MenuUploadButton(place, email, uploadProgress, photos)
     }
 }
 

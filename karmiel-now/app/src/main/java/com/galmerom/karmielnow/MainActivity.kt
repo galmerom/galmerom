@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.graphics.toArgb
 import com.galmerom.karmielnow.ui.KarmielNowApp
+import com.galmerom.karmielnow.ui.MedInbox
 import com.galmerom.karmielnow.ui.YnetInbox
 import com.galmerom.karmielnow.ui.theme.BlueBackground
 import com.galmerom.karmielnow.ui.theme.BlueSurface
@@ -23,6 +24,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         YnetInbox.offer(intent)
+        MedInbox.offer(intent)
         val background = BlueBackground.toArgb()
         val surface = BlueSurface.toArgb()
         enableEdgeToEdge(
@@ -36,6 +38,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         YnetInbox.offer(intent)
+        MedInbox.offer(intent)
     }
 }
 

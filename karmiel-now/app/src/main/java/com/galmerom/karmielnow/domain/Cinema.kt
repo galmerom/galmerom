@@ -32,6 +32,11 @@ data class Film(
     val special: Boolean = false,
     val screenings: List<Screening> = emptyList(),
     val expireAt: Long? = null,
+    val filmKey: String? = null,
+    val city: String? = null,
+    val inKarmiel: Boolean? = null,
+    val posterUrl: String? = null,
+    val firstSeenAt: Long? = null,
 )
 
 data class CinemaLists(
@@ -65,7 +70,69 @@ fun parseFilm(id: String, raw: Map<String, Any?>): Film? {
         special = asBool(raw["special"]) == true,
         screenings = screenings,
         expireAt = epochMillis(raw["expire_at"]),
+        filmKey = asString(raw["film_key"]),
+        city = asString(raw["city"]),
+        inKarmiel = asBool(raw["in_karmiel"]),
+        posterUrl = asString(raw["poster_url"]),
+        firstSeenAt = epochMillis(raw["first_seen_at"]),
     )
+}
+
+data class CinemaBlock(
+    val cinema: String,
+    val city: String,
+    val screenings: List<Screening>,
+)
+
+data class FilmCard(
+    val filmKey: String,
+    val title: String,
+    val synopsis: String?,
+    val age: String?,
+    val minutes: Int?,
+    val posterUrl: String?,
+    val special: Boolean,
+    val cinemas: List<CinemaBlock>,
+)
+
+fun filmIsInKarmiel(film: Film): Boolean = film.inKarmiel ?: film.defaultVisible
+
+fun groupFilms(
+    films: List<Film>,
+    now: Long,
+    todayOnly: Boolean,
+    includeOutside: Boolean,
+    zone: java.time.ZoneId = JERUSALEM,
+): List<FilmCard> {
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val grouped = linkedMapOf<String, MutableList<Film>>()
+    films.forEach { film ->
+        if (containsCyrillic(film.title)) return@forEach
+        if (!includeOutside && !filmIsInKarmiel(film)) return@forEach
+        val upcoming = film.screenings.filter { screening ->
+            if (screening.start < now - SCREENING_GRACE_MS) return@filter false
+            if (!todayOnly) return@filter true
+            java.time.Instant.ofEpochMilli(screening.start).atZone(zone).toLocalDate() == today
+        }
+        if (upcoming.isEmpty()) return@forEach
+        val key = film.filmKey?.ifBlank { null } ?: film.title
+        grouped.getOrPut(key) { mutableListOf() }.add(film.copy(screenings = upcoming))
+    }
+    return grouped.map { (key, rows) ->
+        val first = rows.first()
+        FilmCard(
+            filmKey = key,
+            title = first.title,
+            synopsis = rows.firstNotNullOfOrNull { it.synopsis },
+            age = rows.firstNotNullOfOrNull { it.age },
+            minutes = rows.firstNotNullOfOrNull { it.minutes },
+            posterUrl = rows.firstNotNullOfOrNull { it.posterUrl },
+            special = rows.all { it.special },
+            cinemas = rows.map { row ->
+                CinemaBlock(row.cinema, row.city.orEmpty(), row.screenings.sortedBy { it.start })
+            },
+        )
+    }.sortedBy { card -> card.cinemas.minOf { block -> block.screenings.minOf { it.start } } }
 }
 
 fun cinemaAllowed(film: Film, showKiryon: Boolean, showCinemall: Boolean): Boolean = when (film.cinema) {

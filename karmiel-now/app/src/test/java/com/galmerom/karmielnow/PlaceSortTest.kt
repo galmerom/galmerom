@@ -1,6 +1,7 @@
 package com.galmerom.karmielnow
 
 import com.galmerom.karmielnow.domain.Place
+import com.galmerom.karmielnow.domain.TimeRange
 import com.galmerom.karmielnow.domain.shabbatPlaces
 import com.galmerom.karmielnow.domain.sortPlaces
 import org.junit.Assert.assertEquals
@@ -24,7 +25,10 @@ class PlaceSortTest {
 
     @Test
     fun shabbatKeepsOnlyFlaggedPlaces() {
-        val open = place("s", "שבת", price = 2).copy(openShabbat = true)
+        val open = place("s", "שבת", price = 2).copy(
+            openShabbat = true,
+            hours = mapOf("sat" to listOf(TimeRange("10:00", "14:00"))),
+        )
         val closed = place("n", "חול", price = 3)
         val shown = shabbatPlaces(listOf(closed, open), emptyMap(), now = 0L)
         assertEquals(listOf("s"), shown.map { it.id })

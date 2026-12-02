@@ -36,6 +36,9 @@ import com.galmerom.karmielnow.domain.averagesOf
 import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.kindLabel
 import com.galmerom.karmielnow.domain.menuIsProcessing
+import com.galmerom.karmielnow.domain.menuUpdatedLabel
+import com.galmerom.karmielnow.domain.openStatusText
+import com.galmerom.karmielnow.domain.placeHasMenu
 import com.galmerom.karmielnow.domain.matchesQuery
 import com.galmerom.karmielnow.domain.placeVisible
 import com.galmerom.karmielnow.domain.priceLabel
@@ -166,23 +169,28 @@ fun FoodScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var openOnly by rememberSaveable { mutableStateOf(true) }
+    var bars by rememberSaveable { mutableStateOf(false) }
+    var onlineOnly by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var kinds by rememberSaveable { mutableStateOf(FOOD_KINDS.joinToString(",") { it.first }) }
+    var kinds by rememberSaveable { mutableStateOf("restaurant,cafe") }
     var selected by rememberSaveable { mutableStateOf("") }
     var ratingFor by rememberSaveable { mutableStateOf("") }
     androidx.compose.runtime.LaunchedEffect(refreshTick) {
         if (!refreshTick) viewModel.refresh()
     }
-    val selectedKinds = kinds.split(",").filter { it.isNotBlank() }.toSet()
+    val selectedKinds = (if (bars) kinds + ",bar" else kinds).split(",").filter { it.isNotBlank() }.toSet()
     val averages = averagesOf(state.ratings)
     val shown = sortPlaces(
         state.places.filter { place ->
             placeVisible(place, now) &&
                 place.kind in selectedKinds &&
                 (!openOnly || isOpenNow(place, now)) &&
+                (!onlineOnly || place.orderLinks.isNotEmpty()) &&
                 matchesQuery(place, query)
         },
         averages,
+        openFirst = !openOnly,
+        now = now,
     )
     val place = state.places.firstOrNull { it.id == selected && selected.isNotEmpty() }
     if (place != null) {
@@ -209,20 +217,14 @@ fun FoodScreen(
                 singleLine = true,
             )
             Row(Modifier.horizontalScroll(rememberScrollState())) {
-                FOOD_KINDS.forEach { (id, label) ->
-                    val on = id in selectedKinds
-                    TextButton(onClick = {
-                        val next = selectedKinds.toMutableSet()
-                        if (on) next.remove(id) else next.add(id)
-                        kinds = next.joinToString(",")
-                    }) {
-                        Text(if (on) "✓ $label" else label)
-                    }
-                }
+                TextButton(onClick = { bars = !bars }) { Text(if (bars) "✓ הצג ברים" else "הצג ברים") }
+                TextButton(onClick = { openOnly = !openOnly }) { Text(if (openOnly) "✓ פתוח עכשיו" else "פתוח עכשיו") }
+                TextButton(onClick = { onlineOnly = !onlineOnly }) { Text(if (onlineOnly) "✓ יש הזמנה אונליין" else "יש הזמנה אונליין") }
             }
-            TextButton(onClick = { openOnly = !openOnly }) {
-                Text(if (openOnly) "הצג הכל" else "רק פתוחים עכשיו")
-            }
+            Text(
+                if (openOnly) "${shown.size} מקומות פתוחים עכשיו" else "${shown.size} מקומות",
+                style = MaterialTheme.typography.titleMedium,
+            )
             Text(
                 "שעות חג עלולות להיות לא מדויקות.",
                 style = MaterialTheme.typography.labelMedium,
@@ -286,16 +288,20 @@ fun PlaceRow(
         if (processing) {
             Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
+        val outside = place.city.isNotBlank() && place.city != "כרמיאל"
         val bits = listOfNotNull(
             kindLabel(place.kind),
             place.cuisine.ifBlank { null },
             priceLabel(place.priceLevel),
-            if (isOpenNow(place, now)) "פתוח" else "סגור",
-            if (place.delivery == true) "משלוח" else null,
+            if (outside) place.city else null,
         )
         Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
-        val family = average?.let { "משפחה ${String.format(java.util.Locale.US, "%.1f", it)}★" } ?: "בלי דירוג משפחתי"
+        Text(openStatusText(place, java.time.Instant.ofEpochMilli(now)), style = MaterialTheme.typography.bodyLarge)
+        val family = average?.let { "משפחה ${String.format(java.util.Locale.US, "%.1f", it)}★" }
+            ?: place.googleRating?.let { "Google $it" }
+            ?: "בלי דירוג משפחתי"
         Text(family, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-        MenuUploadButton(place, email, uploadProgress, viewModel)
+        menuUpdatedLabel(place.menuCheckedAt, now)?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
+        if (!placeHasMenu(place)) MenuUploadButton(place, email, uploadProgress, viewModel)
     }
 }

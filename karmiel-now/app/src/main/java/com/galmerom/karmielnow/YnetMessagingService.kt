@@ -17,6 +17,10 @@ const val YNET_CHANNEL_ID = YNET_TOPIC
 class YnetMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
+        if (data["kind"] == "kn_med") {
+            showMed(data["req_id"].orEmpty())
+            return
+        }
         if (ynetNotice(data) == null) return
         ensureYnetChannel(this)
         val title = message.notification?.title ?: "ynet כרמיאל"
@@ -42,6 +46,40 @@ class YnetMessagingService : FirebaseMessagingService() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(YNET_CHANNEL_ID.hashCode(), notification)
     }
+
+    private fun showMed(requestId: String) {
+        ensureMedChannel(this)
+        val open = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("kind", "kn_med")
+            putExtra("req_id", requestId)
+        }
+        val pending = PendingIntent.getActivity(
+            this,
+            requestId.hashCode(),
+            open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val body = "התשובה על התרופה מוכנה"
+        val notification = NotificationCompat.Builder(this, MED_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("תרופות")
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(MED_CHANNEL_ID.hashCode(), notification)
+    }
+}
+
+const val MED_CHANNEL_ID = "kn_med"
+
+fun ensureMedChannel(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val channel = NotificationChannel(MED_CHANNEL_ID, "תרופות", NotificationManager.IMPORTANCE_DEFAULT)
+    channel.description = "תשובות על תרופות"
+    manager.createNotificationChannel(channel)
 }
 
 fun ensureYnetChannel(context: Context) {

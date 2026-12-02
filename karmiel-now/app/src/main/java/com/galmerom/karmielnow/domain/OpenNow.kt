@@ -54,6 +54,7 @@ data class Place(
     val mapsUrl: String = "",
     val lastSeen: Long? = null,
     val expireAt: Long? = null,
+    val firstSeenAt: Long? = null,
 )
 
 fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
@@ -90,6 +91,7 @@ fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
         mapsUrl = asString(raw["maps_url"]).orEmpty(),
         lastSeen = epochMillis(raw["last_seen"]),
         expireAt = epochMillis(raw["expire_at"]),
+        firstSeenAt = epochMillis(raw["first_seen_at"]),
     )
 }
 
@@ -237,6 +239,50 @@ fun hebrewDay(key: String): String = when (key) {
     "fri" -> "שישי"
     "sat" -> "שבת"
     else -> key
+}
+
+const val MENU_FRESH_MS = 14L * 24 * 60 * 60 * 1000
+
+fun menuUpdatedLabel(checkedAt: Long?, now: Long): String? =
+    if (checkedAt != null && now - checkedAt in 0..MENU_FRESH_MS) "תפריט עודכן" else null
+
+fun placeHasMenu(place: Place): Boolean =
+    place.menuItems.isNotEmpty() ||
+        place.menuPhotos.isNotEmpty() ||
+        place.photoMenuItems.isNotEmpty() ||
+        !place.menuText.isNullOrBlank() ||
+        !place.photoMenuText.isNullOrBlank() ||
+        place.menuSource != null ||
+        !place.menuUrl.isNullOrBlank()
+
+/** «פתוח עד 23:00» or «סגור, נפתח מחר ב-12:00». Empty hours stay unknown. */
+fun openStatusText(place: Place, instant: Instant, zone: ZoneId = JERUSALEM): String {
+    if (place.hours.isEmpty()) return "שעות לא ידועות"
+    val moment = instant.atZone(zone)
+    val minute = moment.hour * 60 + moment.minute
+    if (isOpenAt(place, instant, zone)) {
+        val close = activeClose(place, moment.dayOfWeek, minute)
+            ?: activeClose(place, moment.minusDays(1).dayOfWeek, minute)
+        return if (close == null) "פתוח" else "פתוח עד $close"
+    }
+    val laterToday = ranges(place, moment.dayOfWeek).mapNotNull { range ->
+        val open = minutes(range.open) ?: return@mapNotNull null
+        if (open > minute) range.open else null
+    }.minOrNull()
+    if (laterToday != null) return "סגור, נפתח ב-$laterToday"
+    val tomorrow = ranges(place, moment.plusDays(1).dayOfWeek).firstOrNull()?.open
+    return if (tomorrow == null) "סגור" else "סגור, נפתח מחר ב-$tomorrow"
+}
+
+private fun activeClose(place: Place, day: DayOfWeek, minute: Int): String? {
+    ranges(place, day).forEach { range ->
+        val open = minutes(range.open) ?: return@forEach
+        val close = minutes(range.close) ?: return@forEach
+        val covers = if (close > open) minute in open until close else minute >= open && open != close
+        val fromYesterday = close < open && minute < close
+        if (covers || fromYesterday) return range.close
+    }
+    return null
 }
 
 fun priceLabel(level: Int?): String? = when (level) {

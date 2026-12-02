@@ -1,106 +1,113 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.galmerom.karmielnow.ui
 
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.UiState
-import com.galmerom.karmielnow.domain.FEED_EVENTS
+import com.galmerom.karmielnow.domain.EventItem
+import com.galmerom.karmielnow.domain.eventDayTitle
+import com.galmerom.karmielnow.domain.eventInQuickRange
 import com.galmerom.karmielnow.domain.eventShareText
 import com.galmerom.karmielnow.domain.eventTypeLabel
-import com.galmerom.karmielnow.domain.eventsForFeed
-import com.galmerom.karmielnow.domain.firstUnreadIndex
+import com.galmerom.karmielnow.domain.eventVisible
 import com.galmerom.karmielnow.domain.formatEventWhen
-import com.galmerom.karmielnow.domain.freshnessLabel
-import com.galmerom.karmielnow.domain.freshnessMillis
-import com.galmerom.karmielnow.domain.metaError
-import com.galmerom.karmielnow.domain.tierLabel
+
+private val RANGES = listOf("all" to "הכל", "week" to "השבוע", "weekend" to "סוף שבוע", "month" to "החודש")
+private val TYPES = listOf("" to "הכל", "concert" to "הופעות", "theater" to "תיאטרון", "lecture" to "הרצאות", "festival" to "פסטיבלים")
 
 @Composable
-fun EventsScreen(
-    state: UiState,
-    now: Long,
-    onAnchor: (String, Int) -> Unit,
-    onMarkRead: (String, Long, String) -> Unit,
+fun EventsScreen(state: UiState, now: Long, dotFloor: Long) {
+    val context = LocalContext.current
+    var tier by remember { mutableStateOf(1) }
+    var range by remember { mutableStateOf("all") }
+    var type by remember { mutableStateOf("") }
+    var hidden by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(setOf<String>()) }
+    val items = state.events.filter { event ->
+        eventVisible(event, now, hidden, tier) &&
+            eventInQuickRange(event, now, range) &&
+            (type.isEmpty() || event.type == type)
+    }.sortedBy { it.startAt }
+    val groups = items.groupBy { eventDayTitle(it.startAt, now) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            listOf(1 to "כרמיאל ומשגב", 2 to "האזור", 3 to "קריות").forEach { (id, label) ->
+                val fresh = state.events.any {
+                    it.tier == id && eventVisible(it, now, false, id) && (it.firstSeenAt ?: 0L) > dotFloor
+                }
+                TextButton(onClick = { tier = id }) { Text(if (tier == id) "✓ $label" else label + if (fresh) " •" else "") }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            RANGES.forEach { (id, label) -> TextButton(onClick = { range = id }) { Text(if (range == id) "✓ $label" else label) } }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            TYPES.forEach { (id, label) -> TextButton(onClick = { type = id }) { Text(if (type == id) "✓ $label" else label) } }
+        }
+        TextButton(onClick = { hidden = !hidden }) { Text(if (hidden) "✓ גלריות וניו אייג׳" else "גלריות וניו אייג׳") }
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            groups.forEach { (day, rows) ->
+                stickyHeader { Text(day, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 6.dp)) }
+                items(rows, key = { it.id }) { item ->
+                    EventCard(item, tier != 1, expanded.contains(item.id), (item.firstSeenAt ?: 0L) > dotFloor, {
+                        expanded = if (item.id in expanded) expanded - item.id else expanded + item.id
+                    }) {
+                        shareText(context, eventShareText(item))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventCard(
+    item: EventItem,
+    showCity: Boolean,
+    expanded: Boolean,
+    isNew: Boolean,
+    onMore: () -> Unit,
+    onShare: () -> Unit,
 ) {
     val context = LocalContext.current
-    var showHidden by rememberSaveable { mutableStateOf(false) }
-    var tierPick by rememberSaveable { mutableStateOf(0) }
-    val tier = tierPick.takeIf { it in 1..3 }
-    val items = eventsForFeed(state.events, now, showHidden, tier)
-    val cursor = state.cursors[FEED_EVENTS] ?: 0L
-    val unreadIndex = firstUnreadIndex(items.map { it.startAt }, cursor)
-    Column(Modifier.fillMaxSize()) {
-    MetaLine(freshnessLabel(freshnessMillis(state.meta, FEED_EVENTS, items.map { it.startAt }), now))
-    metaError(state.meta, FEED_EVENTS)?.let { MetaLine("בעיה בעדכון: $it") }
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        listOf(0 to "הכל", 1 to "כרמיאל ומשגב", 2 to "אזור", 3 to "קריות").forEach { (value, label) ->
-            TextButton(onClick = { tierPick = value }) {
-                Text(
-                    if (tierPick == value) "✓ $label" else label,
-                    color = if (tierPick == value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                )
-            }
+    FeedCard(false, null) {
+        if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.fillMaxWidth()) {
+            Text(formatEventWhen(item.startAt), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(end = 8.dp))
+            Text(item.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         }
-    }
-    TextButton(onClick = { showHidden = !showHidden }) {
-        Text(if (showHidden) "✓ מציג גם גלריות וניו אייג'" else "הצג גלריות וניו אייג'")
-    }
-    if (items.isEmpty()) {
-        EmptyNote("אין אירועים להצגה.")
-        return@Column
-    }
-    Box(Modifier.weight(1f).fillMaxWidth()) {
-    key(showHidden, tier) {
-        UnreadColumn(
-            ids = items.map { it.id },
-            unreadId = unreadIndex?.let { items[it].id },
-            anchor = state.settings.anchors[FEED_EVENTS],
-            onAnchor = onAnchor,
-            onReachedEnd = {
-                items.maxByOrNull { it.startAt }?.let { onMarkRead(FEED_EVENTS, it.startAt, it.id) }
-            },
-        ) { index, highlighted ->
-            val item = items[index]
-            FeedCard(highlighted, if (item.url.isBlank()) null else ({ openHttp(context, item.url) })) {
-                Text(
-                    "${tierLabel(item.tier)} · ${eventTypeLabel(item.type)}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                DirectedText(item.title, MaterialTheme.typography.titleMedium)
-                if (item.startAt > 0L) MetaLine(formatEventWhen(item.startAt))
-                val place = listOf(item.venue, item.city).filter { it.isNotBlank() }.joinToString(", ")
-                if (place.isNotBlank()) MetaLine(place)
-                item.price?.let { MetaLine("מחיר: $it") }
-                item.synopsis?.let { DirectedText(it, MaterialTheme.typography.bodyMedium, maxLines = 6) }
-                if (item.cast.isNotEmpty()) MetaLine(item.cast.joinToString(", "))
-                item.rating?.value?.let { value ->
-                    val count = item.rating.count?.let { " ($it)" }.orEmpty()
-                    MetaLine("דירוג $value$count")
-                }
-                TextButton(onClick = { shareText(context, eventShareText(item)) }) {
-                    Text("שיתוף לוואטסאפ")
-                }
-            }
+        val place = listOf(item.venue, if (showCity) item.city else "").filter { it.isNotBlank() }.joinToString(" · ")
+        if (place.isNotBlank()) Text(place, style = MaterialTheme.typography.bodyMedium)
+        val chips = listOf(eventTypeLabel(item.type), item.price ?: "ללא מחיר")
+        Text(chips.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        item.synopsis?.let { text ->
+            Text(text, maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+            if (!expanded && text.length > 80) TextButton(onClick = onMore) { Text("עוד") }
         }
-    }
-    }
+        if (item.cast.isNotEmpty()) Text(item.cast.take(3).joinToString(", "), style = MaterialTheme.typography.bodyMedium)
+        Row {
+            TextButton(onClick = onShare) { Text("שיתוף לוואטסאפ") }
+            if (item.url.isNotBlank()) TextButton(onClick = { openHttp(context, item.url) }) { Text("לאתר הכרטיסים") }
+        }
     }
 }

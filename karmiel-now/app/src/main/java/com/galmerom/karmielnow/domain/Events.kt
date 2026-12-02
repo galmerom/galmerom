@@ -30,6 +30,7 @@ data class EventItem(
     val rating: EventRating? = null,
     val sourceKinds: List<String> = emptyList(),
     val expireAt: Long? = null,
+    val firstSeenAt: Long? = null,
 )
 
 fun parseEvent(id: String, raw: Map<String, Any?>): EventItem? {
@@ -62,13 +63,20 @@ fun parseEvent(id: String, raw: Map<String, Any?>): EventItem? {
         rating = rating,
         sourceKinds = asStringList(raw["source_kinds"]),
         expireAt = epochMillis(raw["expire_at"]),
+        firstSeenAt = epochMillis(raw["first_seen_at"]),
     )
 }
+
+const val EVENT_HISTORY_MS = 14L * 24 * 60 * 60 * 1000
+
+fun eventInHistoryWindow(item: EventItem, now: Long): Boolean =
+    item.startAt <= 0L || now - item.startAt <= EVENT_HISTORY_MS
 
 fun eventVisible(item: EventItem, now: Long, showHidden: Boolean, tier: Int?): Boolean {
     if (containsCyrillic(item.title)) return false
     if (item.hiddenDefault && !showHidden) return false
     if (tier != null && item.tier != tier) return false
+    if (!eventInHistoryWindow(item, now)) return false
     val expire = item.expireAt ?: (item.startAt + EVENT_GRACE_MS)
     return expire >= now && item.title.isNotBlank()
 }
@@ -94,6 +102,41 @@ fun tierLabel(tier: Int): String = when (tier) {
     2 -> "אזור"
     3 -> "קריות"
     else -> "אזור $tier"
+}
+
+fun eventDayTitle(startAt: Long, now: Long): String {
+    val zone = JERUSALEM
+    val day = java.time.Instant.ofEpochMilli(startAt).atZone(zone).toLocalDate()
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return when (day) {
+        today -> "היום"
+        today.plusDays(1) -> "מחר"
+        else -> {
+            val name = when (day.dayOfWeek) {
+                java.time.DayOfWeek.SUNDAY -> "יום ראשון"
+                java.time.DayOfWeek.MONDAY -> "יום שני"
+                java.time.DayOfWeek.TUESDAY -> "יום שלישי"
+                java.time.DayOfWeek.WEDNESDAY -> "יום רביעי"
+                java.time.DayOfWeek.THURSDAY -> "יום חמישי"
+                java.time.DayOfWeek.FRIDAY -> "יום שישי"
+                java.time.DayOfWeek.SATURDAY -> "שבת"
+            }
+            "$name ${day.dayOfMonth}.${day.monthValue}"
+        }
+    }
+}
+
+fun eventInQuickRange(item: EventItem, now: Long, range: String): Boolean {
+    if (range == "all") return true
+    val start = java.time.Instant.ofEpochMilli(item.startAt).atZone(JERUSALEM)
+    val today = java.time.Instant.ofEpochMilli(now).atZone(JERUSALEM)
+    return when (range) {
+        "week" -> !start.isAfter(today.plusDays(7))
+        "weekend" -> (start.dayOfWeek == java.time.DayOfWeek.FRIDAY || start.dayOfWeek == java.time.DayOfWeek.SATURDAY) &&
+            !start.isAfter(today.plusDays(14))
+        "month" -> !start.isAfter(today.plusDays(31))
+        else -> true
+    }
 }
 
 fun eventShareText(item: EventItem): String = buildString {

@@ -29,9 +29,8 @@ import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.Truck
 import com.galmerom.karmielnow.domain.asPlace
 import com.galmerom.karmielnow.domain.menuIsProcessing
-import com.galmerom.karmielnow.domain.sortTrucks
 import com.galmerom.karmielnow.domain.truckIsNew
-import com.galmerom.karmielnow.domain.truckVisible
+import com.galmerom.karmielnow.domain.trucksForScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -120,7 +119,16 @@ fun TrucksScreen(
     LaunchedEffect(refreshTick) {
         if (!refreshTick) viewModel.refresh()
     }
-    val shown = sortTrucks(state.trucks.filter { truckVisible(it, now) })
+    var kind by rememberSaveable { mutableStateOf("all") }
+    var openOnly by rememberSaveable { mutableStateOf(false) }
+    var near by rememberSaveable { mutableStateOf(true) }
+    val shown = trucksForScreen(
+        state.trucks,
+        now,
+        kind = if (kind == "all") null else kind,
+        openOnly = openOnly,
+        maxKm = if (near) 25.0 else 40.0,
+    )
     val truck = shown.firstOrNull { it.id == selected }
         ?: state.trucks.firstOrNull { it.id == selected && selected.isNotEmpty() }
     if (truck != null) {
@@ -138,11 +146,19 @@ fun TrucksScreen(
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("פודטראקים", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "עד 40 ק״מ מכרמיאל, לפי מרחק.",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            androidx.compose.foundation.layout.Row {
+                listOf("all" to "הכל", "food_truck" to "פודטראקים", "coffee_cart" to "עגלות קפה").forEach { (id, label) ->
+                    androidx.compose.material3.TextButton(onClick = { kind = id }) {
+                        androidx.compose.material3.Text(if (kind == id) "✓ $label" else label)
+                    }
+                }
+            }
+            androidx.compose.material3.TextButton(onClick = { openOnly = !openOnly }) {
+                androidx.compose.material3.Text(if (openOnly) "✓ פתוח עכשיו" else "פתוח עכשיו")
+            }
+            androidx.compose.material3.TextButton(onClick = { near = !near }) {
+                androidx.compose.material3.Text(if (near) "עד 25 ק״מ" else "הצג עד 40 ק״מ")
+            }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.loading && shown.isEmpty()) EmptyNote("טוען…")
             if (!state.loading && shown.isEmpty()) EmptyNote("אין פודטראקים ברשימה.")

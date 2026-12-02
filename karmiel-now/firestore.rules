@@ -1,9 +1,10 @@
 rules_version = '2';
-// Proposed rules for Firebase project bot-bekalut.
-// The bot-bekalut matches below are copied from cursor/bot-bekalut-754f
-// (commit a919ad2) so this file can be diffed against the live rules.
-// Do not publish this file over the live rules until that diff is clean.
-// isFamily() matches Family.kt: Gal and Sharon. Kids' addresses are not listed yet.
+// Live-ready rules for Firebase project bot-bekalut.
+// bot-bekalut matches: cursor/bot-bekalut-754f @ a919ad2 (bot-bekalut/firestore.rules).
+// voice-notebook: no firestore.rules and no match blocks on
+// cursor/voice-notebook-1d97 or cursor/voice-notebook-a3c3, so nothing was added for it.
+// T-33 (02.12): kn_deals, kn_services, kn_info (family read); kn_med_requests/_images (Gal only).
+// kn_* matches are new. isFamily() is Gal, Sharon and daughter Ayelet (added 02.12). Other kids not listed yet.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAllowedUser() {
@@ -17,7 +18,9 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.auth.token.email in [
           'energy2@gmail.com',
-          'sharon.gold@gmail.com'
+          'sharon.gold@gmail.com',
+          'meromayelet@gmail.com',
+          'shxboxgames@gmail.com'
         ];
     }
 
@@ -83,6 +86,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // P5 (Gal 02.12): food trucks + coffee carts; box writes with admin.
+    match /kn_trucks/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
     match /kn_air/{id} {
       allow read: if isFamily();
       allow write: if false;
@@ -122,6 +131,84 @@ service cloud.firestore {
 
     match /users/{userId}/kn_saved/{id} {
       allow read, write: if isFamily() && request.auth.uid == userId;
+    }
+
+    // P4 (Gal 02.12): family may create+read menu photo uploads; no client update/delete. Box uses admin.
+    match /kn_menu_uploads/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.place_id is string
+        && request.resource.data.place_id.size() > 0
+        && request.resource.data.image_count is int
+        && request.resource.data.image_count > 0
+        && (!('target' in request.resource.data)
+            || request.resource.data.target == 'place'
+            || request.resource.data.target == 'truck');
+      allow update, delete: if false;
+    }
+
+    // T-33 (Gal 02.12): deals (ד"ר קניות list), services (Shabbat/Info places), info cards — family read, box writes.
+    match /kn_deals/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_services/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_info/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    // T-33 TEMPORARY (Cody 02.12): app icons for the cloud agent (public anyway once committed to the public repo).
+    // Read-only, this collection only. Remove after the agent commits the icons (see icons/upload_build_assets.py).
+    match /kn_build_assets/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // T-33 medicines: ONLY Gal may create and read requests (the grey icon in the app is display only;
+    // this is the real gate). No client update/delete. The box (admin) answers and deletes images.
+    function isMedUser() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['energy2@gmail.com'];
+    }
+
+    match /kn_med_requests/{id} {
+      allow read: if isMedUser() && resource.data.requester_uid == request.auth.uid;
+      allow create: if isMedUser()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requester_uid == request.auth.uid
+        && request.resource.data.requester_email == request.auth.token.email
+        && request.resource.data.image_count is int
+        && request.resource.data.image_count >= 0
+        && request.resource.data.query is string
+        && request.resource.data.query.size() <= 300
+        && (request.resource.data.query.size() > 0 || request.resource.data.image_count > 0);
+      allow update, delete: if false;
+    }
+
+    match /kn_med_request_images/{id} {
+      allow read: if isMedUser();
+      allow create: if isMedUser()
+        && request.resource.data.data_b64 is string
+        && request.resource.data.data_b64.size() < 1000000
+        && request.resource.data.mime == 'image/jpeg';
+      allow update, delete: if false;
+    }
+
+    match /kn_menu_upload_images/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily()
+        && request.resource.data.data_b64 is string
+        && request.resource.data.data_b64.size() < 1000000
+        && request.resource.data.mime == 'image/jpeg';
+      allow update, delete: if false;
     }
   }
 }

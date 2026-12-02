@@ -10,13 +10,18 @@ data class ScrollAnchor(
 
 @Serializable
 data class AppSettings(
-    val themeId: String = ThemeId.Blue.id,
+    val themeId: String = ThemeId.Green.id,
     val fontScale: String = FontSizeId.Large.id,
     val anchors: Map<String, ScrollAnchor> = emptyMap(),
     val homeArea: String = "",
     val updatedAt: Long = 0L,
     val ynetAlerts: Boolean = true,
     val trucksOpenedAt: Long = 0L,
+    val themeMigrated: Boolean = false,
+    val installTime: Long = 0L,
+    val openedAt: Map<String, Long> = emptyMap(),
+    val yardNeighborhood: String = "",
+    val medRequestId: String = "",
 ) {
     fun sanitized(): AppSettings = copy(
         themeId = ThemeId.fromId(themeId).id,
@@ -26,6 +31,8 @@ data class AppSettings(
 }
 
 enum class ThemeId(val id: String, val label: String) {
+    Green("green", "ירוק כרמיאל"),
+    Red("red", "אדום כרמיאל"),
     Blue("blue", "כחול"),
     Ocean("ocean", "אוקיינוס"),
     Sage("sage", "מרווה"),
@@ -34,8 +41,15 @@ enum class ThemeId(val id: String, val label: String) {
     ;
 
     companion object {
-        fun fromId(id: String): ThemeId = entries.firstOrNull { it.id == id } ?: Blue
+        fun fromId(id: String): ThemeId = entries.firstOrNull { it.id == id } ?: Green
     }
+}
+
+/** Stored blue becomes the new green default once. Later picks of blue stay. */
+fun migrateTheme(settings: AppSettings): AppSettings {
+    if (settings.themeMigrated) return settings
+    val theme = if (settings.themeId == "blue") ThemeId.Green.id else ThemeId.fromId(settings.themeId).id
+    return settings.copy(themeId = theme, themeMigrated = true)
 }
 
 /** Sizes only grow from בינוני. There is no smaller step. */

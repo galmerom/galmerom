@@ -18,3 +18,7 @@ const val PLACEHOLDER_API_KEY = "REPLACE_AFTER_FIREBASE_APP_REGISTRATION"
 
 fun isFamilyEmail(email: String?): Boolean =
     email != null && FAMILY_EMAILS.any { it.equals(email, ignoreCase = true) }
+
+const val MED_EMAIL = "energy2@gmail.com"
+
+fun isMedUser(email: String?): Boolean = email != null && MED_EMAIL.equals(email, ignoreCase = true)

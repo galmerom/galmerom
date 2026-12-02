@@ -2,7 +2,7 @@
 
 Hebrew, right-to-left Android app for Gal's family. Package `com.galmerom.karmielnow`. Kotlin, Jetpack Compose, Material 3, minSdk 26. Light themes only — never add a dark mode. Color themes in the side menu change the accent and the light background tint. Font size can only be enlarged (בינוני is the floor).
 
-Phases 1–3: news, alerts, rail, weather, air quality, events, cinema, food, shared family ratings, and Shabbat-open places, plus sign-in, themes, and the unread/jump behavior. City info, medicines, discounts, and the 106 hotline stay out of the menu. No Instagram. No push notifications. The phone does not call Google Places or the Air Quality API.
+The home screen replaces the bottom bar. Feeds are newest first. Opening a screen clears its home badge. City info, deals, the 106 report, and Gal-only medicines are in the app. ynet and medicine answers use FCM. The phone does not call Google Places or the Air Quality API. Deal photos are not stored.
 
 ## Do not
 
@@ -15,8 +15,8 @@ Phases 1–3: news, alerts, rail, weather, air quality, events, cinema, food, sh
 ## Behavior
 
 - Google sign-in on first launch. Allow-list is `Family.kt`, and the same addresses must be in `firestore.rules`. Anyone else sees «לחשבון הזה אין גישה» and can sign out.
-- Opening a feed jumps to the first unread row and highlights it briefly. If nothing is unread, the saved scroll position is restored. «לקפוץ לעדכני» shows while the latest rows are below the viewport. The scrollbar is on the physical left edge.
-- Refresh quietly when the app returns to the foreground. The top refresh icon reloads Firestore. The weather button calls Open-Meteo directly.
-- Feeds are oldest at the top and latest at the bottom. Events are tier 1 then 2 then 3, and inside a tier by start time. Gallery / new-age events (`hidden_default`) are hidden until the filter is on. Kiryon and Cinemall are off until their buttons are on. Special screenings sit in «הקרנות מיוחדות».
+- Feeds are newest at the top. There is no jump to an unread row. A home badge counts items newer than the last time that screen was opened, and opening the screen clears it.
+- Refresh quietly when the app returns to the foreground. The top refresh icon reloads Firestore. The weather screen can refresh Open-Meteo directly.
+- Events are split into כרמיאל ומשגב, האזור, and קריות. Cinema defaults to films in Karmiel today, one card per `film_key`. Shabbat hides places without known hours.
 
 See `SCHEMA.md` for the Firestore contract and `README.md` for the file map.

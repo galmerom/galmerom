@@ -131,6 +131,28 @@ fun truckVisible(truck: Truck, now: Long): Boolean {
 fun sortTrucks(trucks: List<Truck>): List<Truck> =
     trucks.sortedWith(compareBy<Truck> { it.distanceKm ?: Double.MAX_VALUE }.thenBy { it.name })
 
+fun truckBand(truck: Truck, now: Long): Int = when {
+    truck.hours == null -> 1
+    isOpenNow(truck.asPlace(), now) -> 0
+    else -> 2
+}
+
+fun trucksForScreen(
+    trucks: List<Truck>,
+    now: Long,
+    kind: String?,
+    openOnly: Boolean,
+    maxKm: Double,
+): List<Truck> = trucks
+    .filter { truckVisible(it, now) }
+    .filter { kind == null || it.kind == kind }
+    .filter { !openOnly || (it.hours != null && isOpenNow(it.asPlace(), now)) }
+    .filter { it.distanceKm == null || it.distanceKm <= maxKm }
+    .sortedWith(compareBy({ truckBand(it, now) }, { it.distanceKm ?: Double.MAX_VALUE }, { it.name }))
+
+fun truckStatusLine(truck: Truck, now: Long): String =
+    if (truck.hours == null) "שעות לא ידועות, כדאי להתקשר" else truckStatusLabel(truck, now)
+
 /** «פתוח» / «סגור» from the same weekly hours as places. Null hours stay unknown. */
 fun truckStatusLabel(hours: Map<String, List<TimeRange>>?, instant: Instant): String {
     if (hours == null) return "שעות לא ידועות"

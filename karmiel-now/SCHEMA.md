@@ -6,7 +6,7 @@ Common fields the parsers accept when present: `fetched_at`, `expire_at`, `sourc
 
 ## Content
 
-- `kn_news/{id}`: `title`, `url`, `source`, `source_kind` (`muni` | `press` | `rail` | `project`), `published_at`, `summary` (the app keeps at most 200 characters), `category` (`muni` | `projects` | `culture` | `crime` | `rail` | `business` | `general`). Hidden after `expire_at`, or 14 days after `published_at` when `expire_at` is missing.
+- `kn_news/{id}`: `title`, `url`, `source`, `source_kind`, `published_at`, `summary` (at most 200 characters), `category` (including `rail`), `first_seen_at`, `image_url`, `video_url`, `video_thumb_url`, `embed_url`, `media_kind` (`none` | `image` | `video`), `image_only`. Photo-only posts use the title «עדכון מטלגרם העירייה (תמונה)». Hidden after 14 days. The box deletes older news, alerts, and events.
 - `kn_alerts/{id}`: `kind` (`road` | `outage` | `water` | `power` | `emergency` | `rail`), `text`, `area`, `posted_at`, `until`, `source`, `url`. Hidden when `until` has passed, or after `expire_at`, or 48 hours after `posted_at` when `expire_at` is missing.
 - `kn_events/{id}`: `title`, `start_at`, `end_at`, `venue`, `city`, `tier` (1–3), `type` (`concert` | `lecture` | `meetup` | `festival` | `theater` | `other`), `labels[]`, `hidden_default`, `price`, `url`, `synopsis`, `cast[]`, `rating` `{value, count, url}`, `source_kinds[]`. Hidden after `expire_at`, or one day after `start_at` when `expire_at` is missing. A Cyrillic title is not shown.
 - `kn_cinema/{id}`: `cinema` (`movieland` | `hot_karmiel` | `hot_kiryon` | `planet_cinemall`), `default_visible`, `title`, `synopsis`, `age`, `minutes`, `genres[]`, `special`, `screenings[]` `{start, lang, dubbed, 3d, vip, url}`, `expire_at`. Past screenings (more than 30 minutes ago) are hidden. A film with no remaining screening is hidden. A Cyrillic title is not shown.
@@ -17,7 +17,13 @@ Common fields the parsers accept when present: `fetched_at`, `expire_at`, `sourc
 
 Rail is not its own collection. Rows with `source_kind` or `category` `rail` are the rail strip. Other news rows are the news feed. The card footer always says «ממקור לא מאומת».
 
-The phone reads each collection in full and filters locally, so `firestore.indexes.json` has no composite indexes.
+- `kn_deals/meta` plus `kn_deals/{chunk}`: chain discounts. The phone matches a photo or a typed name with `norm_key` and does not show `how_to_use`.
+- `kn_services/{id}`: `pharmacy` | `supermarket` | `leisure` | `urgent_care`, hours, `hours_known`, `open_shabbat`, `shabbat_hours`. Shabbat lists hide unknown hours. The box no longer stores services without opening hours.
+- `kn_info/yard_waste`, `kn_info/terem`, `kn_info/pharmacies`: city info pages.
+- `kn_med_requests/{id}`: Gal writes `query`, `image_count`, `area`, `requester_email`, `requester_uid`, `created_at`, `status`. Images go to `kn_med_request_images/{id}_{i}` first. The answer is `answer` (fallback `answer_he`) when `status` is `done`, with `answered_at`. FCM topic `kn_med_<uid>`, data `kind=kn_med` and `req_id`.
+- `first_seen_at` on news, events, places, cinema, and services. Trucks keep `first_seen`. Badges compare it with the later of install time and the last time that screen was opened.
+
+The phone reads each collection in full and filters locally, so `firestore.indexes.json` has no composite indexes. The rules file is a sync of the live box rules and is not deployed from this repo.
 
 ## Per user
 

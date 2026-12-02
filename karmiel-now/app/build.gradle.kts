@@ -89,6 +89,12 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui)
+    implementation(libs.mlkit.text)
+    implementation(libs.tesseract)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)

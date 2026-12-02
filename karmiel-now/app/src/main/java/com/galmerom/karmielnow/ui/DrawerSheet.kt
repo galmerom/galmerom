@@ -40,7 +40,6 @@ fun SideMenu(
     onTheme: (String) -> Unit,
     onFont: (String) -> Unit,
     onYnetAlerts: (Boolean) -> Unit,
-    onTrucks: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -54,9 +53,6 @@ fun SideMenu(
         Text("כרמיאל עכשיו", style = MaterialTheme.typography.headlineSmall)
         if (email.isNotBlank()) {
             Text(email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        TextButton(onClick = onTrucks, modifier = Modifier.fillMaxWidth()) {
-            Text("פודטראקים", style = MaterialTheme.typography.titleLarge)
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text("התראות ynet כרמיאל", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
