@@ -2,11 +2,12 @@ package com.galmerom.karmielnow.domain
 
 /**
  * Google accounts that may open the app. The same addresses belong in
- * `firestore.rules` (`isFamily`). The kids' addresses are not listed yet.
+ * `firestore.rules` (`isFamily`). Other kids' addresses are not listed yet.
  */
 val FAMILY_EMAILS: Set<String> = setOf(
     "energy2@gmail.com",
     "sharon.gold@gmail.com",
+    "meromayelet@gmail.com",
 )
 
 /** Web client of Firebase project `bot-bekalut`. Public OAuth client id, not an API key. */
