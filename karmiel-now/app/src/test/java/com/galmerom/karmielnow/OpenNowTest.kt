@@ -100,7 +100,7 @@ class OpenNowTest {
         )
         assertEquals("delivery", delivery?.menuSource)
         assertEquals("mishlohim", delivery?.menuProvider)
-        assertEquals("facebook", parsePlace("s", mapOf("name" to "רשת", "menu_source" to "social"))?.menuSource)
+        assertEquals("social", parsePlace("s", mapOf("name" to "רשת", "menu_source" to "social"))?.menuSource)
     }
 
     @Test
