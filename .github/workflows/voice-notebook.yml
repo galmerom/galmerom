@@ -42,7 +42,11 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Unit tests and debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace --no-daemon
+        run: |
+          set -euo pipefail
+          # Plugin Portal lookups sometimes fail once on a cold runner.
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace --no-daemon \
+            || ./gradlew testDebugUnitTest assembleDebug --stacktrace --no-daemon
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
