@@ -8,6 +8,7 @@ val FAMILY_EMAILS: Set<String> = setOf(
     "energy2@gmail.com",
     "sharon.gold@gmail.com",
     "meromayelet@gmail.com",
+    "shxboxgames@gmail.com",
 )
 
 /** Web client of Firebase project `bot-bekalut`. Public OAuth client id, not an API key. */

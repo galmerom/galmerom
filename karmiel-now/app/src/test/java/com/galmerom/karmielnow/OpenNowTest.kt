@@ -5,6 +5,7 @@ import com.galmerom.karmielnow.domain.TimeRange
 import com.galmerom.karmielnow.domain.isOpenAt
 import com.galmerom.karmielnow.domain.parseWeeklyHours
 import com.galmerom.karmielnow.domain.parsePlace
+import com.galmerom.karmielnow.domain.menuSourceLabel
 import com.galmerom.karmielnow.domain.orderProviderLabel
 import com.galmerom.karmielnow.domain.placeVisible
 import org.junit.Assert.assertEquals
@@ -114,5 +115,8 @@ class OpenNowTest {
         assertEquals("הזמנה", orderProviderLabel("herokuapp"))
         assertEquals("הזמנה", orderProviderLabel("something-else"))
         assertEquals("הזמנה", orderProviderLabel(""))
+        assertEquals("תן ביס", orderProviderLabel("10bis"))
+        assertEquals("הזמנה אונליין", orderProviderLabel("uppsale"))
+        assertEquals("תמונה", menuSourceLabel("photo"))
     }
 }

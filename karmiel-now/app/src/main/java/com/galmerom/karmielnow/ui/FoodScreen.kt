@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.galmerom.karmielnow.data.MenuUploadRepository
 import com.galmerom.karmielnow.data.PlacesRepository
 import com.galmerom.karmielnow.data.RatingsRepository
 import com.galmerom.karmielnow.domain.FamilyRating
@@ -34,6 +35,7 @@ import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.averagesOf
 import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.kindLabel
+import com.galmerom.karmielnow.domain.menuIsProcessing
 import com.galmerom.karmielnow.domain.matchesQuery
 import com.galmerom.karmielnow.domain.placeVisible
 import com.galmerom.karmielnow.domain.priceLabel
@@ -56,11 +58,15 @@ data class FoodState(
     val loading: Boolean = false,
     val saving: Boolean = false,
     val error: String? = null,
+    val pendingPlaces: Set<String> = emptySet(),
+    val uploadLabel: String? = null,
 )
 
 class FoodViewModel(app: Application) : AndroidViewModel(app) {
     private val placesRepo = PlacesRepository()
     private val ratingsRepo = RatingsRepository()
+    private val menuRepo = MenuUploadRepository()
+    private val photoCache = mutableMapOf<String, ByteArray>()
     private val _state = MutableStateFlow(FoodState(loading = true))
     val state = _state.asStateFlow()
 
@@ -69,10 +75,12 @@ class FoodViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(loading = true, error = null) }
             val places = placesRepo.load()
             val ratings = ratingsRepo.load()
+            val pending = menuRepo.pendingPlaceIds()
             _state.update {
                 it.copy(
                     places = places ?: it.places,
                     ratings = ratings ?: it.ratings,
+                    pendingPlaces = pending ?: it.pendingPlaces,
                     loading = false,
                     error = if (places == null && ratings == null && it.places.isEmpty()) "לא הצלחתי לטעון מקומות." else null,
                 )
@@ -109,6 +117,32 @@ class FoodViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(saving = false, error = if (saved) null else "שמירת הדירוג נכשלה.") }
             if (saved) refresh()
         }
+    }
+
+    fun uploadMenu(place: Place, email: String, images: List<ByteArray>, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            _state.update { it.copy(uploadLabel = "מכין ${images.size} תמונות…") }
+            val saved = runCatching {
+                menuRepo.upload(place.id, place.name, email, images) { done, total ->
+                    _state.update { it.copy(uploadLabel = "מעלה $done מתוך $total") }
+                }
+            }.isSuccess
+            _state.update {
+                it.copy(
+                    uploadLabel = null,
+                    pendingPlaces = if (saved) it.pendingPlaces + place.id else it.pendingPlaces,
+                    error = if (saved) null else "ההעלאה נכשלה.",
+                )
+            }
+            onDone(saved)
+        }
+    }
+
+    suspend fun menuPhoto(id: String): ByteArray? {
+        photoCache[id]?.let { return it }
+        val bytes = menuRepo.imageBytes(id) ?: return null
+        photoCache[id] = bytes
+        return bytes
     }
 
     fun delete(placeId: String, uid: String) {
@@ -160,6 +194,10 @@ fun FoodScreen(
             now = now,
             onBack = { selected = "" },
             onRate = { ratingFor = place.id },
+            email = email,
+            pendingPlaces = state.pendingPlaces,
+            uploadProgress = state.uploadLabel,
+            viewModel = viewModel,
         )
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -196,7 +234,15 @@ fun FoodScreen(
             }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(shown, key = { it.id }) { item ->
-                    PlaceRow(item, averages[item.id], now) { selected = item.id }
+                    PlaceRow(
+                        item,
+                        averages[item.id],
+                        now,
+                        menuIsProcessing(item, state.pendingPlaces),
+                        email,
+                        state.uploadLabel,
+                        viewModel,
+                    ) { selected = item.id }
                 }
             }
         }
@@ -222,11 +268,23 @@ fun FoodScreen(
 }
 
 @Composable
-fun PlaceRow(place: Place, average: Double?, now: Long, onClick: () -> Unit) {
+fun PlaceRow(
+    place: Place,
+    average: Double?,
+    now: Long,
+    processing: Boolean,
+    email: String,
+    uploadProgress: String?,
+    viewModel: FoodViewModel,
+    onClick: () -> Unit,
+) {
     FeedCard(highlighted = false, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(place.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             MenuSourceMark(place.menuSource, showLabel = false)
+        }
+        if (processing) {
+            Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
         val bits = listOfNotNull(
             kindLabel(place.kind),
@@ -238,5 +296,6 @@ fun PlaceRow(place: Place, average: Double?, now: Long, onClick: () -> Unit) {
         Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
         val family = average?.let { "משפחה ${String.format(java.util.Locale.US, "%.1f", it)}★" } ?: "בלי דירוג משפחתי"
         Text(family, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+        MenuUploadButton(place, email, uploadProgress, viewModel)
     }
 }

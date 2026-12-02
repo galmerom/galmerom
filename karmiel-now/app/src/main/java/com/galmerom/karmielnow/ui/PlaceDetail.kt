@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +38,8 @@ import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.orderProviderLabel
 import com.galmerom.karmielnow.domain.kindLabel
 import com.galmerom.karmielnow.domain.menuGroups
+import com.galmerom.karmielnow.domain.menuIsProcessing
+import com.galmerom.karmielnow.domain.menuSourceLabel
 import com.galmerom.karmielnow.domain.priceLabel
 
 @Composable
@@ -47,6 +50,10 @@ fun PlaceDetail(
     now: Long,
     onBack: () -> Unit,
     onRate: () -> Unit,
+    email: String,
+    pendingPlaces: Set<String>,
+    uploadProgress: String?,
+    viewModel: FoodViewModel,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -103,33 +110,24 @@ fun PlaceDetail(
                 Text("אתר")
             }
         }
-        if (place.menuItems.isNotEmpty() || place.menuSource != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            ) {
-                Text("תפריט", style = MaterialTheme.typography.titleMedium)
-                MenuSourceMark(
-                    place.menuSource,
-                    showLabel = true,
-                    provider = place.menuProvider,
-                    modifier = Modifier.weight(1f),
-                )
+        if (menuIsProcessing(place, pendingPlaces)) {
+            Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        MenuUploadButton(place, email, uploadProgress, viewModel)
+        if (place.menuSource == "photo") {
+            MenuHeading(place)
+            if (place.menuPhotos.isNotEmpty()) MenuPhotoSection(place.menuPhotos, viewModel)
+            MenuItemBlock(place.menuItems)
+        } else {
+            if (place.menuItems.isNotEmpty() || place.menuSource != null) {
+                MenuHeading(place)
+                MenuItemBlock(place.menuItems)
             }
-            menuGroups(place.menuItems).forEach { (section, items) ->
-                if (section != null) {
-                    Text(section, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                }
-                items.forEach { item ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(item.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        item.price?.let { Text(ilsPrice(it), style = MaterialTheme.typography.bodyLarge) }
-                    }
-                    item.desc?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+            if (place.menuPhotos.isNotEmpty() || place.photoMenuItems.isNotEmpty() || !place.photoMenuText.isNullOrBlank()) {
+                Text("תמונות תפריט", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                if (place.menuPhotos.isNotEmpty()) MenuPhotoSection(place.menuPhotos, viewModel)
+                place.photoMenuText?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                MenuItemBlock(place.photoMenuItems)
             }
         }
         if (!place.menuUrl.isNullOrBlank()) {
@@ -197,21 +195,44 @@ fun MenuSourceMark(
 private data class MenuSourceSpec(val icon: ImageVector, val label: String)
 
 private fun menuSourceSpec(source: String?, provider: String?): MenuSourceSpec? {
-    val value = source?.trim().orEmpty()
-    if (value.isEmpty()) return null
-    val rawProvider = provider?.trim().orEmpty()
-    val deliveryLabel = when (rawProvider.lowercase()) {
-        "" -> "מאפליקציית משלוחים, ייתכן שחסר"
-        "mishlohim" -> "משלוחים"
-        "wolt" -> "Wolt"
-        else -> rawProvider
+    val label = menuSourceLabel(source, provider) ?: return null
+    val icon = when (source?.trim()?.lowercase()) {
+        "site" -> Icons.Outlined.Language
+        "gmaps" -> Icons.Outlined.Map
+        "social" -> Icons.Outlined.Groups
+        "photo" -> Icons.Outlined.PhotoCamera
+        else -> Icons.Outlined.DeliveryDining
     }
-    return when (value) {
-        "site" -> MenuSourceSpec(Icons.Outlined.Language, "מהאתר של המסעדה")
-        "gmaps" -> MenuSourceSpec(Icons.Outlined.Map, "מגוגל מפות, ייתכן שלא עדכני")
-        "social" -> MenuSourceSpec(Icons.Outlined.Groups, "רשת חברתית")
-        "wolt", "10bis" -> MenuSourceSpec(Icons.Outlined.DeliveryDining, "מאפליקציית משלוחים, ייתכן שחסר")
-        else -> MenuSourceSpec(Icons.Outlined.DeliveryDining, deliveryLabel)
+    return MenuSourceSpec(icon, label)
+}
+
+@Composable
+private fun MenuHeading(place: Place) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    ) {
+        Text("תפריט", style = MaterialTheme.typography.titleMedium)
+        MenuSourceMark(place.menuSource, showLabel = true, provider = place.menuProvider, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun MenuItemBlock(items: List<com.galmerom.karmielnow.domain.MenuItem>) {
+    menuGroups(items).forEach { (section, rows) ->
+        if (section != null) {
+            Text(section, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        rows.forEach { item ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(item.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                item.price?.let { Text(ilsPrice(it), style = MaterialTheme.typography.bodyLarge) }
+            }
+            item.desc?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 

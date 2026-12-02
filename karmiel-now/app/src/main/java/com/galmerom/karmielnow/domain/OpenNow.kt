@@ -44,6 +44,10 @@ data class Place(
     val menuProvider: String? = null,
     val menuItems: List<MenuItem> = emptyList(),
     val orderLinks: List<OrderLink> = emptyList(),
+    val menuPending: Boolean = false,
+    val menuPhotos: List<String> = emptyList(),
+    val photoMenuText: String? = null,
+    val photoMenuItems: List<MenuItem> = emptyList(),
     val menuCheckedAt: Long? = null,
     val googleRating: Double? = null,
     val googleCount: Int? = null,
@@ -76,6 +80,10 @@ fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
         menuProvider = asString(raw["menu_provider"]),
         menuItems = parseMenuItems(raw["menu_items"]),
         orderLinks = parseOrderLinks(raw["order_links"]),
+        menuPending = asBool(raw["menu_pending"]) == true,
+        menuPhotos = asStringList(raw["menu_photos"]),
+        photoMenuText = asString(raw["photo_menu_text"]),
+        photoMenuItems = parseMenuItems(raw["photo_menu_items"]),
         menuCheckedAt = epochMillis(raw["menu_checked_at"]),
         googleRating = asDouble(raw["google_rating"]),
         googleCount = asInt(raw["google_count"]),
@@ -106,8 +114,33 @@ fun parseOrderLinks(raw: Any?): List<OrderLink> = asMapList(raw).mapNotNull { ro
 fun orderProviderLabel(provider: String): String = when (provider.trim().lowercase()) {
     "wolt" -> "Wolt"
     "mishlohim" -> "משלוחים"
+    "10bis" -> "תן ביס"
+    "uppsale" -> "הזמנה אונליין"
     else -> "הזמנה"
 }
+
+/** Hebrew caption for a menu source. Unknown sources are shown like a delivery menu. */
+fun menuSourceLabel(source: String?, provider: String? = null): String? {
+    val value = source?.trim()?.lowercase().orEmpty()
+    if (value.isEmpty()) return null
+    val named = provider?.trim().orEmpty()
+    return when (value) {
+        "site" -> "מהאתר של המסעדה"
+        "gmaps" -> "מגוגל מפות, ייתכן שלא עדכני"
+        "social" -> "רשת חברתית"
+        "photo" -> "תמונה"
+        "wolt", "10bis" -> "מאפליקציית משלוחים, ייתכן שחסר"
+        else -> when (named.lowercase()) {
+            "" -> "מאפליקציית משלוחים, ייתכן שחסר"
+            "mishlohim" -> "משלוחים"
+            "wolt" -> "Wolt"
+            else -> named
+        }
+    }
+}
+
+fun menuIsProcessing(place: Place, pendingPlaceIds: Set<String>): Boolean =
+    place.menuPending || place.id in pendingPlaceIds
 
 fun menuGroups(items: List<MenuItem>): List<Pair<String?, List<MenuItem>>> {
     val grouped = linkedMapOf<String?, MutableList<MenuItem>>()

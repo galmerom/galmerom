@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.galmerom.karmielnow.domain.averagesOf
+import com.galmerom.karmielnow.domain.menuIsProcessing
 import com.galmerom.karmielnow.domain.ratingsFor
 import com.galmerom.karmielnow.domain.shabbatPlaces
 
@@ -50,6 +51,10 @@ fun ShabbatScreen(
             now = now,
             onBack = { selected = "" },
             onRate = { ratingFor = place.id },
+            email = email,
+            pendingPlaces = state.pendingPlaces,
+            uploadProgress = state.uploadLabel,
+            viewModel = viewModel,
         )
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -63,7 +68,15 @@ fun ShabbatScreen(
             if (!state.loading && shown.isEmpty()) EmptyNote("אין מקומות שמסומנים כפתוחים בשבת.")
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(shown, key = { it.id }) { item ->
-                    PlaceRow(item, averages[item.id], now) { selected = item.id }
+                    PlaceRow(
+                        item,
+                        averages[item.id],
+                        now,
+                        menuIsProcessing(item, state.pendingPlaces),
+                        email,
+                        state.uploadLabel,
+                        viewModel,
+                    ) { selected = item.id }
                 }
             }
         }
