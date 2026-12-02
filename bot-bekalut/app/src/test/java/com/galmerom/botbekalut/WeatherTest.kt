@@ -161,5 +161,60 @@ class WeatherTest {
         assertEquals("2026-12-03", weather?.days?.single()?.date)
         assertEquals(61, weather?.days?.single()?.code)
         assertTrue(weather?.days?.single()?.max == 21.0)
+        assertTrue(weather?.days?.single()?.hours?.isEmpty() == true)
+        assertNull(weather?.hours?.first()?.mm)
+    }
+
+    @Test
+    fun dayHoursCarryRainMillimetres() {
+        val card = parseWeather(
+            mapOf(
+                "place" to "תל אביב",
+                "hours" to listOf(
+                    mapOf("h" to 8, "code" to 61, "temp" to 16.0, "rain_pct" to 30, "mm" to 1L),
+                ),
+                "days" to listOf(
+                    mapOf(
+                        "date" to "2026-12-02",
+                        "code" to 61,
+                        "max" to 20,
+                        "min" to 12,
+                        "rain_pct" to 40,
+                        "hours" to (0..23).map { hour ->
+                            mapOf(
+                                "h" to hour,
+                                "code" to 61,
+                                "temp" to 12.0 + hour,
+                                "rain_pct" to 10,
+                                "mm" to if (hour == 3) 1.0 else 0.4,
+                            )
+                        },
+                    ),
+                ),
+            ),
+        )
+        assertEquals(1.0, card?.hours?.single()?.mm)
+        val day = card?.days?.single()
+        assertEquals((0..23).toList(), day?.hours?.map { it.h })
+        assertEquals(1.0, day?.hours?.first { it.h == 3 }?.mm)
+        assertEquals(0.4, day?.hours?.first { it.h == 4 }?.mm)
+        assertEquals(10, day?.hours?.first()?.rainPct)
+    }
+
+    @Test
+    fun oldPayloadOmitsDayHoursAndMillimetres() {
+        val card = parseWeather(
+            mapOf(
+                "place" to "חיפה",
+                "hours" to listOf(mapOf("h" to 9, "code" to 1, "temp" to 16, "rain_pct" to 0)),
+                "days" to listOf(
+                    mapOf("date" to "2026-12-03", "code" to 3, "max" to 19, "min" to 11, "rain_pct" to 8),
+                ),
+            ),
+        )
+        assertNull(card?.hours?.single()?.mm)
+        assertEquals(emptyList<WeatherHour>(), card?.days?.single()?.hours)
+        assertEquals(19.0, card?.days?.single()?.max)
+        assertEquals(8, card?.days?.single()?.rainPct)
     }
 }

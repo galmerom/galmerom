@@ -1,6 +1,7 @@
 package com.galmerom.botbekalut.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -33,11 +39,15 @@ import com.galmerom.botbekalut.domain.WeatherHour
 import com.galmerom.botbekalut.domain.forecastDayLabel
 import com.galmerom.botbekalut.domain.formatHour
 import com.galmerom.botbekalut.domain.weatherGlyph
+import java.util.Locale
 import kotlin.math.roundToInt
+
+private const val MAX_FORECAST_DAYS = 5
 
 @Composable
 fun WeatherCardView(card: WeatherCard, modifier: Modifier = Modifier) {
     val now = weatherGlyph(card.now.code)
+    var expandedDay by remember { mutableIntStateOf(-1) }
     Surface(
         modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -64,9 +74,25 @@ fun WeatherCardView(card: WeatherCard, modifier: Modifier = Modifier) {
             if (card.hours.isNotEmpty()) {
                 HourlyRow(card.hours.sortedBy { it.h })
             }
-            if (card.days.isNotEmpty()) {
+            val days = card.days.take(MAX_FORECAST_DAYS)
+            if (days.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    card.days.forEach { day -> DayRow(day) }
+                    days.forEachIndexed { index, day ->
+                        val expandable = day.hours.isNotEmpty()
+                        val expanded = expandable && expandedDay == index
+                        DayRow(
+                            day = day,
+                            expanded = expanded,
+                            onClick = if (expandable) {
+                                { expandedDay = if (expandedDay == index) -1 else index }
+                            } else {
+                                null
+                            },
+                        )
+                        if (expanded) {
+                            HourlyRow(day.hours.sortedBy { it.h }, detailed = true)
+                        }
+                    }
                 }
             }
         }
@@ -74,7 +100,7 @@ fun WeatherCardView(card: WeatherCard, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun HourlyRow(hours: List<WeatherHour>) {
+private fun HourlyRow(hours: List<WeatherHour>, detailed: Boolean = false) {
     val scroll = rememberScrollState()
     val fade = 28.dp
     Row(
@@ -110,13 +136,13 @@ private fun HourlyRow(hours: List<WeatherHour>) {
             .horizontalScroll(scroll),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        hours.forEach { hour -> HourChip(hour) }
+        hours.forEach { hour -> HourChip(hour, detailed) }
         Box(Modifier.width(4.dp))
     }
 }
 
 @Composable
-private fun HourChip(hour: WeatherHour) {
+private fun HourChip(hour: WeatherHour, detailed: Boolean) {
     val glyph = weatherGlyph(hour.code)
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -129,20 +155,36 @@ private fun HourChip(hour: WeatherHour) {
             Text(formatHour(hour.h), style = MaterialTheme.typography.labelLarge)
             Text(glyph.emoji, style = MaterialTheme.typography.titleLarge)
             Text(tempText(hour.temp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-            val rain = hour.rainPct
-            if (rain != null && rain > 0) {
-                Text("$rain%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            if (detailed) {
+                Text(
+                    hour.rainPct?.let { "$it%" } ?: "—",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                hour.mm?.let { mm ->
+                    Text(rainMmText(mm), style = MaterialTheme.typography.labelLarge)
+                }
+            } else {
+                val rain = hour.rainPct
+                if (rain != null && rain > 0) {
+                    Text("$rain%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun DayRow(day: WeatherDayForecast) {
+private fun DayRow(day: WeatherDayForecast, expanded: Boolean, onClick: (() -> Unit)?) {
     val label = forecastDayLabel(day.date) ?: return
     val glyph = weatherGlyph(day.code)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (expanded) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -161,5 +203,7 @@ private fun DayRow(day: WeatherDayForecast) {
 }
 
 private fun tempText(value: Double?): String = value?.let { "${it.roundToInt()}°" } ?: "—"
+
+private fun rainMmText(mm: Double): String = String.format(Locale.US, "%.1f מ״מ", mm)
 
 private fun numberText(value: Double?): String = value?.let { it.roundToInt().toString() } ?: "—"

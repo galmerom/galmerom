@@ -68,6 +68,8 @@ data class WeatherDayForecast(
     val max: Double? = null,
     val min: Double? = null,
     val rainPct: Int? = null,
+    /** Firestore `days[].hours`. Empty on older documents. */
+    val hours: List<WeatherHour> = emptyList(),
 )
 
 @Serializable
@@ -76,6 +78,8 @@ data class WeatherHour(
     val code: Int? = null,
     val temp: Double? = null,
     val rainPct: Int? = null,
+    /** Firestore `mm`. Rain amount in millimetres. Null when the publisher omitted it. */
+    val mm: Double? = null,
 )
 
 @Serializable

@@ -60,15 +60,7 @@ fun parseWeather(raw: Any?): WeatherCard? {
     if (map.isEmpty()) return null
     val now = map["now"] as? Map<*, *>
     val day = map["day"] as? Map<*, *>
-    val hours = asItemList(map["hours"]).mapNotNull { item ->
-        val hour = item as? Map<*, *> ?: return@mapNotNull null
-        WeatherHour(
-            h = asInt(hour["h"]) ?: 0,
-            code = asInt(hour["code"]),
-            temp = asDouble(hour["temp"]),
-            rainPct = asInt(hour["rain_pct"])?.let(::clampRainPct),
-        )
-    }
+    val hours = parseHours(map["hours"])
     val days = asItemList(map["days"]).mapNotNull { item ->
         val entry = item as? Map<*, *> ?: return@mapNotNull null
         val date = (entry["date"] as? String)?.trim().orEmpty()
@@ -79,6 +71,7 @@ fun parseWeather(raw: Any?): WeatherCard? {
             max = asDouble(entry["max"]),
             min = asDouble(entry["min"]),
             rainPct = asInt(entry["rain_pct"])?.let(::clampRainPct),
+            hours = parseHours(entry["hours"]),
         )
     }
     return WeatherCard(
@@ -99,6 +92,18 @@ fun parseWeather(raw: Any?): WeatherCard? {
         days = days,
     )
 }
+
+private fun parseHours(raw: Any?): List<WeatherHour> =
+    asItemList(raw).mapNotNull { item ->
+        val hour = item as? Map<*, *> ?: return@mapNotNull null
+        WeatherHour(
+            h = asInt(hour["h"]) ?: 0,
+            code = asInt(hour["code"]),
+            temp = asDouble(hour["temp"]),
+            rainPct = asInt(hour["rain_pct"])?.let(::clampRainPct),
+            mm = asDouble(hour["mm"]),
+        )
+    }
 
 private fun asItemList(value: Any?): List<*> = when (value) {
     is List<*> -> value
