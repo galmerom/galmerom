@@ -132,15 +132,24 @@ private fun locate(context: Context, done: (Location?, String?) -> Unit) {
         }
     }
     val executor = Executors.newSingleThreadExecutor()
-    LocationManagerCompat.getCurrentLocation(manager, provider, null, executor, androidx.core.util.Consumer { location: Location? ->
-        if (location == null) {
-            android.os.Handler(context.mainLooper).post { done(null, null) }
-        } else {
-            geocode(context, location) { line ->
-                android.os.Handler(context.mainLooper).post { done(location, line) }
-            }
+    if (Build.VERSION.SDK_INT >= 30) {
+        manager.getCurrentLocation(provider, null, executor, java.util.function.Consumer { location ->
+            deliver(context, location, done)
+        })
+    } else {
+        @Suppress("DEPRECATION")
+        deliver(context, manager.getLastKnownLocation(provider), done)
+    }
+}
+
+private fun deliver(context: Context, location: Location?, done: (Location?, String?) -> Unit) {
+    if (location == null) {
+        android.os.Handler(context.mainLooper).post { done(null, null) }
+    } else {
+        geocode(context, location) { line ->
+            android.os.Handler(context.mainLooper).post { done(location, line) }
         }
-    })
+    }
 }
 
 private fun geocode(context: Context, location: Location, done: (String?) -> Unit) {

@@ -152,14 +152,15 @@ fun MedicinesScreen(
         ) { Text("שלח") }
         Text("התשובה תופיע כאן ותקבל התראה", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
         val answer = snap.answer
+        val failure = snap.error
         Text(
             when {
-                snap.error != null && snap.status == "failed" -> snap.error
+                failure != null && snap.status == "failed" -> failure
                 !answer.isNullOrBlank() -> answer
                 timedOut -> "הבוט לא זמין כרגע"
                 snap.status == "checking" -> "בודק עכשיו…"
                 requestId.isNotBlank() && waiting -> "מחכה לתשובה…"
-                snap.error != null -> snap.error
+                failure != null -> failure
                 else -> "התשובה תופיע כאן"
             },
             style = MaterialTheme.typography.titleMedium,
