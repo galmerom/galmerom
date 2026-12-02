@@ -194,7 +194,7 @@ fun MenuSourceMark(
             spec.icon,
             contentDescription = spec.label,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(if (showLabel) 32.dp else 28.dp),
+            modifier = Modifier.size(if (showLabel) 36.dp else 32.dp),
         )
         if (showLabel) {
             Text(

@@ -3,6 +3,8 @@ package com.galmerom.karmielnow.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,6 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocalPharmacy
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -129,10 +138,13 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
     var query by rememberMutable("")
     var started by rememberMutableFlag()
     LaunchedEffect(Unit) { model.load() }
-    LaunchedEffect(state.street, state.yard?.defaultStreet) {
+    LaunchedEffect(state.street, state.yard) {
         if (!started && query.isEmpty()) {
-            query = state.street.ifBlank { state.yard?.defaultStreet.orEmpty() }
-            started = true
+            val seed = state.street.ifBlank { state.yard?.defaultStreet.orEmpty() }
+            if (seed.isNotBlank()) {
+                query = seed
+                started = true
+            }
         }
     }
     val yard = state.yard
@@ -278,7 +290,20 @@ private fun ServiceCard(
             Text(openStatusText(service.asPlace(), Instant.ofEpochMilli(now)))
             val km = com.galmerom.karmielnow.domain.pharmacyDistanceKm(service, homeLat, homeLng)
             if (km < Double.MAX_VALUE) Text(String.format(java.util.Locale.US, "%.1f ק״מ מהבית", km))
-            if (service.onDuty) Text("תורן", color = MaterialTheme.colorScheme.error)
+            if (service.onDuty) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error),
+                        contentAlignment = androidx.compose.ui.Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.LocalPharmacy, contentDescription = "תורן", tint = androidx.compose.ui.graphics.Color.White)
+                    }
+                    Text("תורן", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 6.dp))
+                }
+            }
             if (service.openShabbat) Text("פתוח בשבת", color = MaterialTheme.colorScheme.primary)
         }
         if (service.phone.isNotBlank()) DialButton(service.phone)

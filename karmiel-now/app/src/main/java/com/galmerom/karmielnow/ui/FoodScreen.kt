@@ -341,10 +341,8 @@ fun PlaceRow(
     onClick: () -> Unit,
 ) {
     FeedCard(highlighted = false, onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(place.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            MenuSourceMark(place.menuSource, showLabel = false)
-        }
+        Text(place.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+        MenuSourceMark(place.menuSource, showLabel = true)
         if (processing) {
             Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
