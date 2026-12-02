@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -223,7 +224,10 @@ fun FoodScreen(
 @Composable
 fun PlaceRow(place: Place, average: Double?, now: Long, onClick: () -> Unit) {
     FeedCard(highlighted = false, onClick = onClick) {
-        Text(place.name, style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(place.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            MenuSourceMark(place.menuSource, showLabel = false)
+        }
         val bits = listOfNotNull(
             kindLabel(place.kind),
             place.cuisine.ifBlank { null },

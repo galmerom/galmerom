@@ -8,6 +8,7 @@ import com.galmerom.karmielnow.domain.parsePlace
 import com.galmerom.karmielnow.domain.placeVisible
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -57,5 +58,41 @@ class OpenNowTest {
         assertTrue(placeVisible(place!!, Instant.parse("2026-12-02T00:00:00Z").toEpochMilli()))
         assertFalse(placeVisible(place, Instant.parse("2027-01-01T00:00:00Z").toEpochMilli()))
         assertEquals(emptyMap<String, List<TimeRange>>(), parseWeeklyHours(mapOf("monday" to listOf(listOf("09:00", "10:00")))))
+    }
+
+    @Test
+    fun parsesMenuFieldsAndLeavesOldPlacesUntouched() {
+        val place = parsePlace(
+            "m",
+            mapOf(
+                "name" to "מסעדה",
+                "menu_source" to "gmaps",
+                "menu_text" to "מרק",
+                "menu_url" to "https://example.com/menu",
+                "menu_items" to listOf(
+                    mapOf("section" to "ראשונות", "name" to "מרק עדשים", "price" to 32, "desc" to "חם"),
+                    mapOf("name" to "סלט", "price" to 28.5),
+                    mapOf("section" to "בלי שם"),
+                ),
+                "order_links" to listOf(
+                    mapOf("provider" to "wolt", "url" to "https://wolt.com/he/isr/karmiel/x"),
+                    mapOf("provider" to "10bis", "url" to "https://www.10bis.co.il/next/restaurants/menu/1"),
+                    mapOf("provider" to "other", "url" to "https://example.com"),
+                ),
+            ),
+        )
+        assertEquals("gmaps", place?.menuSource)
+        assertEquals("מרק", place?.menuText)
+        assertEquals(2, place?.menuItems?.size)
+        assertEquals("ראשונות", place?.menuItems?.first()?.section)
+        assertEquals(32.0, place?.menuItems?.first()?.price)
+        assertNull(place?.menuItems?.get(1)?.section)
+        assertEquals(28.5, place?.menuItems?.get(1)?.price)
+        assertEquals(listOf("wolt", "10bis"), place?.orderLinks?.map { it.provider })
+        val old = parsePlace("old", mapOf("name" to "ישן"))
+        assertNull(old?.menuSource)
+        assertEquals(emptyList<Any>(), old?.menuItems)
+        assertEquals(emptyList<Any>(), old?.orderLinks)
+        assertNull(parsePlace("bad", mapOf("name" to "רע", "menu_source" to "facebook"))?.menuSource)
     }
 }

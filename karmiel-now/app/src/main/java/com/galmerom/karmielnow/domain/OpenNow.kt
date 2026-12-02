@@ -11,6 +11,18 @@ private val DAY_KEYS = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
 data class TimeRange(val open: String, val close: String)
 
+data class MenuItem(
+    val section: String? = null,
+    val name: String,
+    val price: Double? = null,
+    val desc: String? = null,
+)
+
+data class OrderLink(
+    val provider: String,
+    val url: String,
+)
+
 data class Place(
     val id: String,
     val name: String,
@@ -28,6 +40,9 @@ data class Place(
     val openShabbat: Boolean = false,
     val menuUrl: String? = null,
     val menuText: String? = null,
+    val menuSource: String? = null,
+    val menuItems: List<MenuItem> = emptyList(),
+    val orderLinks: List<OrderLink> = emptyList(),
     val menuCheckedAt: Long? = null,
     val googleRating: Double? = null,
     val googleCount: Int? = null,
@@ -56,6 +71,9 @@ fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
         openShabbat = asBool(raw["open_shabbat"]) == true,
         menuUrl = asString(raw["menu_url"]),
         menuText = asString(raw["menu_text"]),
+        menuSource = parseMenuSource(raw["menu_source"]),
+        menuItems = parseMenuItems(raw["menu_items"]),
+        orderLinks = parseOrderLinks(raw["order_links"]),
         menuCheckedAt = epochMillis(raw["menu_checked_at"]),
         googleRating = asDouble(raw["google_rating"]),
         googleCount = asInt(raw["google_count"]),
@@ -63,6 +81,45 @@ fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
         lastSeen = epochMillis(raw["last_seen"]),
         expireAt = epochMillis(raw["expire_at"]),
     )
+}
+
+private val MENU_SOURCES = setOf("site", "wolt", "10bis", "gmaps")
+private val ORDER_PROVIDERS = setOf("wolt", "10bis")
+
+fun parseMenuSource(raw: Any?): String? = asString(raw)?.takeIf { it in MENU_SOURCES }
+
+fun parseMenuItems(raw: Any?): List<MenuItem> = asMapList(raw).mapNotNull { row ->
+    val name = asString(row["name"]) ?: return@mapNotNull null
+    MenuItem(
+        section = asString(row["section"]),
+        name = name,
+        price = asDouble(row["price"]),
+        desc = asString(row["desc"]),
+    )
+}
+
+fun parseOrderLinks(raw: Any?): List<OrderLink> = asMapList(raw).mapNotNull { row ->
+    val provider = asString(row["provider"])?.takeIf { it in ORDER_PROVIDERS } ?: return@mapNotNull null
+    val url = asString(row["url"]) ?: return@mapNotNull null
+    OrderLink(provider, url)
+}
+
+fun menuGroups(items: List<MenuItem>): List<Pair<String?, List<MenuItem>>> {
+    val grouped = linkedMapOf<String?, MutableList<MenuItem>>()
+    items.forEach { item ->
+        val section = item.section?.takeIf { it.isNotBlank() }
+        grouped.getOrPut(section) { mutableListOf() }.add(item)
+    }
+    return grouped.map { (section, rows) -> section to rows.toList() }
+}
+
+fun ilsPrice(price: Double): String {
+    val text = if (price % 1.0 == 0.0) {
+        price.toLong().toString()
+    } else {
+        String.format(java.util.Locale.US, "%.2f", price).trimEnd('0').trimEnd('.')
+    }
+    return "₪$text"
 }
 
 fun parseWeeklyHours(raw: Any?): Map<String, List<TimeRange>> {

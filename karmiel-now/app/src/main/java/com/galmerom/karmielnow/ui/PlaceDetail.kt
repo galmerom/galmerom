@@ -1,27 +1,40 @@
 package com.galmerom.karmielnow.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.domain.FamilyRating
+import com.galmerom.karmielnow.domain.OrderLink
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.hoursLines
+import com.galmerom.karmielnow.domain.ilsPrice
 import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.kindLabel
+import com.galmerom.karmielnow.domain.menuGroups
 import com.galmerom.karmielnow.domain.priceLabel
 
 @Composable
@@ -88,9 +101,38 @@ fun PlaceDetail(
                 Text("אתר")
             }
         }
+        if (place.menuItems.isNotEmpty() || place.menuSource != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                Text("תפריט", style = MaterialTheme.typography.titleMedium)
+                MenuSourceMark(place.menuSource, showLabel = true, modifier = Modifier.weight(1f))
+            }
+            menuGroups(place.menuItems).forEach { (section, items) ->
+                if (section != null) {
+                    Text(section, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                }
+                items.forEach { item ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(item.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        item.price?.let { Text(ilsPrice(it), style = MaterialTheme.typography.bodyLarge) }
+                    }
+                    item.desc?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
         if (!place.menuUrl.isNullOrBlank()) {
             TextButton(onClick = { openHttp(context, place.menuUrl) }, modifier = Modifier.fillMaxWidth()) {
-                Text("תפריט")
+                Text("קישור לתפריט")
+            }
+        }
+        place.orderLinks.forEach { link ->
+            Button(onClick = { openOrder(context, link) }, modifier = Modifier.fillMaxWidth()) {
+                Text(orderButton(link.provider))
             }
         }
         Button(onClick = onRate, modifier = Modifier.fillMaxWidth()) {
@@ -113,5 +155,66 @@ fun PlaceDetail(
                 Text(extra.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
             }
         }
+    }
+}
+
+@Composable
+fun MenuSourceMark(source: String?, showLabel: Boolean, modifier: Modifier = Modifier) {
+    val spec = menuSourceSpec(source) ?: return
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            spec.icon,
+            contentDescription = spec.label,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(if (showLabel) 22.dp else 18.dp),
+        )
+        if (showLabel) {
+            Text(
+                spec.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private data class MenuSourceSpec(val icon: ImageVector, val label: String)
+
+private fun menuSourceSpec(source: String?): MenuSourceSpec? = when (source) {
+    "site" -> MenuSourceSpec(Icons.Outlined.Language, "מהאתר של המסעדה")
+    "wolt", "10bis" -> MenuSourceSpec(Icons.Outlined.DeliveryDining, "מאפליקציית משלוחים, ייתכן שחסר")
+    "gmaps" -> MenuSourceSpec(Icons.Outlined.Map, "מגוגל מפות, ייתכן שלא עדכני")
+    else -> null
+}
+
+private fun orderButton(provider: String): String = when (provider) {
+    "wolt" -> "להזמנה ב-Wolt"
+    "10bis" -> "להזמנה ב-10bis"
+    else -> "להזמנה"
+}
+
+private fun openOrder(context: android.content.Context, link: OrderLink) {
+    val uri = Uri.parse(link.url)
+    val pkg = when (link.provider) {
+        "wolt" -> "com.wolt.android"
+        "10bis" -> "com.tenbis.culture"
+        else -> null
+    }
+    if (pkg != null) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg))
+            return
+        } catch (_: ActivityNotFoundException) {
+            // The delivery app is not installed; open the link itself.
+        }
+    }
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+    } catch (_: ActivityNotFoundException) {
+        // No handler installed.
     }
 }

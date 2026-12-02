@@ -22,5 +22,8 @@ class MenuSearchTest {
         assertFalse(matchesQuery(place, "פיצה"))
         assertTrue(matchesQuery(place.copy(menuText = "Tomato Soup"), "soup"))
         assertFalse(matchesQuery(place.copy(menuText = null), "מרק"))
+        val namedOnly = place.copy(menuText = null, menuItems = listOf(com.galmerom.karmielnow.domain.MenuItem(name = "פיצה")))
+        assertTrue(matchesQuery(namedOnly, "פיצה"))
+        assertFalse(matchesQuery(namedOnly, "מרק"))
     }
 }
