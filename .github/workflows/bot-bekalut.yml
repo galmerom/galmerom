@@ -14,7 +14,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: bot-bekalut-latest-release
+  # Push uploads the APK. A pull_request run in the same group cancels that
+  # pending push, so the release step never runs.
+  group: ${{ github.event_name == 'push' && 'bot-bekalut-latest-release' || format('bot-bekalut-pr-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
