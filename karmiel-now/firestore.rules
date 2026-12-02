@@ -1,0 +1,97 @@
+rules_version = '2';
+// Proposed rules for Firebase project bot-bekalut.
+// The bot-bekalut matches below are copied from cursor/bot-bekalut-754f
+// (commit a919ad2) so this file can be diffed against the live rules.
+// Do not publish this file over the live rules until that diff is clean.
+// Add Sharon and the kids to isFamily() — the same addresses as Family.kt —
+// before they sign in. Only energy2@gmail.com is known today.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAllowedUser() {
+      return request.auth != null
+        && request.auth.token.email == 'energy2@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isFamily() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'energy2@gmail.com'
+        ];
+    }
+
+    match /messages/{messageId} {
+      allow read: if isAllowedUser();
+      allow write: if false;
+    }
+
+    match /pages/{pageId} {
+      allow read: if isAllowedUser();
+      allow write: if false;
+    }
+
+    match /saved/{id} {
+      allow read, create, delete: if isAllowedUser();
+      allow update: if false;
+    }
+
+    match /users/{userId}/fcmTokens/{tokenId} {
+      allow read, write: if isAllowedUser() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/hiddenPages/{pageId} {
+      allow read, write: if isAllowedUser() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/settings/{docId} {
+      allow read, write: if isAllowedUser() && request.auth.uid == userId;
+    }
+
+    match /kn_news/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_alerts/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_events/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_cinema/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_weather/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_meta/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /users/{userId}/kn_settings/{docId} {
+      allow read, write: if isFamily() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/kn_cursor/{feed} {
+      allow read, write: if isFamily() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/kn_ratings/{placeId} {
+      allow read, write: if isFamily() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/kn_saved/{id} {
+      allow read, write: if isFamily() && request.auth.uid == userId;
+    }
+  }
+}

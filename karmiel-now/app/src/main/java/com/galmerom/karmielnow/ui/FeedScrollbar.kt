@@ -1,0 +1,156 @@
+package com.galmerom.karmielnow.ui
+
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import com.galmerom.karmielnow.domain.FeedHeights
+import com.galmerom.karmielnow.domain.feedScrollProgress
+import com.galmerom.karmielnow.domain.feedThumbLength
+import kotlinx.coroutines.launch
+
+/**
+ * Thin scrollbar on the physical LEFT edge of the feed (the app is right-to-left, so the layout direction is
+ * forced to LTR inside). Hidden when the list does not scroll.
+ */
+@Composable
+fun FeedScrollbar(listState: LazyListState) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val padPx = with(density) { 8.dp.toPx() }
+    val minThumbPx = with(density) { 40.dp.toPx() }
+    val barPx = with(density) { 5.dp.toPx() }
+    val edgePx = with(density) { 4.dp.toPx() }
+    var heightPx by remember { mutableIntStateOf(0) }
+    var dragProgress by remember { mutableFloatStateOf(-1f) }
+    var dragThumb by remember { mutableFloatStateOf(0f) }
+    val heights = remember(listState) { FeedHeights() }
+    val thumbColor = MaterialTheme.colorScheme.onSurface
+    val scrollable = listState.canScrollForward || listState.canScrollBackward
+    if (!scrollable && dragProgress < 0f) return
+
+    fun measure() {
+        val info = listState.layoutInfo
+        heights.syncTotal(info.totalItemsCount)
+        info.visibleItemsInfo.forEach { heights.record(it.index, it.size) }
+    }
+
+    fun moveTo(y: Float) {
+        measure()
+        val info = listState.layoutInfo
+        val total = info.totalItemsCount
+        if (total <= 0) return
+        val track = (heightPx - 2 * padPx).coerceAtLeast(1f)
+        val thumb = dragThumb.coerceIn(1f, track)
+        val progress = ((y - padPx - thumb / 2f) / (track - thumb).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        dragProgress = progress
+        if (progress >= 0.995f) {
+            scope.launch {
+                listState.scrollToItem(total - 1)
+                listState.scrollBy(100_000f)
+            }
+            return
+        }
+        val viewport = info.viewportSize.height.toFloat()
+        val content = heights.contentHeight(total, info.afterContentPadding)
+        val target = heights.locate(progress * (content - viewport).coerceAtLeast(0f), total)
+        scope.launch { listState.scrollToItem(target.index, target.offsetPx) }
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .width(24.dp)
+                    .fillMaxHeight()
+                    .onSizeChanged { heightPx = it.height }
+                    .pointerInput(listState) {
+                        detectVerticalDragGestures(
+                            onDragStart = { offset ->
+                                measure()
+                                val info = listState.layoutInfo
+                                val track = (heightPx - 2 * padPx).coerceAtLeast(1f)
+                                dragThumb = feedThumbLength(
+                                    viewportPx = info.viewportSize.height.toFloat(),
+                                    contentPx = heights.contentHeight(info.totalItemsCount, info.afterContentPadding),
+                                    trackPx = track,
+                                    minPx = minThumbPx,
+                                )
+                                moveTo(offset.y)
+                            },
+                            onDragEnd = { dragProgress = -1f },
+                            onDragCancel = { dragProgress = -1f },
+                            onVerticalDrag = { change, _ ->
+                                change.consume()
+                                moveTo(change.position.y)
+                            },
+                        )
+                    }
+                    .drawBehind {
+                        val info = listState.layoutInfo
+                        val total = info.totalItemsCount
+                        val items = info.visibleItemsInfo
+                        val trackH = size.height - 2 * padPx
+                        if (total <= 0 || items.isEmpty() || trackH <= 0f) return@drawBehind
+                        val dragging = dragProgress >= 0f
+                        measure()
+                        val viewport = info.viewportSize.height.toFloat()
+                        val content = heights.contentHeight(total, info.afterContentPadding)
+                        val scrolled = heights.sumBefore(listState.firstVisibleItemIndex) +
+                            listState.firstVisibleItemScrollOffset
+                        val live = feedScrollProgress(
+                            scrolledPx = scrolled,
+                            contentPx = content,
+                            viewportPx = viewport,
+                            atStart = !listState.canScrollBackward,
+                            atEnd = !listState.canScrollForward,
+                        )
+                        val progress = if (dragging) dragProgress else live
+                        val thumb = if (dragging) {
+                            dragThumb.coerceIn(1f, trackH)
+                        } else {
+                            feedThumbLength(viewport, content, trackH, minThumbPx)
+                        }
+                        val radius = CornerRadius(barPx / 2f, barPx / 2f)
+                        drawRoundRect(
+                            color = thumbColor.copy(alpha = 0.08f),
+                            topLeft = Offset(edgePx, padPx),
+                            size = Size(barPx, trackH),
+                            cornerRadius = radius,
+                        )
+                        drawRoundRect(
+                            color = thumbColor.copy(alpha = if (dragging) 0.6f else 0.4f),
+                            topLeft = Offset(edgePx, padPx + progress * (trackH - thumb)),
+                            size = Size(barPx, thumb),
+                            cornerRadius = radius,
+                        )
+                    },
+            )
+        }
+    }
+}

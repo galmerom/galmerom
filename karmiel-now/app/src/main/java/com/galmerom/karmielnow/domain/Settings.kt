@@ -1,0 +1,53 @@
+package com.galmerom.karmielnow.domain
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class ScrollAnchor(
+    val itemId: String = "",
+    val offset: Int = 0,
+)
+
+@Serializable
+data class AppSettings(
+    val themeId: String = ThemeId.Blue.id,
+    val fontScale: String = FontSizeId.Large.id,
+    val anchors: Map<String, ScrollAnchor> = emptyMap(),
+    val homeArea: String = "",
+    val updatedAt: Long = 0L,
+) {
+    fun sanitized(): AppSettings = copy(
+        themeId = ThemeId.fromId(themeId).id,
+        fontScale = FontSizeId.fromId(fontScale).id,
+        anchors = anchors.filterKeys { it.isNotBlank() }.filterValues { it.itemId.isNotBlank() },
+    )
+}
+
+enum class ThemeId(val id: String, val label: String) {
+    Blue("blue", "כחול"),
+    Ocean("ocean", "אוקיינוס"),
+    Sage("sage", "מרווה"),
+    Lilac("lilac", "לילך"),
+    Warm("warm", "חמים"),
+    ;
+
+    companion object {
+        fun fromId(id: String): ThemeId = entries.firstOrNull { it.id == id } ?: Blue
+    }
+}
+
+/** Sizes only grow from בינוני. There is no smaller step. */
+enum class FontSizeId(val id: String, val label: String, val multiplier: Float) {
+    Medium("medium", "בינוני", 1f),
+    Large("large", "גדול", 1.14f),
+    Extra("xlarge", "גדול מאוד", 1.3f),
+    Huge("huge", "ענק", 1.5f),
+    ;
+
+    companion object {
+        fun fromId(id: String): FontSizeId = when (id) {
+            "small" -> Medium
+            else -> entries.firstOrNull { it.id == id } ?: Large
+        }
+    }
+}
