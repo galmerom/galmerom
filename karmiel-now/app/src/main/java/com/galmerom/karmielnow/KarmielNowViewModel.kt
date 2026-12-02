@@ -9,6 +9,8 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.galmerom.karmielnow.data.AirReading
+import com.galmerom.karmielnow.data.AirRepository
 import com.galmerom.karmielnow.data.CacheFile
 import com.galmerom.karmielnow.data.FeedCache
 import com.galmerom.karmielnow.data.KnBundle
@@ -62,6 +64,7 @@ data class UiState(
     val cinema: List<Film> = emptyList(),
     val weather: WeatherSnapshot? = null,
     val liveWeather: WeatherSnapshot? = null,
+    val air: AirReading? = null,
     val meta: Map<String, MetaRow> = emptyMap(),
     val cursors: Map<String, Long> = emptyMap(),
     val refreshing: Boolean = false,
@@ -75,6 +78,7 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
     private val cache = FeedCache(app)
     private val repo = KnRepository()
+    private val airRepo = AirRepository()
     private val meteo = OpenMeteoClient()
     private val auth = FirebaseAuth.getInstance()
     private val settingsMutex = Mutex()
@@ -153,6 +157,7 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
                     cinema = emptyList(),
                     weather = null,
                     liveWeather = null,
+                    air = null,
                     meta = emptyMap(),
                     cursors = emptyMap(),
                     refreshing = false,
@@ -262,6 +267,7 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
         val bundle = runCatching { repo.load(uid) }.getOrElse {
             KnBundle(failed = true)
         }
+        val air = runCatching { airRepo.load() }.getOrNull()
         var localCursors = emptyMap<String, Long>()
         var after = before
         _state.update { current ->
@@ -272,6 +278,7 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
                 events = bundle.events ?: current.events,
                 cinema = bundle.cinema ?: current.cinema,
                 weather = if (bundle.weatherLoaded) bundle.weather else current.weather,
+                air = air ?: current.air,
                 meta = bundle.meta ?: current.meta,
                 cursors = mergeCursors(current.cursors, bundle.cursors),
                 refreshing = false,

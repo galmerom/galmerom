@@ -16,6 +16,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Nightlight
+import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -53,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.galmerom.karmielnow.Gate
 import com.galmerom.karmielnow.KarmielNowViewModel
+import com.google.firebase.auth.FirebaseAuth
 import com.galmerom.karmielnow.domain.FEED_CINEMA
 import com.galmerom.karmielnow.domain.FEED_EVENTS
 import com.galmerom.karmielnow.domain.FEED_NEWS
@@ -74,6 +77,8 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     News("חדשות", Icons.Outlined.Article),
     Events("אירועים", Icons.Outlined.Event),
     Cinema("קולנוע", Icons.Outlined.Movie),
+    Food("אוכל", Icons.Outlined.Restaurant),
+    Shabbat("פתוח בשבת", Icons.Outlined.Nightlight),
 }
 
 @Composable
@@ -195,6 +200,20 @@ private fun Home(viewModel: KarmielNowViewModel, email: String) {
                             onAnchor = { id, offset -> viewModel.saveAnchor(FEED_CINEMA, id, offset) },
                             onMarkRead = viewModel::markRead,
                         )
+                        Tab.Food -> FoodScreen(
+                            uid = (state.gate as Gate.Ready).uid,
+                            email = email,
+                            displayName = FirebaseAuth.getInstance().currentUser?.displayName.orEmpty().ifBlank { email },
+                            now = now,
+                            refreshTick = state.refreshing,
+                        )
+                        Tab.Shabbat -> ShabbatScreen(
+                            uid = (state.gate as Gate.Ready).uid,
+                            email = email,
+                            displayName = FirebaseAuth.getInstance().currentUser?.displayName.orEmpty().ifBlank { email },
+                            now = now,
+                            refreshTick = state.refreshing,
+                        )
                     }
                 }
             }
@@ -235,6 +254,7 @@ private fun unreadFor(tab: Tab, state: com.galmerom.karmielnow.UiState, now: Lon
         val lists = cinemaLists(state.cinema, now, showKiryon = false, showCinemall = false)
         unreadCount((lists.regular + lists.special).map { filmTime(it) }, state.cursors[FEED_CINEMA] ?: 0L)
     }
+    Tab.Food, Tab.Shabbat -> 0
 }
 
 @Composable

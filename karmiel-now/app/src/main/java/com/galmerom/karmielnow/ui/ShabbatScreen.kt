@@ -1,0 +1,89 @@
+package com.galmerom.karmielnow.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.galmerom.karmielnow.domain.averagesOf
+import com.galmerom.karmielnow.domain.ratingsFor
+import com.galmerom.karmielnow.domain.shabbatPlaces
+
+@Composable
+fun ShabbatScreen(
+    uid: String,
+    email: String,
+    displayName: String,
+    now: Long,
+    refreshTick: Boolean,
+    viewModel: FoodViewModel = viewModel(),
+) {
+    val state by viewModel.state.collectAsState()
+    var selected by rememberSaveable { mutableStateOf("") }
+    var ratingFor by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(refreshTick) {
+        if (!refreshTick) viewModel.refresh()
+    }
+    val averages = averagesOf(state.ratings)
+    val shown = shabbatPlaces(state.places, averages, now)
+    val place = state.places.firstOrNull { it.id == selected && selected.isNotEmpty() }
+    if (place != null) {
+        BackHandler { selected = "" }
+        PlaceDetail(
+            place = place,
+            ratings = ratingsFor(state.ratings, place.id),
+            mine = state.ratings.firstOrNull { it.placeId == place.id && it.uid == uid },
+            now = now,
+            onBack = { selected = "" },
+            onRate = { ratingFor = place.id },
+        )
+    } else {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text("פתוח בשבת", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "לפי הדגל שנשמר למקום. שעות חג עלולות להיות לא מדויקות.",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (!state.loading && shown.isEmpty()) EmptyNote("אין מקומות שמסומנים כפתוחים בשבת.")
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(shown, key = { it.id }) { item ->
+                    PlaceRow(item, averages[item.id], now) { selected = item.id }
+                }
+            }
+        }
+    }
+    if (ratingFor.isNotEmpty()) {
+        val ratingPlace = ratingFor
+        RatingSheet(
+            existing = state.ratings.firstOrNull { it.placeId == ratingPlace && it.uid == uid },
+            saving = state.saving,
+            onDismiss = { ratingFor = "" },
+            onSave = { stars, text, price, withWhom, reorder ->
+                viewModel.save(ratingPlace, uid, email, displayName, stars, text, price, withWhom, reorder)
+                ratingFor = ""
+            },
+            onDelete = state.ratings.firstOrNull { it.placeId == ratingPlace && it.uid == uid }?.let {
+                {
+                    viewModel.delete(ratingPlace, uid)
+                    ratingFor = ""
+                }
+            },
+        )
+    }
+}

@@ -12,6 +12,8 @@ Common fields the parsers accept when present: `fetched_at`, `expire_at`, `sourc
 - `kn_cinema/{id}`: `cinema` (`movieland` | `hot_karmiel` | `hot_kiryon` | `planet_cinemall`), `default_visible`, `title`, `synopsis`, `age`, `minutes`, `genres[]`, `special`, `screenings[]` `{start, lang, dubbed, 3d, vip, url}`, `expire_at`. Past screenings (more than 30 minutes ago) are hidden. A film with no remaining screening is hidden. A Cyrillic title is not shown.
 - `kn_weather/current`: bot-bekalut weather shape `place`, `now` `{temp, feels, humidity, wind_kmh, code}`, `day` `{max, min, rain_pct}`, `hours[]` `{h, code, temp, rain_pct, mm}`, `days[]` `{date, code, max, min, rain_pct, hours[]}`, plus `ims_warnings[]` and `updated_at`.
 - `kn_meta/{source}`: `last_ok_at`, `last_error`, `items`, `ms`. The app looks up `news`, `alerts`, `rail`, `events`, `cinema`, and `weather`, then any doc id that contains that word.
+- `kn_places/{placeId}`: `name`, `kind` (`restaurant` | `cafe` | `bar`), `cuisine`, `price_level` (0–4 or null), `lat`, `lng`, `address`, `city`, `phone`, `website`, `delivery`, `hours` (`sun`…`sat` → `[["HH:MM","HH:MM"], …]`, a close before the open spills past midnight), `open_shabbat`, `menu_url`, `menu_text`, `menu_checked_at`, `google_rating`, `google_count`, `maps_url`, `last_seen`, `expire_at` (hidden after it, or 30 days after `last_seen` when `expire_at` is missing). Open-now is computed on the phone. Holiday hours can be wrong; the screen says so.
+- `kn_air/current`: `aqi` (Universal AQI), `category` (Hebrew), `dominant`, `color_level` (`good` | `moderate` | `poor` | `bad`), `health_rec` (Hebrew), `updated_at`. Shown under the weather card. `poor` and `bad` use orange and red.
 
 Rail is not its own collection. Rows with `source_kind` or `category` `rail` are the rail strip. Other news rows are the news feed. The card footer always says «ממקור לא מאומת».
 
@@ -21,7 +23,8 @@ The phone reads each collection in full and filters locally, so `firestore.index
 
 - `users/{uid}/kn_settings/app`: `theme` (`blue` | `ocean` | `sage` | `lilac` | `warm`), `font_scale` (`medium` | `large` | `xlarge` | `huge`), `home_area` (kept if present; this phase has no editor), `updated_at`.
 - `users/{uid}/kn_cursor/{feed}`: `read_at`, `item_id`. Feed ids: `news`, `alerts`, `rail`, `events`, `cinema`. An item is unread when its time is strictly after `read_at`. Reaching the bottom of a feed moves `read_at` to the newest item in that feed.
-- `users/{uid}/kn_ratings/{placeId}` and `users/{uid}/kn_saved/{id}` are allowed by the rules file for later phases. This app does not write them.
+- `kn_ratings/{placeId}__{uid}`: `place_id`, `uid`, `email`, `display_name`, `stars` (1–5), `text`, `price` (text as typed), `with_whom`, `reorder`, `date`, `updated_at`. Every family member can read all ratings. Create, update, and delete are only the signed-in user's own document (doc id ends with `__` + uid, and `uid` matches). The app sorts by the family average. `users/{uid}/kn_ratings` is not read or written. The old per-user rule is still in the rules file and unused.
+- `users/{uid}/kn_saved/{id}` stays allowed for a later phase. This app does not write it.
 
 Scroll position (which row, pixel offset) stays in DataStore on the phone. It is not a Firestore field.
 
@@ -33,5 +36,6 @@ Scroll position (which row, pixel offset) stays in DataStore on the phone. It is
 4. The weather refresh button calls Open-Meteo on the phone (Karmiel 32.919, 35.296, `Asia/Jerusalem`) and does not write `kn_weather`. Client writes to content collections stay forbidden. IMS warnings stay the ones last read from Firestore.
 5. `price` is shown as text. A number is accepted and rendered without a trailing `.0`.
 6. `isFamily()` and `Family.kt` list `energy2@gmail.com` and `sharon.gold@gmail.com`. The kids' addresses are not listed yet. Add them in both places together.
+7. On create, Firestore has no existing `resource.data`, so the rating rule checks `request.resource.data.uid`. Update and delete check `resource.data.uid`.
 
 Instagram is not stored and not shown. There is no push-notification collection.

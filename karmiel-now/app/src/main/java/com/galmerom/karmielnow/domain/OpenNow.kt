@@ -1,0 +1,166 @@
+package com.galmerom.karmielnow.domain
+
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
+
+const val PLACE_TTL_MS = 30L * 24 * 60 * 60 * 1000
+
+private val CLOCK = Regex("""\d{2}:\d{2}""")
+private val DAY_KEYS = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+
+data class TimeRange(val open: String, val close: String)
+
+data class Place(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val cuisine: String = "",
+    val priceLevel: Int? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val address: String = "",
+    val city: String = "",
+    val phone: String = "",
+    val website: String = "",
+    val delivery: Boolean? = null,
+    val hours: Map<String, List<TimeRange>> = emptyMap(),
+    val openShabbat: Boolean = false,
+    val menuUrl: String? = null,
+    val menuText: String? = null,
+    val menuCheckedAt: Long? = null,
+    val googleRating: Double? = null,
+    val googleCount: Int? = null,
+    val mapsUrl: String = "",
+    val lastSeen: Long? = null,
+    val expireAt: Long? = null,
+)
+
+fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
+    val name = asString(raw["name"]) ?: return null
+    val price = asInt(raw["price_level"])?.takeIf { it in 0..4 }
+    return Place(
+        id = id,
+        name = name,
+        kind = asString(raw["kind"]).orEmpty(),
+        cuisine = asString(raw["cuisine"]).orEmpty(),
+        priceLevel = price,
+        lat = asDouble(raw["lat"]),
+        lng = asDouble(raw["lng"]),
+        address = asString(raw["address"]).orEmpty(),
+        city = asString(raw["city"]).orEmpty(),
+        phone = asString(raw["phone"]).orEmpty(),
+        website = asString(raw["website"]).orEmpty(),
+        delivery = asBool(raw["delivery"]),
+        hours = parseHours(raw["hours"]),
+        openShabbat = asBool(raw["open_shabbat"]) == true,
+        menuUrl = asString(raw["menu_url"]),
+        menuText = asString(raw["menu_text"]),
+        menuCheckedAt = epochMillis(raw["menu_checked_at"]),
+        googleRating = asDouble(raw["google_rating"]),
+        googleCount = asInt(raw["google_count"]),
+        mapsUrl = asString(raw["maps_url"]).orEmpty(),
+        lastSeen = epochMillis(raw["last_seen"]),
+        expireAt = epochMillis(raw["expire_at"]),
+    )
+}
+
+fun parseHours(raw: Any?): Map<String, List<TimeRange>> {
+    val map = raw as? Map<*, *> ?: return emptyMap()
+    return map.entries.mapNotNull { (key, value) ->
+        val day = key.toString()
+        if (day !in DAY_KEYS) return@mapNotNull null
+        val ranges = (value as? List<*>)?.mapNotNull { parseRange(it) }.orEmpty()
+        day to ranges
+    }.toMap()
+}
+
+private fun parseRange(raw: Any?): TimeRange? {
+    val pair = raw as? List<*> ?: return null
+    if (pair.size < 2) return null
+    val open = pair[0] as? String ?: return null
+    val close = pair[1] as? String ?: return null
+    if (!CLOCK.matches(open) || !CLOCK.matches(close)) return null
+    return TimeRange(open, close)
+}
+
+fun placeVisible(place: Place, now: Long): Boolean {
+    val expire = place.expireAt ?: place.lastSeen?.let { it + PLACE_TTL_MS }
+    return expire == null || expire >= now
+}
+
+/** Open from stored weekly hours. A close earlier than the open spills into the next day. */
+fun isOpenAt(place: Place, instant: Instant, zone: ZoneId = JERUSALEM): Boolean {
+    val moment = instant.atZone(zone)
+    val minute = moment.hour * 60 + moment.minute
+    if (ranges(place, moment.dayOfWeek).any { coversToday(it, minute) }) return true
+    return ranges(place, moment.minusDays(1).dayOfWeek).any { stillOpenFromYesterday(it, minute) }
+}
+
+fun isOpenNow(place: Place, now: Long = System.currentTimeMillis(), zone: ZoneId = JERUSALEM): Boolean =
+    isOpenAt(place, Instant.ofEpochMilli(now), zone)
+
+private fun ranges(place: Place, day: DayOfWeek): List<TimeRange> =
+    place.hours[dayKey(day)].orEmpty()
+
+private fun coversToday(range: TimeRange, minute: Int): Boolean {
+    val open = minutes(range.open) ?: return false
+    val close = minutes(range.close) ?: return false
+    return if (close > open) minute in open until close else minute >= open && open != close
+}
+
+private fun stillOpenFromYesterday(range: TimeRange, minute: Int): Boolean {
+    val open = minutes(range.open) ?: return false
+    val close = minutes(range.close) ?: return false
+    return close < open && minute < close
+}
+
+private fun minutes(clock: String): Int? {
+    if (!CLOCK.matches(clock)) return null
+    val hour = clock.substring(0, 2).toIntOrNull() ?: return null
+    val minute = clock.substring(3, 5).toIntOrNull() ?: return null
+    if (hour !in 0..23 || minute !in 0..59) return null
+    return hour * 60 + minute
+}
+
+fun dayKey(day: DayOfWeek): String = when (day) {
+    DayOfWeek.SUNDAY -> "sun"
+    DayOfWeek.MONDAY -> "mon"
+    DayOfWeek.TUESDAY -> "tue"
+    DayOfWeek.WEDNESDAY -> "wed"
+    DayOfWeek.THURSDAY -> "thu"
+    DayOfWeek.FRIDAY -> "fri"
+    DayOfWeek.SATURDAY -> "sat"
+}
+
+fun hebrewDay(key: String): String = when (key) {
+    "sun" -> "ראשון"
+    "mon" -> "שני"
+    "tue" -> "שלישי"
+    "wed" -> "רביעי"
+    "thu" -> "חמישי"
+    "fri" -> "שישי"
+    "sat" -> "שבת"
+    else -> key
+}
+
+fun priceLabel(level: Int?): String? = when (level) {
+    0 -> "חינם"
+    1 -> "זול"
+    2 -> "בינוני"
+    3 -> "יקר"
+    4 -> "יקר מאוד"
+    else -> null
+}
+
+fun kindLabel(kind: String): String = when (kind) {
+    "restaurant" -> "מסעדה"
+    "cafe" -> "בית קפה"
+    "bar" -> "בר"
+    else -> kind
+}
+
+fun hoursLines(place: Place): List<String> = DAY_KEYS.map { day ->
+    val text = place.hours[day].orEmpty().joinToString(", ") { "${it.open}–${it.close}" }.ifBlank { "סגור" }
+    "${hebrewDay(day)} $text"
+}

@@ -1,0 +1,238 @@
+package com.galmerom.karmielnow.ui
+
+import android.app.Application
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.galmerom.karmielnow.data.PlacesRepository
+import com.galmerom.karmielnow.data.RatingsRepository
+import com.galmerom.karmielnow.domain.FamilyRating
+import com.galmerom.karmielnow.domain.Place
+import com.galmerom.karmielnow.domain.averagesOf
+import com.galmerom.karmielnow.domain.isOpenNow
+import com.galmerom.karmielnow.domain.kindLabel
+import com.galmerom.karmielnow.domain.matchesQuery
+import com.galmerom.karmielnow.domain.placeVisible
+import com.galmerom.karmielnow.domain.priceLabel
+import com.galmerom.karmielnow.domain.ratingsFor
+import com.galmerom.karmielnow.domain.sortPlaces
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+private val FOOD_KINDS = listOf(
+    "restaurant" to "מסעדות",
+    "cafe" to "בתי קפה",
+    "bar" to "ברים",
+)
+
+data class FoodState(
+    val places: List<Place> = emptyList(),
+    val ratings: List<FamilyRating> = emptyList(),
+    val loading: Boolean = false,
+    val saving: Boolean = false,
+    val error: String? = null,
+)
+
+class FoodViewModel(app: Application) : AndroidViewModel(app) {
+    private val placesRepo = PlacesRepository()
+    private val ratingsRepo = RatingsRepository()
+    private val _state = MutableStateFlow(FoodState(loading = true))
+    val state = _state.asStateFlow()
+
+    fun refresh() {
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true, error = null) }
+            val places = placesRepo.load()
+            val ratings = ratingsRepo.load()
+            _state.update {
+                it.copy(
+                    places = places ?: it.places,
+                    ratings = ratings ?: it.ratings,
+                    loading = false,
+                    error = if (places == null && ratings == null && it.places.isEmpty()) "לא הצלחתי לטעון מקומות." else null,
+                )
+            }
+        }
+    }
+
+    fun save(
+        placeId: String,
+        uid: String,
+        email: String,
+        displayName: String,
+        stars: Int,
+        text: String,
+        price: String,
+        withWhom: String,
+        reorder: Boolean,
+    ) {
+        viewModelScope.launch {
+            _state.update { it.copy(saving = true) }
+            val rating = FamilyRating(
+                placeId = placeId,
+                uid = uid,
+                email = email,
+                displayName = displayName,
+                stars = stars,
+                text = text.ifBlank { null },
+                price = price.ifBlank { null },
+                withWhom = withWhom.ifBlank { null },
+                reorder = reorder,
+                date = System.currentTimeMillis(),
+            )
+            val saved = runCatching { ratingsRepo.save(rating) }.isSuccess
+            _state.update { it.copy(saving = false, error = if (saved) null else "שמירת הדירוג נכשלה.") }
+            if (saved) refresh()
+        }
+    }
+
+    fun delete(placeId: String, uid: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(saving = true) }
+            val removed = runCatching { ratingsRepo.delete(placeId, uid) }.isSuccess
+            _state.update { it.copy(saving = false, error = if (removed) null else "מחיקת הדירוג נכשלה.") }
+            if (removed) refresh()
+        }
+    }
+}
+
+@Composable
+fun FoodScreen(
+    uid: String,
+    email: String,
+    displayName: String,
+    now: Long,
+    refreshTick: Boolean,
+    viewModel: FoodViewModel = viewModel(),
+) {
+    val state by viewModel.state.collectAsState()
+    var openOnly by rememberSaveable { mutableStateOf(true) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var kinds by rememberSaveable { mutableStateOf(FOOD_KINDS.joinToString(",") { it.first }) }
+    var selected by rememberSaveable { mutableStateOf("") }
+    var ratingFor by rememberSaveable { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(refreshTick) {
+        if (!refreshTick) viewModel.refresh()
+    }
+    val selectedKinds = kinds.split(",").filter { it.isNotBlank() }.toSet()
+    val averages = averagesOf(state.ratings)
+    val shown = sortPlaces(
+        state.places.filter { place ->
+            placeVisible(place, now) &&
+                place.kind in selectedKinds &&
+                (!openOnly || isOpenNow(place, now)) &&
+                matchesQuery(place, query)
+        },
+        averages,
+    )
+    val place = state.places.firstOrNull { it.id == selected && selected.isNotEmpty() }
+    if (place != null) {
+        androidx.activity.compose.BackHandler { selected = "" }
+        PlaceDetail(
+            place = place,
+            ratings = ratingsFor(state.ratings, place.id),
+            mine = state.ratings.firstOrNull { it.placeId == place.id && it.uid == uid },
+            now = now,
+            onBack = { selected = "" },
+            onRate = { ratingFor = place.id },
+        )
+    } else {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            OutlinedTextField(
+                query,
+                { query = it },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                label = { Text("חיפוש מנה או שם") },
+                singleLine = true,
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                FOOD_KINDS.forEach { (id, label) ->
+                    val on = id in selectedKinds
+                    TextButton(onClick = {
+                        val next = selectedKinds.toMutableSet()
+                        if (on) next.remove(id) else next.add(id)
+                        kinds = next.joinToString(",")
+                    }) {
+                        Text(if (on) "✓ $label" else label)
+                    }
+                }
+            }
+            TextButton(onClick = { openOnly = !openOnly }) {
+                Text(if (openOnly) "הצג הכל" else "רק פתוחים עכשיו")
+            }
+            Text(
+                "שעות חג עלולות להיות לא מדויקות.",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (!state.loading && shown.isEmpty()) {
+                EmptyNote(if (openOnly) "אין מקומות פתוחים עכשיו." else "אין מקומות להצגה.")
+            }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(shown, key = { it.id }) { item ->
+                    PlaceRow(item, averages[item.id], now) { selected = item.id }
+                }
+            }
+        }
+    }
+    if (ratingFor.isNotEmpty()) {
+        val ratingPlace = ratingFor
+        RatingSheet(
+            existing = state.ratings.firstOrNull { it.placeId == ratingPlace && it.uid == uid },
+            saving = state.saving,
+            onDismiss = { ratingFor = "" },
+            onSave = { stars, text, price, withWhom, reorder ->
+                viewModel.save(ratingPlace, uid, email, displayName, stars, text, price, withWhom, reorder)
+                ratingFor = ""
+            },
+            onDelete = state.ratings.firstOrNull { it.placeId == ratingPlace && it.uid == uid }?.let {
+                {
+                    viewModel.delete(ratingPlace, uid)
+                    ratingFor = ""
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun PlaceRow(place: Place, average: Double?, now: Long, onClick: () -> Unit) {
+    FeedCard(highlighted = false, onClick = onClick) {
+        Text(place.name, style = MaterialTheme.typography.titleMedium)
+        val bits = listOfNotNull(
+            kindLabel(place.kind),
+            place.cuisine.ifBlank { null },
+            priceLabel(place.priceLevel),
+            if (isOpenNow(place, now)) "פתוח" else "סגור",
+            if (place.delivery == true) "משלוח" else null,
+        )
+        Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+        val family = average?.let { "משפחה ${String.format(java.util.Locale.US, "%.1f", it)}★" } ?: "בלי דירוג משפחתי"
+        Text(family, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}

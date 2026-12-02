@@ -129,6 +129,7 @@ private fun WeatherBlock(state: UiState, now: Long, alertsEmpty: Boolean, onRefr
                 Text(warning, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
             }
         }
+        AirQualityRow(state.air, now)
         Text(
             OPEN_METEO_ATTRIBUTION,
             style = MaterialTheme.typography.labelMedium,

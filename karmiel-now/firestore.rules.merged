@@ -78,6 +78,36 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /kn_places/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_air/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_ratings/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily()
+        && id.matches('.*__' + request.auth.uid)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.stars is int
+        && request.resource.data.stars >= 1
+        && request.resource.data.stars <= 5;
+      allow update: if isFamily()
+        && id.matches('.*__' + request.auth.uid)
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.stars is int
+        && request.resource.data.stars >= 1
+        && request.resource.data.stars <= 5;
+      allow delete: if isFamily()
+        && id.matches('.*__' + request.auth.uid)
+        && resource.data.uid == request.auth.uid;
+    }
+
     match /users/{userId}/kn_settings/{docId} {
       allow read, write: if isFamily() && request.auth.uid == userId;
     }

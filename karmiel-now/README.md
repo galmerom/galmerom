@@ -2,7 +2,7 @@
 
 Family Android app (package `com.galmerom.karmielnow`) for news, municipal alerts, rail notes, weather, events, and cinema in Karmiel. Hebrew, right to left, light color themes only. It reads Firestore in the existing Firebase project `bot-bekalut` and does not write those collections.
 
-Box scripts that fill `kn_*` are built separately. This folder is the phone app for phases 1 and 2. Food, city info, medicines, discounts, the 106 hotline, Facebook, and Instagram are not in the UI.
+Box scripts that fill `kn_*` are built separately. This folder is the phone app through phase 3: news, alerts, rail, weather, air quality, events, cinema, food, and Shabbat hours. City info, medicines, discounts, the 106 hotline, Facebook, and Instagram are not in the UI. Family ratings are shared in `kn_ratings`.
 
 ## Architecture
 

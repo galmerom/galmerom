@@ -2,14 +2,14 @@
 
 Hebrew, right-to-left Android app for Gal's family. Package `com.galmerom.karmielnow`. Kotlin, Jetpack Compose, Material 3, minSdk 26. Light themes only — never add a dark mode. Color themes in the side menu change the accent and the light background tint. Font size can only be enlarged (בינוני is the floor).
 
-Phases 1 and 2 only: news, alerts, rail, weather, events, cinema, plus sign-in, themes, and the unread/jump behavior. Food, Shabbat hours, city info, medicines, discounts, and the 106 hotline stay out of the menu. No Instagram. No push notifications.
+Phases 1–3: news, alerts, rail, weather, air quality, events, cinema, food, shared family ratings, and Shabbat-open places, plus sign-in, themes, and the unread/jump behavior. City info, medicines, discounts, and the 106 hotline stay out of the menu. No Instagram. No push notifications. The phone does not call Google Places or the Air Quality API.
 
 ## Do not
 
 - Do not edit `bot-bekalut/`, `voice-notebook/`, `outfit-tracker/`, `quick-dial/`, or their workflows. The only workflow for this app is `.github/workflows/karmiel-now.yml`.
 - Do not enable Firebase billing, Blaze, Cloud Functions, or Firestore TTL.
 - Do not commit `app/keystore.properties` or `app/*.keystore`. CI copies the bot-bekalut debug keystore at build time. `app/google-services.json` is the shared bot-bekalut config (bot-bekalut, karmiel-now, and voice-notebook). Replace it only with a file downloaded from that Firebase project.
-- Do not write `kn_*` content from the phone. User writes are only `users/{uid}/kn_settings` and `users/{uid}/kn_cursor`.
+- Do not write `kn_places`, `kn_air`, or other content collections from the phone. User writes are `users/{uid}/kn_settings`, `users/{uid}/kn_cursor`, and the signed-in user's own `kn_ratings/{placeId}__{uid}` document.
 - Do not run local Gradle loops. CI builds and publishes the APK.
 
 ## Behavior
