@@ -53,10 +53,11 @@ class DriveBackup(
                 .build()
             val result = Identity.getAuthorizationClient(context).authorize(request).await()
             val token = result.accessToken
+            val pending = result.pendingIntent
             if (!token.isNullOrBlank()) {
                 DriveAuth.Ready(token)
-            } else if (result.hasResolution() && result.pendingIntent != null) {
-                DriveAuth.Resolution(result.pendingIntent)
+            } else if (result.hasResolution() && pending != null) {
+                DriveAuth.Resolution(pending)
             } else {
                 DriveAuth.Failed("לא התקבל אישור מ-Google Drive")
             }
