@@ -143,3 +143,12 @@ No box schema change beyond the fields below, which are already published. The a
 * `kn_info/vet`: `note_he` is only «אין לוח תורנות רשמי לווטרינרים באזור.» plus `verified_at` «2026-12-03». Show that note and the date. Do not show «כדאי להתקשר…».
 * Info-card dates prefer `verified_at` (string `yyyy-MM-dd` or a timestamp). Do not use `fetched_at`.
 * Dish search is in the app only: whole word on `menu_items` name/section, or `menu_text` lines when there are no items. Never the place name. A token matches the query, or the query plus `ים` / `ות` / `ה`. A separate single name row may appear when the query resembles one restaurant name.
+
+---
+## R4 (03.12.2026) — round-4 app contract (data already LIVE)
+
+No rules deploy and no Firestore writes from the app.
+
+* Menus: `menu_items` / `photo_menu_items` no longer contain non-food extras (cutlery / סכו״ם, bags, napkins, packaging-as-an-item, deposit, straws, gloves, greeting cards, waiter-count sections, notice/allergen rows). The app renders the items as stored; it does not filter them again.
+* Event posters that used to appear in the news feed (for example «חנוכה בכרמיאל 2026 | כל האירועים…» from the municipality Telegram channel) now live in `kn_events` (`source_kinds` includes `muni_news`, `type` often `festival`, `image_url` and `start_at`/`end_at` when known). They are gone from `kn_news`. The Events screen already lists `kn_events` (tier 1 = כרמיאל, type filter includes «פסטיבלים»). Do not hide `source_kinds=muni_news` or `type=festival`.
+* News docs with no real image have no `image_url` field and `media_kind` is `none`. The app hides the image area when the URL is missing and when Coil fails to load a URL that is present.

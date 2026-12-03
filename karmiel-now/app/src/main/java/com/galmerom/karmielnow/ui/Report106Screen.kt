@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,13 +56,11 @@ fun Report106Screen() {
     var lng by remember { mutableStateOf(35.296) }
     var photos by remember { mutableStateOf(listOf<Uri>()) }
     var preview by remember { mutableStateOf("") }
-    var cameraUri by remember { mutableStateOf<Uri?>(null) }
     fun rebuild() {
         preview = report106Text(description, address.ifBlank { "כרמיאל" }, lat, lng, System.currentTimeMillis(), photos.size)
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val uri = cameraUri
-        if (ok && uri != null) photos = photos + uri
+    val shoot = rememberCameraShot("r106") { uri ->
+        photos = photos + uri
         rebuild()
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
@@ -75,13 +75,7 @@ fun Report106Screen() {
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Button(onClick = {
-            val file = File(File(context.cacheDir, "camera").apply { mkdirs() }, "r106-${System.currentTimeMillis()}.jpg")
-            file.createNewFile()
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-            cameraUri = uri
-            camera.launch(uri)
-        }, modifier = Modifier.fillMaxWidth()) { Text("צלם") }
+        Button(onClick = shoot, modifier = Modifier.fillMaxWidth()) { Text("צלם") }
         TextButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
             Text("מהגלריה")
         }
@@ -118,6 +112,42 @@ fun Report106Screen() {
             Toast.makeText(context, "הטקסט הועתק", Toast.LENGTH_SHORT).show()
         }) { Text("העתק טקסט") }
     }
+}
+
+private const val CAMERA_BLOCKED = "לא ניתן לפתוח את המצלמה"
+
+@Composable
+internal fun rememberCameraShot(prefix: String, onShot: (Uri) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val shot by rememberUpdatedState(onShot)
+    var pending by remember { mutableStateOf<Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = pending
+        if (ok && uri != null) shot(uri)
+    }
+    fun open() {
+        val uri = launchAppCamera(context, camera, prefix)
+        if (uri == null) Toast.makeText(context, CAMERA_BLOCKED, Toast.LENGTH_SHORT).show()
+        else pending = uri
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) open() else Toast.makeText(context, CAMERA_BLOCKED, Toast.LENGTH_SHORT).show()
+    }
+    return {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted) open() else ask.launch(Manifest.permission.CAMERA)
+    }
+}
+
+internal fun launchAppCamera(context: Context, launcher: ActivityResultLauncher<Uri>, prefix: String): Uri? = try {
+    val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+    val file = File(dir, "$prefix-${System.currentTimeMillis()}.jpg")
+    if (!file.exists()) file.createNewFile()
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    launcher.launch(uri)
+    uri
+} catch (_: Exception) {
+    null
 }
 
 private fun locate(context: Context, done: (Location?, String?) -> Unit) {

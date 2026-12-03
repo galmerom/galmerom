@@ -4,15 +4,20 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Star as OutlinedStar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -23,14 +28,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import com.galmerom.karmielnow.domain.CATEGORY_LABELS
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.Review
-import java.io.File
 
 @Composable
 fun ReviewEditor(
@@ -41,18 +44,14 @@ fun ReviewEditor(
     onDismiss: () -> Unit,
     onSave: (Review, List<ByteArray>) -> Unit,
 ) {
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     var target by remember { mutableStateOf(if (presetDish.isBlank()) "place" else "dish") }
     var dish by remember { mutableStateOf(presetDish) }
     var stars by remember { mutableIntStateOf(0) }
     var cats by remember { mutableStateOf(mapOf<String, Int>()) }
     var text by remember { mutableStateOf("") }
     var photos by remember { mutableStateOf(listOf<Uri>()) }
-    var cameraUri by remember { mutableStateOf<Uri?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val uri = cameraUri
-        if (ok && uri != null) photos = photos + uri
-    }
+    val shoot = rememberCameraShot("rev") { uri -> photos = photos + uri }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) photos = photos + uris
     }
@@ -77,13 +76,7 @@ fun ReviewEditor(
                         cats = if (cats[key] == picked) cats - key else cats + (key to picked)
                     }
                 }
-                TextButton(onClick = {
-                    val file = File(File(context.cacheDir, "camera").apply { mkdirs() }, "rev-${System.currentTimeMillis()}.jpg")
-                    file.createNewFile()
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-                    cameraUri = uri
-                    camera.launch(uri)
-                }) { Text("צילום") }
+                TextButton(onClick = shoot) { Text("צילום") }
                 TextButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                     Text("מהגלריה")
                 }
@@ -128,10 +121,22 @@ fun ReviewEditor(
 @Composable
 private fun StarBlock(label: String, value: Int, onPick: (Int) -> Unit) {
     Text(label, style = MaterialTheme.typography.titleMedium)
-    Row {
+    Row(Modifier.fillMaxWidth()) {
         (1..5).forEach { star ->
-            TextButton(onClick = { onPick(star) }) { Text(if (value >= star) "★" else "☆") }
+            val selected = value >= star
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clickable { onPick(star) }
+                    .padding(vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (selected) Icons.Filled.Star else OutlinedStar,
+                    contentDescription = star.toString(),
+                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                )
+            }
         }
     }
-    Spacer(Modifier.height(8.dp))
 }

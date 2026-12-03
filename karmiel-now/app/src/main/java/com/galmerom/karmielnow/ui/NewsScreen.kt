@@ -2,7 +2,6 @@ package com.galmerom.karmielnow.ui
 
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -94,21 +93,16 @@ private fun NewsCard(
     FeedCard(highlighted = false, onClick = null) {
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         when (item.mediaKind) {
-            "image" -> item.imageUrl?.let { url ->
-                AsyncImage(
-                    url,
-                    contentDescription = newsDisplayTitle(item),
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(onClick = onImage),
-                    contentScale = ContentScale.Crop,
-                )
+            "image" -> {
+                val url = item.imageUrl?.takeIf { it.isNotBlank() }
+                if (url != null) NewsStill(url, newsDisplayTitle(item), onImage)
             }
             "video" -> {
-                val thumb = item.videoThumbUrl ?: item.imageUrl
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(onClick = onVideo)) {
-                    if (thumb != null) {
-                        AsyncImage(thumb, contentDescription = "סרטון", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    }
-                    Text("▶", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.align(androidx.compose.ui.Alignment.Center))
+                val thumb = item.videoThumbUrl?.takeIf { it.isNotBlank() } ?: item.imageUrl?.takeIf { it.isNotBlank() }
+                if (thumb == null) {
+                    TextButton(onClick = onVideo) { Text("▶ סרטון") }
+                } else {
+                    NewsStill(thumb, "סרטון", onVideo, playMark = true)
                 }
             }
         }
@@ -118,6 +112,31 @@ private fun NewsCard(
         val source = item.sources.firstOrNull()?.name?.ifBlank { null } ?: item.source
         if (source.isNotBlank()) {
             TextButton(onClick = onSource) { Text(source) }
+        }
+    }
+}
+
+@Composable
+private fun NewsStill(url: String, description: String, onClick: () -> Unit, playMark: Boolean = false) {
+    var failed by remember(url) { mutableStateOf(false) }
+    if (failed) {
+        if (playMark) TextButton(onClick = onClick) { Text("▶ סרטון") }
+        return
+    }
+    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(onClick = onClick)) {
+        AsyncImage(
+            url,
+            contentDescription = description,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            onError = { failed = true },
+        )
+        if (playMark) {
+            Text(
+                "▶",
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
+            )
         }
     }
 }
