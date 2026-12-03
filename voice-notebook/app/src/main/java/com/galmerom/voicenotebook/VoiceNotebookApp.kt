@@ -37,6 +37,7 @@ class VoiceNotebookApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppCheckInstaller.install()
         val database = NotebookDatabase.create(this)
         settings = SettingsStore(this)
         repository = NotebookRepository(database.dao(), this)

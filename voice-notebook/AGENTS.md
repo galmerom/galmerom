@@ -6,7 +6,7 @@ CI is the only build. Workflow: `.github/workflows/voice-notebook.yml`. It runs 
 
 `app/google-services.json` is committed so the Google Services plugin can build. It targets this package in the Firebase project `bot-bekalut`. Replace the whole file after the app is registered in Firebase. Do not log its contents.
 
-Gemini model: `gemini-3.8-flash` through Firebase AI Logic (`firebase-ai`, Gemini Developer API). One call per clip, JSON schema, inline `audio/mp4`. Recordings have no duration cap. Inline requests over about 14 MB are kept on disk and not retried.
+Gemini model: `gemini-3.8-flash` through Firebase AI Logic (`firebase-ai`, Gemini Developer API). One call per clip, JSON schema, inline `audio/mp4`. Thinking level is `LOW` (`MINIMAL` is rejected by this model). Debug builds install the App Check debug provider; release builds use Play Integrity. Do not commit a debug token. Recordings have no duration cap. Inline requests over about 14 MB are kept on disk and not retried. The release upload runs only for a push to `refs/heads/cursor/voice-notebook-a3c3`.
 
 Drive backup uses AuthorizationClient and the `drive.file` scope. Folder name `פנקס רעיונות קולי`. Network constraint is `CONNECTED` (not unmetered).
 

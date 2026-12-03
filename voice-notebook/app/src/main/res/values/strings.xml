@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">פנקס רעיונות קולי</string>
     <string name="widget_name">הקלט רעיון</string>
-    <string name="widget_description">הקשה מתחילה הקלטה מיד</string>
+    <string name="widget_description">הקשה מתחילה או עוצרת הקלטה</string>
     <string name="recording_channel">הקלטה</string>
     <string name="reminder_channel">תזכורות</string>
     <string name="recording_title">מקליט רעיון</string>

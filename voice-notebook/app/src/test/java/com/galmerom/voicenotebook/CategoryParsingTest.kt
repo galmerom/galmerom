@@ -22,6 +22,17 @@ class CategoryParsingTest {
         assertEquals("בדיקת סקריפט", parsed.title)
         assertEquals("אפליקציות וסקריפטים", parsed.category)
         assertEquals(Instant.parse("2026-12-03T06:00:00Z"), parsed.reminder)
+        assertNull(parsed.summary)
+    }
+
+    @Test
+    fun parsesOptionalSummary() {
+        val parsed = CategoryParsing.parse(
+            """{"transcript":"טקסט ארוך","title":"כותרת","category":"תובנות","summary":"תקציר קצר"}""",
+            categories,
+        )
+        requireNotNull(parsed)
+        assertEquals("תקציר קצר", parsed.summary)
     }
 
     @Test

@@ -4,7 +4,13 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.domain.CategoryParsing
+import com.galmerom.voicenotebook.domain.TranscriptionFailure
+import com.galmerom.voicenotebook.domain.classifyTranscriptionError
+import com.galmerom.voicenotebook.domain.transcriptionMessage
+import com.galmerom.voicenotebook.domain.transcriptionRetries
+import com.galmerom.voicenotebook.record.AppNotifications
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
@@ -14,6 +20,7 @@ import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
+import android.app.NotificationManager
 import java.time.Instant
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,37 +42,58 @@ class GeminiTranscriber(
         if (clip.transcribed) return@withLock TranscribeOutcome.Done
         val file = AudioFiles.file(context, clip.fileName)
         if (!file.isFile) {
-            repository.markTranscriptionProblem(ideaId, "קובץ ההקלטה לא נמצא", pending = false)
+            fail(ideaId, TranscriptionFailure.MISSING_FILE)
             return@withLock TranscribeOutcome.Permanent
         }
         if (file.length() > MAX_INLINE_BYTES) {
-            repository.markTranscriptionProblem(
-                ideaId,
-                "ההקלטה נשמרה, אבל היא גדולה מדי לתמלול בקריאה אחת. אפשר לערוך את הטקסט ידנית.",
-                pending = false,
-            )
+            fail(ideaId, TranscriptionFailure.TOO_LARGE)
             return@withLock TranscribeOutcome.Permanent
         }
         if (!online()) {
-            repository.markTranscriptionProblem(ideaId, "אין חיבור. התמלול ימשיך כשהרשת תחזור.", pending = true)
+            fail(ideaId, TranscriptionFailure.OFFLINE)
             return@withLock TranscribeOutcome.Retry
         }
         val categories = repository.categoryNames().ifEmpty { CategoryParsing.defaults }
         return@withLock try {
             val text = request(file.readBytes(), categories)
+            if (text.isBlank()) {
+                fail(ideaId, TranscriptionFailure.EMPTY)
+                return@withLock TranscribeOutcome.Retry
+            }
             val parsed = CategoryParsing.parse(text, categories)
             if (parsed == null) {
-                repository.markTranscriptionProblem(ideaId, "התמלול לא הצליח. ננסה שוב.", pending = true)
+                fail(ideaId, TranscriptionFailure.UNPARSABLE)
                 TranscribeOutcome.Retry
             } else {
                 repository.applyTranscription(ideaId, clipId, parsed)
+                val stillPending = repository.idea(ideaId)?.pendingTranscription == true
+                if (!stillPending) notifyOutcome(ideaId, "התמלול מוכן")
                 TranscribeOutcome.Done
             }
         } catch (error: Exception) {
             Log.w(TAG, "transcription failed: ${error.javaClass.simpleName}")
-            repository.markTranscriptionProblem(ideaId, "התמלול לא הצליח. ננסה שוב.", pending = true)
-            TranscribeOutcome.Retry
+            val failure = classifyTranscriptionError(error)
+            fail(ideaId, failure)
+            if (transcriptionRetries(failure)) TranscribeOutcome.Retry else TranscribeOutcome.Permanent
         }
+    }
+
+    private suspend fun fail(ideaId: String, failure: TranscriptionFailure) {
+        val pending = transcriptionRetries(failure)
+        repository.markTranscriptionProblem(ideaId, transcriptionMessage(failure), pending)
+        if (!pending) notifyOutcome(ideaId, transcriptionMessage(failure))
+    }
+
+    private suspend fun notifyOutcome(ideaId: String, body: String) {
+        val app = context.applicationContext as? VoiceNotebookApp ?: return
+        if (!app.settings.current().notifyAfterTranscription) return
+        val title = repository.idea(ideaId)?.title?.ifBlank { null } ?: "תמלול"
+        AppNotifications.ensure(context)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.notify(
+            ideaId.hashCode() xor 0x7100,
+            AppNotifications.transcription(context, ideaId, title, body),
+        )
     }
 
     private suspend fun request(audio: ByteArray, categories: List<String>): String {
@@ -80,11 +108,12 @@ class GeminiTranscriber(
                 "title" to Schema.string(description = "short Hebrew title"),
                 "category" to categorySchema,
                 "reminder" to Schema.string(description = "ISO-8601 date-time in Asia/Jerusalem, only if a time was spoken"),
+                "summary" to Schema.string(description = "short Hebrew summary"),
             ),
-            optionalProperties = listOf("reminder"),
+            optionalProperties = listOf("reminder", "summary"),
         )
         val thinking = thinkingConfig {
-            thinkingLevel = ThinkingLevel.MINIMAL
+            thinkingLevel = ThinkingLevel.LOW
             includeThoughts = false
         }
         val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(

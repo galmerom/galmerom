@@ -18,6 +18,7 @@ import com.galmerom.voicenotebook.domain.IdeaStatus
 import com.galmerom.voicenotebook.record.RecordingService
 import com.galmerom.voicenotebook.record.RecordingSession
 import com.galmerom.voicenotebook.work.BackupScheduler
+import com.galmerom.voicenotebook.work.TranscribeScheduler
 import com.google.android.gms.auth.api.identity.Identity
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -149,6 +150,16 @@ class NotebookViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTheme(id: String) {
         viewModelScope.launch { voice.settings.setTheme(id) }
+    }
+
+    fun setNotifyAfterTranscription(enabled: Boolean) {
+        viewModelScope.launch { voice.settings.setNotifyAfterTranscription(enabled) }
+    }
+
+    fun retryTranscription(ideaId: String) {
+        clips.value.filter { it.ideaId == ideaId && !it.transcribed }.forEach { clip ->
+            TranscribeScheduler.enqueue(getApplication(), ideaId, clip.id, replace = true)
+        }
     }
 
     fun requestDriveConsent(onResolution: (PendingIntent) -> Unit) {

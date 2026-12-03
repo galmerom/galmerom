@@ -22,7 +22,7 @@ private fun connected() = Constraints.Builder()
     .build()
 
 object TranscribeScheduler {
-    fun enqueue(context: Context, ideaId: String, clipId: String) {
+    fun enqueue(context: Context, ideaId: String, clipId: String, replace: Boolean = false) {
         val request = OneTimeWorkRequestBuilder<TranscribeWorker>()
             .setInputData(workDataOf(TranscribeWorker.KEY_IDEA to ideaId, TranscribeWorker.KEY_CLIP to clipId))
             .setConstraints(connected())
@@ -30,7 +30,7 @@ object TranscribeScheduler {
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             "transcribe-$clipId",
-            ExistingWorkPolicy.KEEP,
+            if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
             request,
         )
     }

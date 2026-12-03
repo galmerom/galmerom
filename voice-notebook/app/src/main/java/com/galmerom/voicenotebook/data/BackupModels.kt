@@ -28,6 +28,7 @@ data class BackupIdea(
     val updatedAt: Long,
     val reminderAt: Long? = null,
     val suggestedReminderAt: Long? = null,
+    val summary: String? = null,
     val clips: List<BackupClip> = emptyList(),
 )
 

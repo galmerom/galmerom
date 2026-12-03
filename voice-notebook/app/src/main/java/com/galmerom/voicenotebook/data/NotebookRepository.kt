@@ -163,6 +163,7 @@ class NotebookRepository(
                 suggestedReminderAt = suggestion,
                 pendingTranscription = stillPending,
                 transcriptionError = null,
+                summary = parsed.summary?.ifBlank { null } ?: idea.summary,
                 updatedAt = now,
             ),
         )
@@ -283,6 +284,7 @@ class NotebookRepository(
                     updatedAt = idea.updatedAt,
                     reminderAt = idea.reminderAt,
                     suggestedReminderAt = idea.suggestedReminderAt,
+                    summary = idea.summary,
                     clips = clipsByIdea[idea.id].orEmpty().map { clip ->
                         BackupClip(
                             id = clip.id,
@@ -338,6 +340,7 @@ class NotebookRepository(
                         updatedAt = remote.updatedAt,
                         reminderAt = remote.reminderAt,
                         suggestedReminderAt = remote.suggestedReminderAt,
+                        summary = remote.summary,
                         pendingTranscription = false,
                         transcriptionError = null,
                         categoryTouched = true,

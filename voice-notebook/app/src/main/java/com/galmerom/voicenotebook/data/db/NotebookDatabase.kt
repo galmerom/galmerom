@@ -4,17 +4,27 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [CategoryEntity::class, IdeaEntity::class, ClipEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class NotebookDatabase : RoomDatabase() {
     abstract fun dao(): NotebookDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ideas ADD COLUMN summary TEXT")
+            }
+        }
+
         fun create(context: Context): NotebookDatabase =
-            Room.databaseBuilder(context, NotebookDatabase::class.java, "voice-notebook.db").build()
+            Room.databaseBuilder(context, NotebookDatabase::class.java, "voice-notebook.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

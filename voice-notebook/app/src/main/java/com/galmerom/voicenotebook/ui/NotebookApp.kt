@@ -8,6 +8,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
@@ -25,6 +28,7 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
@@ -37,6 +41,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -54,6 +59,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.galmerom.voicenotebook.domain.Themes
+import com.galmerom.voicenotebook.record.RecordingSession
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -174,6 +180,19 @@ private fun NotebookScaffold(
                 NavigationDrawerItem(label = { Text("קטגוריות") }, selected = route == Routes.CATEGORIES, onClick = { go(Routes.CATEGORIES) })
                 NavigationDrawerItem(label = { Text("גיבוי") }, selected = route == Routes.SETTINGS, onClick = { go(Routes.SETTINGS) })
                 ThemePicker(selectedId = settings.themeId, onSelect = viewModel::setTheme)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("התראה אחרי תמלול", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = settings.notifyAfterTranscription,
+                        onCheckedChange = viewModel::setNotifyAfterTranscription,
+                    )
+                }
             }
         },
     ) {
@@ -203,7 +222,7 @@ private fun NotebookScaffold(
                         text = {
                             Text(
                                 if (recording.active) {
-                                    "עצור ${elapsed(recording.startedAt, now)}"
+                                    "עצור ${RecordingSession.formatElapsed(recording.startedAt, now)}"
                                 } else {
                                     "הקלט"
                                 },
@@ -292,6 +311,7 @@ private fun NotebookScaffold(
                                 onConfirmSuggestion = { viewModel.confirmSuggestion(idea.id) },
                                 onDismissSuggestion = { viewModel.dismissSuggestion(idea.id) },
                                 onRecord = { viewModel.toggleRecording(idea.id) },
+                                onRetry = { viewModel.retryTranscription(idea.id) },
                                 onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
                             )
                         }
@@ -300,9 +320,4 @@ private fun NotebookScaffold(
             }
         }
     }
-}
-
-private fun elapsed(startedAt: Long, now: Long): String {
-    val seconds = ((now - startedAt) / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(seconds / 60, seconds % 60)
 }

@@ -21,6 +21,7 @@ data class SettingsSnapshot(
     val audioFolderId: String? = null,
     val ideasFileId: String? = null,
     val ideasHash: String? = null,
+    val notifyAfterTranscription: Boolean = true,
 )
 
 class SettingsStore(private val context: Context) {
@@ -34,12 +35,15 @@ class SettingsStore(private val context: Context) {
             audioFolderId = prefs[Keys.audioFolder]?.takeIf { it.isNotBlank() },
             ideasFileId = prefs[Keys.ideasFile]?.takeIf { it.isNotBlank() },
             ideasHash = prefs[Keys.ideasHash]?.takeIf { it.isNotBlank() },
+            notifyAfterTranscription = prefs[Keys.notifyAfter] ?: true,
         )
     }
 
     suspend fun current(): SettingsSnapshot = flow.first()
 
     suspend fun setTheme(id: String) = edit { it[Keys.theme] = id }
+
+    suspend fun setNotifyAfterTranscription(enabled: Boolean) = edit { it[Keys.notifyAfter] = enabled }
 
     suspend fun setConnected(connected: Boolean) = edit { it[Keys.connected] = connected }
 
@@ -72,5 +76,6 @@ class SettingsStore(private val context: Context) {
         val audioFolder = stringPreferencesKey("drive_audio_folder")
         val ideasFile = stringPreferencesKey("drive_ideas_file")
         val ideasHash = stringPreferencesKey("ideas_hash")
+        val notifyAfter = booleanPreferencesKey("notify_after_transcription")
     }
 }

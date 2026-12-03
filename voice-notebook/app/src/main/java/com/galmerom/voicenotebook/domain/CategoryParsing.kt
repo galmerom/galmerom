@@ -17,6 +17,7 @@ data class ParsedClassification(
     val title: String,
     val category: String,
     val reminder: Instant?,
+    val summary: String? = null,
 )
 
 object CategoryParsing {
@@ -49,6 +50,7 @@ object CategoryParsing {
             category: בדיוק אחת מהקטגוריות הבאות, בלי לשנות את הניסוח:
             $list
             reminder: אם הדיבור מזכיר זמן לעשות משהו או לא לשכוח, תאריך-שעה ISO-8601 באזור Asia/Jerusalem. אם אין זמן, השמט את reminder.
+            summary: תקציר קצר בעברית של ההקלטה. אם ההקלטה קצרה מאוד, אפשר משפט אחד. אם אין מה לסכם, השמט את summary.
             השעה עכשיו: $nowText
         """.trimIndent()
     }
@@ -64,11 +66,13 @@ object CategoryParsing {
         val title = text(obj, "title").trim().ifBlank { "רעיון" }.take(120)
         val category = matchCategory(text(obj, "category"), categories)
         val reminder = parseReminder(optionalText(obj, "reminder"))
+        val summary = optionalText(obj, "summary")?.trim()?.ifBlank { null }?.take(280)
         return ParsedClassification(
             transcript = transcript,
             title = title,
             category = category,
             reminder = reminder,
+            summary = summary,
         )
     }
 

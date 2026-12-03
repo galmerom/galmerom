@@ -10,4 +10,9 @@ object RecordingSession {
     )
 
     val state = MutableStateFlow(Ui())
+
+    fun formatElapsed(startedAt: Long, now: Long): String {
+        val seconds = ((now - startedAt) / 1000).coerceAtLeast(0)
+        return "%d:%02d".format(seconds / 60, seconds % 60)
+    }
 }

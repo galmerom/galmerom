@@ -48,6 +48,12 @@ object AppNotifications {
             .setAutoCancel(true)
             .build()
 
+    fun transcription(context: Context, ideaId: String, title: String, body: String): Notification =
+        base(context, REMINDER_CHANNEL, title, body)
+            .setContentIntent(openApp(context, ideaId))
+            .setAutoCancel(true)
+            .build()
+
     fun reminder(context: Context, ideaId: String, title: String, body: String): Notification =
         base(context, REMINDER_CHANNEL, title.ifBlank { context.getString(R.string.app_name) }, body)
             .setContentIntent(openApp(context, ideaId))

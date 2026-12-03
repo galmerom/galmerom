@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.galmerom.voicenotebook.data.AudioFiles
+import com.galmerom.voicenotebook.domain.shouldShowSummary
 import com.galmerom.voicenotebook.data.db.CategoryEntity
 import com.galmerom.voicenotebook.data.db.ClipEntity
 import com.galmerom.voicenotebook.data.db.IdeaEntity
@@ -77,6 +78,7 @@ fun IdeaScreen(
     onConfirmSuggestion: () -> Unit,
     onDismissSuggestion: () -> Unit,
     onRecord: () -> Unit,
+    onRetry: () -> Unit,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -147,6 +149,21 @@ fun IdeaScreen(
             label = { Text("תמלול") },
             minLines = 6,
         )
+        Button(
+            onClick = {
+                edited = false
+                onSave(title, transcript)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("שמירה") }
+        val audioBytes = clips.filter { it.ideaId == idea.id }.sumOf { clip ->
+            val file = AudioFiles.file(context, clip.fileName)
+            if (file.isFile) file.length() else 0L
+        }
+        if (shouldShowSummary(idea.summary, transcript, audioBytes)) {
+            Text("תקציר", style = MaterialTheme.typography.titleMedium)
+            Text(idea.summary.orEmpty())
+        }
         Text("הקלטות", style = MaterialTheme.typography.titleMedium)
         val ideaClips = clips.filter { it.ideaId == idea.id }.sortedBy { it.createdAt }
         if (ideaClips.isEmpty()) {
@@ -191,7 +208,12 @@ fun IdeaScreen(
             }
         }
         Button(onClick = { bots = true }, modifier = Modifier.fillMaxWidth()) { Text("שלח לבוט") }
-        idea.transcriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        idea.transcriptionError?.let { message ->
+            Text(message, color = MaterialTheme.colorScheme.error)
+            if (idea.pendingTranscription) {
+                OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("נסה שוב") }
+            }
+        }
     }
     if (showDate) {
         DatePickerDialog(
