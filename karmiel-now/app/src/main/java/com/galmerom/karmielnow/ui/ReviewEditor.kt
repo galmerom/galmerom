@@ -12,11 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.Star as FilledStar
-import androidx.compose.material.icons.outlined.Star as OutlinedStar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -130,10 +127,10 @@ private fun StarBlock(label: String, value: Int, onPick: (Int) -> Unit) {
                     .padding(vertical = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    if (selected) FilledStar else OutlinedStar,
-                    contentDescription = star.toString(),
-                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                Text(
+                    if (selected) "★" else "☆",
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    style = MaterialTheme.typography.headlineMedium,
                 )
             }
         }
