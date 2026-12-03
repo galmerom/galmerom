@@ -9,6 +9,8 @@ import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.domain.CategoryParsing
 import com.galmerom.voicenotebook.domain.EmptyRecording
 import com.galmerom.voicenotebook.domain.RecordingFile
+import com.galmerom.voicenotebook.domain.SilenceWatch
+import com.galmerom.voicenotebook.domain.SpeechLevel
 import com.galmerom.voicenotebook.domain.TranscriptionFailure
 import com.galmerom.voicenotebook.domain.TranscriptionRun
 import com.galmerom.voicenotebook.domain.classifyTranscriptionError
@@ -88,6 +90,10 @@ class GeminiTranscriber(
             fail(ideaId, TranscriptionFailure.OFFLINE, null, audioBytes, audioMs)
             return TranscribeOutcome.Permanent
         }
+        if (!SilenceWatch.heardSpeech(SpeechLevel.peak(clip.fileName))) {
+            noSpeech(ideaId, audioBytes, audioMs)
+            return TranscribeOutcome.Permanent
+        }
         val categories = repository.categoryNames().ifEmpty { CategoryParsing.defaults }
         val watch = (context.applicationContext as? VoiceNotebookApp)?.scope?.launch {
             delay(TranscriptionRun.TIMEOUT_MS)
@@ -104,11 +110,15 @@ class GeminiTranscriber(
         }
         return try {
             val text = withTimeout(TranscriptionRun.TIMEOUT_MS) { request(file.readBytes(), categories) }
-            if (text.isBlank()) {
-                fail(ideaId, TranscriptionFailure.EMPTY, null, audioBytes, audioMs)
+            if (text.isBlank() || CategoryParsing.lacksSpeech(text)) {
+                noSpeech(ideaId, audioBytes, audioMs)
                 return TranscribeOutcome.Permanent
             }
             val parsed = CategoryParsing.parse(text, categories)
+            if (parsed != null && CategoryParsing.lacksSpeech(parsed.transcript)) {
+                noSpeech(ideaId, audioBytes, audioMs)
+                return TranscribeOutcome.Permanent
+            }
             if (parsed == null) {
                 fail(ideaId, TranscriptionFailure.UNPARSABLE, null, audioBytes, audioMs)
                 TranscribeOutcome.Permanent
@@ -129,6 +139,18 @@ class GeminiTranscriber(
         } finally {
             watch?.cancel()
         }
+    }
+
+    private suspend fun noSpeech(ideaId: String, audioBytes: Long, audioMs: Long) {
+        repository.markTranscriptionProblem(ideaId, CategoryParsing.NO_SPEECH_MESSAGE, pending = false)
+        ErrorReporter(context).report(
+            failure = TranscriptionFailure.EMPTY,
+            error = EmptyRecording(),
+            audioBytes = audioBytes,
+            audioMs = audioMs,
+            hebrewReason = CategoryParsing.NO_SPEECH_MESSAGE,
+        )
+        notifyOutcome(ideaId, CategoryParsing.NO_SPEECH_MESSAGE)
     }
 
     private suspend fun giveUp(ideaId: String, message: String, error: Throwable, audioBytes: Long, audioMs: Long) {

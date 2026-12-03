@@ -17,6 +17,7 @@ import androidx.glance.appwidget.updateAll
 import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.data.NewClip
 import com.galmerom.voicenotebook.domain.SilenceWatch
+import com.galmerom.voicenotebook.domain.SpeechLevel
 import com.galmerom.voicenotebook.widget.RecordWidget
 import com.galmerom.voicenotebook.work.BackupScheduler
 import com.galmerom.voicenotebook.work.TranscribeScheduler
@@ -188,6 +189,9 @@ class RecordingService : Service() {
             return
         }
         vibrate()
+        created?.file?.name?.let { name ->
+            SpeechLevel.note(name, runCatching { rec.maxAmplitude }.getOrDefault(0))
+        }
         runCatching { rec.stop() }
         runCatching { rec.release() }
         refreshWidget()
@@ -248,6 +252,7 @@ class RecordingService : Service() {
                 delay(500)
                 val active = recorder ?: break
                 val amplitude = runCatching { active.maxAmplitude }.getOrDefault(0)
+                current?.file?.name?.let { SpeechLevel.note(it, amplitude) }
                 val now = System.currentTimeMillis()
                 quietSince = SilenceWatch.nextQuietStart(quietSince, now, amplitude)
                 if (SilenceWatch.shouldStop(quietSince, now)) {

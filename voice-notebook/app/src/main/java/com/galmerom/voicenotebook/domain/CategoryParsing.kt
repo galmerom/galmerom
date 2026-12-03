@@ -23,6 +23,8 @@ data class ParsedClassification(
 object CategoryParsing {
     const val FALLBACK = "לא לשכוח"
     const val PENDING_TITLE = "רעיון חדש"
+    const val NO_SPEECH = "NO_SPEECH"
+    const val NO_SPEECH_MESSAGE = "לא זוהה דיבור"
 
     val defaults: List<String> = listOf(
         "אפליקציות וסקריפטים",
@@ -45,8 +47,10 @@ object CategoryParsing {
         val nowText = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(now.atZone(Times.zone))
         val list = categories.joinToString("\n") { "- $it" }
         return """
-            תמלל את ההקלטה כלשונה. הדיבור יכול לערבב עברית ואנגלית; שמור את שתי השפות כמו שנאמרו, בלי לתרגם.
-            title: כותרת קצרה בעברית.
+            תמלל מילה במילה רק דיבור שנשמע בבירור. הדיבור יכול לערבב עברית ואנגלית; שמור את שתי השפות כמו שנאמרו, בלי לתרגם.
+            אסור להמציא, להשלים או לנחש משפט שלא נאמר.
+            אם אין דיבור ברור, החזר transcript בדיוק $NO_SPEECH ובלי טקסט אחר. אל תמציא תוכן.
+            title: כותרת קצרה בעברית. אם אין דיבור, השאר title ריק.
             category: בדיוק אחת מהקטגוריות הבאות, בלי לשנות את הניסוח:
             $list
             reminder: אם הדיבור מזכיר זמן לעשות משהו או לא לשכוח, תאריך-שעה ISO-8601 באזור Asia/Jerusalem. אם אין זמן, השמט את reminder.
@@ -74,6 +78,11 @@ object CategoryParsing {
             reminder = reminder,
             summary = summary,
         )
+    }
+
+    fun lacksSpeech(transcript: String): Boolean {
+        val text = transcript.trim()
+        return text.isEmpty() || text.equals(NO_SPEECH, ignoreCase = true)
     }
 
     fun matchCategory(raw: String, categories: List<String>): String {

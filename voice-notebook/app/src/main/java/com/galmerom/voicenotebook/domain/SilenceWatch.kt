@@ -8,6 +8,21 @@ object SilenceWatch {
         if (amplitude >= AMPLITUDE_THRESHOLD) now else previousStart
 
     fun shouldStop(quietStart: Long, now: Long): Boolean = now - quietStart >= SILENCE_MS
+
+    fun heardSpeech(peak: Int): Boolean = peak >= AMPLITUDE_THRESHOLD
+}
+
+/** Peak microphone level sampled while recording. Unknown peaks are not treated as silence. */
+object SpeechLevel {
+    private val peaks = HashMap<String, Int>()
+
+    fun note(fileName: String, amplitude: Int) {
+        synchronized(peaks) {
+            peaks[fileName] = maxOf(peaks[fileName] ?: 0, amplitude)
+        }
+    }
+
+    fun peak(fileName: String): Int = synchronized(peaks) { peaks[fileName] ?: Int.MAX_VALUE }
 }
 
 const val SUMMARY_TRANSCRIPT_CHARS = 400

@@ -3,6 +3,7 @@ package com.galmerom.voicenotebook
 import com.galmerom.voicenotebook.domain.CategoryParsing
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,20 @@ class CategoryParsingTest {
         assertEquals("אפליקציות וסקריפטים", parsed.category)
         assertEquals(Instant.parse("2026-12-03T06:00:00Z"), parsed.reminder)
         assertNull(parsed.summary)
+    }
+
+    @Test
+    fun silenceIsNotATranscript() {
+        assertTrue(CategoryParsing.buildPrompt(categories, now).contains(CategoryParsing.NO_SPEECH))
+        assertTrue(CategoryParsing.lacksSpeech("NO_SPEECH"))
+        assertTrue(CategoryParsing.lacksSpeech(""))
+        val parsed = CategoryParsing.parse(
+            """{"transcript":"NO_SPEECH","title":"עונת האבוקדו","category":"קניות"}""",
+            categories,
+        )
+        requireNotNull(parsed)
+        assertTrue(CategoryParsing.lacksSpeech(parsed.transcript))
+        assertFalse(CategoryParsing.lacksSpeech("לקנות אבוקדו"))
     }
 
     @Test

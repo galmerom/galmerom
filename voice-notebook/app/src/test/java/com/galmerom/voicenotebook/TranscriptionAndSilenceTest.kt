@@ -60,6 +60,8 @@ class TranscriptionAndSilenceTest {
         val talked = SilenceWatch.nextQuietStart(start, start + 20_000, amplitude = 2_000)
         assertEquals(start + 20_000, talked)
         assertFalse(SilenceWatch.shouldStop(talked, start + 70_000))
+        assertFalse(SilenceWatch.heardSpeech(100))
+        assertTrue(SilenceWatch.heardSpeech(SilenceWatch.AMPLITUDE_THRESHOLD))
     }
 
     @Test
