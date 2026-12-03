@@ -32,6 +32,10 @@ data class EventItem(
     val expireAt: Long? = null,
     val firstSeenAt: Long? = null,
     val imageUrl: String? = null,
+    val sources: List<SourceRef> = emptyList(),
+    val dates: List<Long> = emptyList(),
+    val town: String = "",
+    val urlKind: String = "event",
 )
 
 fun parseEvent(id: String, raw: Map<String, Any?>): EventItem? {
@@ -66,6 +70,12 @@ fun parseEvent(id: String, raw: Map<String, Any?>): EventItem? {
         expireAt = epochMillis(raw["expire_at"]),
         firstSeenAt = epochMillis(raw["first_seen_at"]),
         imageUrl = asString(raw["image_url"]),
+        sources = asMapList(raw["sources"]).map { source ->
+            SourceRef(name = asString(source["name"]).orEmpty(), url = asString(source["url"]).orEmpty())
+        },
+        dates = (raw["dates"] as? List<*>)?.mapNotNull { epochMillis(it) }.orEmpty(),
+        town = asString(raw["town"]).orEmpty(),
+        urlKind = asString(raw["url_kind"]).orEmpty().ifBlank { "event" },
     )
 }
 

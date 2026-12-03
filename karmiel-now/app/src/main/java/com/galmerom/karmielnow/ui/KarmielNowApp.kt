@@ -90,9 +90,10 @@ private fun screenTitle(id: String): String = when (id) {
     "report" -> "דיווח לעירייה"
     "cinema" -> "קולנוע"
     "trucks" -> "פודטראקים"
-    "info", "info-yard", "info-alerts", "info-terem", "info-pharmacies" -> "מידע"
+    "info", "info-yard", "info-terem", "info-pharmacies", "info-vet" -> "מידע"
     "shabbat", "shabbat-food", "shabbat-super", "shabbat-pharm", "shabbat-leisure" -> "פתוח בשבת"
     "medicines" -> "תרופות"
+    "doctors" -> "חיפוש רופא"
     else -> "כרמיאל עכשיו"
 }
 
@@ -140,9 +141,13 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
     val screen = stack.last()
     val now = System.currentTimeMillis()
     val medId by MedInbox.requestId.collectAsStateWithLifecycle()
+    val docId by DocInbox.requestId.collectAsStateWithLifecycle()
     var floors by androidx.compose.runtime.remember { mutableStateOf(mapOf<String, Long>()) }
     LaunchedEffect(medId) {
         if (!medId.isNullOrBlank() && com.galmerom.karmielnow.domain.isMedUser(email)) stackRaw = "home,medicines"
+    }
+    LaunchedEffect(docId) {
+        if (!docId.isNullOrBlank()) stackRaw = "home,doctors"
     }
     LaunchedEffect(screen) {
         if (screen != "home") floors = floors + (screen to viewModel.markOpened(screen))
@@ -223,6 +228,7 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
                             now = now,
                             floors = floors,
                             medRequest = medId,
+                            docRequest = docId,
                             onOpen = { id -> stackRaw = (stack + id).joinToString(",") },
                         )
                     }
@@ -240,13 +246,13 @@ private fun AppPage(
     now: Long,
     floors: Map<String, Long>,
     medRequest: String?,
+    docRequest: String?,
     onOpen: (String) -> Unit,
 ) {
     val uid = (state.gate as Gate.Ready).uid
     val name = FirebaseAuth.getInstance().currentUser?.displayName.orEmpty().ifBlank { email }
     val install = state.settings.installTime
     fun floor(id: String) = com.galmerom.karmielnow.domain.badgeFloor(state.settings.openedAt[id] ?: 0L, install)
-    val medOn = com.galmerom.karmielnow.domain.isMedUser(email)
     val card = state.liveWeather?.card ?: state.weather?.card
     when (screen) {
         "home" -> HomeScreen(
@@ -264,15 +270,14 @@ private fun AppPage(
                 listOf(
                     HomeIcon("קולנוע", com.galmerom.karmielnow.R.drawable.kn_home_cinema, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.cinemaBadgeCount(state.cinema, state.settings.openedAt["cinema"] ?: 0L, install))) { onOpen("cinema") },
                     HomeIcon("פודטראקים", com.galmerom.karmielnow.R.drawable.kn_home_foodtrucks, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.truckSeen, floor("trucks")))) { onOpen("trucks") },
-                    HomeIcon("מידע", com.galmerom.karmielnow.R.drawable.kn_home_info, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.alerts.map { it.firstSeenAt ?: it.postedAt }, floor("info")))) { onOpen("info") },
+                    HomeIcon("מידע", com.galmerom.karmielnow.R.drawable.kn_home_info) { onOpen("info") },
                 ),
                 listOf(
                     HomeIcon("פתוח בשבת", com.galmerom.karmielnow.R.drawable.kn_home_shabbat) { onOpen("shabbat") },
-                    HomeIcon("תרופות", com.galmerom.karmielnow.R.drawable.kn_home_medicines, enabled = medOn) { onOpen("medicines") },
+                    HomeIcon("תרופות", com.galmerom.karmielnow.R.drawable.kn_home_medicines) { onOpen("medicines") },
+                    HomeIcon("חיפוש רופא", com.galmerom.karmielnow.R.drawable.kn_home_doctors) { onOpen("doctors") },
                 ),
             ),
-            medEnabled = medOn,
-            onMedLocked = {},
         )
         "weather" -> NowScreen(state, now, viewModelRefresh(state))
         "food" -> FoodScreen(uid, email, name, now, state.refreshing)
@@ -284,7 +289,6 @@ private fun AppPage(
         "trucks" -> TrucksScreen(email, now, state.refreshing)
         "info" -> InfoMenu { onOpen("info-$it") }
         "info-yard" -> YardWastePage()
-        "info-alerts" -> CityAlertsPage(state, now)
         "info-terem" -> TeremPage(now)
         "info-pharmacies" -> PharmacyPage(now)
         "info-vet" -> VetPage(now)
@@ -294,6 +298,7 @@ private fun AppPage(
         "shabbat-pharmacy" -> ShabbatServicePage("pharmacy", now)
         "shabbat-leisure" -> ShabbatServicePage("leisure", now)
         "medicines" -> MedicinesScreen(email, uid, medRequest)
+        "doctors" -> DoctorSearchScreen(email, uid, docRequest)
         else -> Text("אין מסך")
     }
 }

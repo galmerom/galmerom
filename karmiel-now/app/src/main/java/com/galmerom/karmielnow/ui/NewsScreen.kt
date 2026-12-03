@@ -106,12 +106,43 @@ private fun NewsCard(
                 }
             }
         }
+        if (item.category == "alerts") {
+            Text(
+                "התרעה · ${item.alertKindHe.orEmpty()}",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            item.area?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            item.until?.let { Text("עד ${com.galmerom.karmielnow.domain.formatClock(it)}", style = MaterialTheme.typography.bodyMedium) }
+        }
         Text(newsDisplayTitle(item), style = MaterialTheme.typography.titleMedium)
-        item.summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 4) }
+        item.summary?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = if (item.category == "alerts") Int.MAX_VALUE else 4)
+        }
         Text(formatFeedStamp(item.publishedAt), style = MaterialTheme.typography.labelLarge)
         val source = item.sources.firstOrNull()?.name?.ifBlank { null } ?: item.source
         if (source.isNotBlank()) {
             TextButton(onClick = onSource) { Text(source) }
+        }
+        if (item.sources.size >= 2) SourceLine(item.sources)
+    }
+}
+
+@Composable
+private fun SourceLine(sources: List<com.galmerom.karmielnow.domain.SourceRef>) {
+    val context = LocalContext.current
+    val distinct = sources.distinctBy { it.name }.filter { it.name.isNotBlank() }
+    if (distinct.size < 2) return
+    Row {
+        Text("מקורות: ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        distinct.forEachIndexed { index, source ->
+            if (index > 0) Text(" · ", style = MaterialTheme.typography.labelSmall)
+            Text(
+                source.name,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = if (source.url.isBlank()) Modifier else Modifier.clickable { openHttp(context, source.url) },
+            )
         }
     }
 }

@@ -58,3 +58,9 @@ fun shabbatPlaces(places: List<Place>, averages: Map<String, Double>, now: Long)
         places.filter { it.openShabbat && placeVisible(it, now) && it.hours.isNotEmpty() },
         averages,
     )
+
+fun motzashPlaces(places: List<Place>, averages: Map<String, Double>, now: Long): List<Place> =
+    sortPlaces(
+        places.filter { it.openMotzash && placeVisible(it, now) && it.hours.isNotEmpty() },
+        averages,
+    )

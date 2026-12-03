@@ -44,6 +44,7 @@ import com.galmerom.karmielnow.domain.alertsForFeed
 import com.galmerom.karmielnow.domain.formatDate
 import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.openStatusText
+import com.galmerom.karmielnow.domain.motzashServices
 import com.galmerom.karmielnow.domain.shabbatServices
 import com.galmerom.karmielnow.domain.shabbatUntilLabel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,7 +108,6 @@ fun InfoMenu(onPick: (String) -> Unit) {
     SubMenuScreen(
         listOf(
             RoundIcon("פינוי גזם", R.drawable.kn_info_yard_waste) { onPick("yard") },
-            RoundIcon("התראות עירייה", R.drawable.kn_info_city_alerts) { onPick("alerts") },
             RoundIcon("טרם", R.drawable.kn_info_terem) { onPick("terem") },
             RoundIcon("בתי מרקחת", R.drawable.kn_info_pharmacies) { onPick("pharmacies") },
             RoundIcon("וטרינר תורן", R.drawable.kn_info_vet) { onPick("vet") },
@@ -158,18 +158,6 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
             Text(site.address)
             Text(site.hoursHe)
             if (yard.phone.isNotBlank()) DialButton(yard.phone)
-        }
-    }
-}
-
-@Composable
-fun CityAlertsPage(state: UiState, now: Long) {
-    val context = LocalContext.current
-    val alerts = alertsForFeed(state.alerts, now)
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        if (alerts.isEmpty()) item { EmptyNote("אין התראות פעילות.") }
-        items(alerts, key = { it.id }) { alert ->
-            AlertCard(alert, highlighted = false) { alert.url?.let { openHttp(context, it) } }
         }
     }
 }
@@ -234,11 +222,30 @@ fun PharmacyPage(now: Long, model: InfoViewModel = viewModel()) {
 fun ShabbatServicePage(kind: String, now: Long, model: InfoViewModel = viewModel()) {
     val state by model.state.collectAsState()
     LaunchedEffect(Unit) { model.load() }
+    var zoom by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val rows = shabbatServices(state.services, kind)
+    val drinks = if (kind == "supermarket") shabbatServices(state.services, "drinks") else emptyList()
+    val motzash = motzashServices(state.services, kind)
+    val motzashDrinks = if (kind == "supermarket") motzashServices(state.services, "drinks") else emptyList()
     LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
-        if (rows.isEmpty()) item { EmptyNote("אין מקומות עם שעות ידועות.") }
-        items(rows, key = { it.id }) { ServiceCard(it, now, shabbat = true) }
+        if (rows.isEmpty() && drinks.isEmpty() && motzash.isEmpty() && motzashDrinks.isEmpty()) {
+            item { EmptyNote("אין מקומות עם שעות ידועות.") }
+        }
+        items(rows, key = { it.id }) { ServiceCard(it, now, shabbat = true) { zoom = it } }
+        if (drinks.isNotEmpty()) {
+            item { Text("חנויות משקאות", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
+            items(drinks, key = { "d:${it.id}" }) { ServiceCard(it, now, shabbat = true) { zoom = it } }
+        }
+        if (motzash.isNotEmpty() || motzashDrinks.isNotEmpty()) {
+            item { Text("במוצאי שבת", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
+        }
+        items(motzash, key = { "m:${it.id}" }) { ServiceCard(it, now, shabbat = true) { zoom = it } }
+        if (motzashDrinks.isNotEmpty()) {
+            item { Text("חנויות משקאות", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+            items(motzashDrinks, key = { "md:${it.id}" }) { ServiceCard(it, now, shabbat = true) { zoom = it } }
+        }
     }
+    zoom?.let { ZoomImageScreen(url = it) { zoom = null } }
 }
 
 @Composable
@@ -248,10 +255,17 @@ private fun ServiceCard(
     shabbat: Boolean,
     homeLat: Double? = null,
     homeLng: Double? = null,
+    onPhoto: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     FeedCard(false, null) {
+        if (!service.photoUrl.isNullOrBlank()) {
+            WidePicture(service.photoUrl, R.drawable.kn_shabbat_leisure, service.name) { onPhoto(service.photoUrl) }
+        }
         Text(service.name, style = MaterialTheme.typography.titleMedium)
+        if (service.town.isNotBlank()) {
+            Text(service.town, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
         if (service.address.isNotBlank()) Text(service.address)
         if (shabbat) {
             shabbatUntilLabel(service.shabbatHours, service.open24h, service.hoursKnown)?.let { Text(it) }

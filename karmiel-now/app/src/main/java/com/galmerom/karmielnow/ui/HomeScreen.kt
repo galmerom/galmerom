@@ -1,6 +1,5 @@
 package com.galmerom.karmielnow.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,10 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -44,7 +40,7 @@ data class HomeIcon(
 )
 
 @Composable
-fun HomeScreen(rows: List<List<HomeIcon>>, medEnabled: Boolean, onMedLocked: () -> Unit) {
+fun HomeScreen(rows: List<List<HomeIcon>>) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
         verticalArrangement = Arrangement.SpaceEvenly,
@@ -55,7 +51,7 @@ fun HomeScreen(rows: List<List<HomeIcon>>, medEnabled: Boolean, onMedLocked: () 
                 horizontalArrangement = if (row.size < 3) Arrangement.Center else Arrangement.SpaceEvenly,
             ) {
                 row.forEach { icon ->
-                    HomeCell(icon, medEnabled, onMedLocked, Modifier.weight(1f))
+                    HomeCell(icon, Modifier.weight(1f))
                 }
             }
         }
@@ -63,9 +59,7 @@ fun HomeScreen(rows: List<List<HomeIcon>>, medEnabled: Boolean, onMedLocked: () 
 }
 
 @Composable
-private fun HomeCell(icon: HomeIcon, medEnabled: Boolean, onMedLocked: () -> Unit, modifier: Modifier) {
-    val context = LocalContext.current
-    val locked = !icon.enabled && !medEnabled
+private fun HomeCell(icon: HomeIcon, modifier: Modifier) {
     Column(
         modifier
             .padding(2.dp)
@@ -80,31 +74,11 @@ private fun HomeCell(icon: HomeIcon, medEnabled: Boolean, onMedLocked: () -> Uni
                 modifier = Modifier
                     .size(iconSize)
                     .clip(CircleShape)
-                    .then(
-                        if (locked) {
-                            Modifier
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .clickable {
-                        if (locked) {
-                            Toast.makeText(context, "הכלי הזה זמין רק לגל", Toast.LENGTH_SHORT).show()
-                            onMedLocked()
-                        } else {
-                            icon.onClick()
-                        }
-                    },
+                    .clickable { icon.onClick() },
                 contentScale = ContentScale.Crop,
-                colorFilter = if (locked) {
-                    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-                } else {
-                    null
-                },
-                alpha = if (locked) 0.5f else 1f,
             )
             val badge = icon.badge
-            if (!badge.isNullOrBlank() && !locked) {
+            if (!badge.isNullOrBlank()) {
                 Box(
                     Modifier
                         .offset(x = 4.dp, y = (-4).dp)

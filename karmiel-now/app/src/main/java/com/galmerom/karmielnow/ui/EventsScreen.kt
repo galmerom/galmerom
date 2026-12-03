@@ -2,6 +2,7 @@
 
 package com.galmerom.karmielnow.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -83,6 +84,10 @@ fun EventsScreen(state: UiState, now: Long, dotFloor: Long) {
     zoom?.let { ZoomImageScreen(url = it) { zoom = null } }
 }
 
+private fun formatShortWhen(epoch: Long): String =
+    java.time.Instant.ofEpochMilli(epoch).atZone(com.galmerom.karmielnow.domain.JERUSALEM)
+        .format(java.time.format.DateTimeFormatter.ofPattern("d.M HH:mm", java.util.Locale.US))
+
 @Composable
 private fun EventCard(
     item: EventItem,
@@ -101,18 +106,46 @@ private fun EventCard(
             Text(formatEventWhen(item.startAt), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(end = 8.dp))
             Text(item.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         }
-        val place = listOf(item.venue, if (showCity) item.city else "").filter { it.isNotBlank() }.joinToString(" · ")
+        val town = item.town.takeIf { it.isNotBlank() && !item.venue.contains(it) }.orEmpty()
+        val place = listOf(item.venue, town.ifBlank { if (showCity) item.city else "" }).filter { it.isNotBlank() }.joinToString(" · ")
         if (place.isNotBlank()) Text(place, style = MaterialTheme.typography.bodyMedium)
         val chips = listOf(eventTypeLabel(item.type), item.price ?: "ללא מחיר")
         Text(chips.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        if (item.dates.size >= 2) {
+            val others = item.dates.filter { it != item.startAt }.joinToString(", ") { formatShortWhen(it) }
+            if (others.isNotBlank()) Text("גם ב: $others", style = MaterialTheme.typography.bodyMedium)
+        }
         item.synopsis?.let { text ->
-            Text(text, maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-            if (!expanded && text.length > 80) TextButton(onClick = onMore) { Text("עוד") }
+            Text(
+                text,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { onMore() },
+            )
+            TextButton(onClick = onMore) { Text(if (expanded) "פחות" else "עוד") }
         }
         if (item.cast.isNotEmpty()) Text(item.cast.take(3).joinToString(", "), style = MaterialTheme.typography.bodyMedium)
         Row {
             TextButton(onClick = onShare) { Text("שיתוף לוואטסאפ") }
-            if (item.url.isNotBlank()) TextButton(onClick = { openHttp(context, item.url) }) { Text("לאתר הכרטיסים") }
+            if (item.url.isNotBlank()) {
+                TextButton(onClick = { openHttp(context, item.url) }) {
+                    Text(if (item.urlKind == "event") "לאתר הכרטיסים" else "לפרטים")
+                }
+            }
+        }
+        if (item.sources.size >= 2) {
+            Row {
+                Text("מקורות: ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                item.sources.distinctBy { it.name }.filter { it.name.isNotBlank() }.forEachIndexed { index, source ->
+                    if (index > 0) Text(" · ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        source.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = if (source.url.isBlank()) Modifier else Modifier.clickable { openHttp(context, source.url) },
+                    )
+                }
+            }
         }
     }
 }

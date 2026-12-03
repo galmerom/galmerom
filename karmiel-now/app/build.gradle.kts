@@ -23,8 +23,8 @@ android {
         applicationId = "com.galmerom.karmielnow"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     signingConfigs {
@@ -95,6 +95,7 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.mlkit.text)
     implementation(libs.tesseract)
+    implementation(libs.osmdroid.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)

@@ -239,6 +239,7 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var medUid: String? = null
+    private var docUid: String? = null
 
     private fun syncMedTopic(uid: String?, enabled: Boolean) {
         val id = uid ?: medUid ?: return
@@ -250,6 +251,21 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
                     medUid = id
                 } else {
                     messaging.unsubscribeFromTopic("kn_med_$id").await()
+                }
+            }
+        }
+    }
+
+    private fun syncDocTopic(uid: String?, enabled: Boolean) {
+        val id = uid ?: docUid ?: return
+        viewModelScope.launch {
+            val messaging = com.google.firebase.messaging.FirebaseMessaging.getInstance()
+            runCatching {
+                if (enabled) {
+                    messaging.subscribeToTopic("kn_doc_$id").await()
+                    docUid = id
+                } else {
+                    messaging.unsubscribeFromTopic("kn_doc_$id").await()
                 }
             }
         }
@@ -296,6 +312,7 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
         }
         activeUid = fresh.uid
         syncMedTopic(fresh.uid, isMedUser(email))
+        syncDocTopic(fresh.uid, true)
         val cached = cache.load()
         _state.update {
             it.copy(

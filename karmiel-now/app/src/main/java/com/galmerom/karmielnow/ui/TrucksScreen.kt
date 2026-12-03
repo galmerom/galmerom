@@ -122,6 +122,7 @@ fun TrucksScreen(
     var kind by rememberSaveable { mutableStateOf("all") }
     var openOnly by rememberSaveable { mutableStateOf(false) }
     var near by rememberSaveable { mutableStateOf(true) }
+    var map by rememberSaveable { mutableStateOf(false) }
     val shown = trucksForScreen(
         state.trucks,
         now,
@@ -143,6 +144,13 @@ fun TrucksScreen(
             photos = viewModel,
             onBack = { selected = "" },
         )
+    } else if (map) {
+        BackHandler { map = false }
+        TrucksMapScreen(
+            shown.filter { it.lat != null && it.lng != null },
+            onPick = { selected = it; map = false },
+            onBack = { map = false },
+        )
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("פודטראקים", style = MaterialTheme.typography.titleLarge)
@@ -158,6 +166,9 @@ fun TrucksScreen(
             }
             androidx.compose.material3.TextButton(onClick = { near = !near }) {
                 androidx.compose.material3.Text(if (near) "עד 25 ק״מ" else "הצג עד 40 ק״מ")
+            }
+            androidx.compose.material3.TextButton(onClick = { map = true }) {
+                androidx.compose.material3.Text("מפה")
             }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.loading && shown.isEmpty()) EmptyNote("טוען…")

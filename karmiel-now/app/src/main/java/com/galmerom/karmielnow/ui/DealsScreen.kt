@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import android.content.Intent
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -30,13 +32,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.galmerom.karmielnow.data.AppConfigRepository
+import com.galmerom.karmielnow.data.DealCard
 import com.galmerom.karmielnow.data.DealsRepository
 import com.galmerom.karmielnow.domain.DealChain
+import com.galmerom.karmielnow.domain.checkCardPassword
 import com.galmerom.karmielnow.domain.DealsCatalog
 import com.galmerom.karmielnow.domain.matchChain
 import com.galmerom.karmielnow.domain.suggestChains
@@ -103,7 +109,26 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
         if (uri != null) scope.launch { applyText(withContext(Dispatchers.IO) { readSign(context, uri) }) }
     }
     val suggestions = if (chosen == null && query.isNotBlank()) suggestChains(query, catalog.chains) else emptyList()
+    var cards by remember { mutableStateOf(emptyList<DealCard>()) }
+    var ask by remember { mutableStateOf<DealCard?>(null) }
+    var typed by remember { mutableStateOf("") }
+    var passwordNote by remember { mutableStateOf<String?>(null) }
+    var cardMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { cards = AppConfigRepository().load().cards }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
+        if (cards.isNotEmpty()) {
+            Text("הכרטיסים שלי", style = MaterialTheme.typography.titleMedium)
+            cards.forEach { card ->
+                Button(
+                    onClick = {
+                        ask = card
+                        typed = ""
+                        passwordNote = null
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                ) { Text(card.labelHe.ifBlank { card.key }) }
+            }
+        }
         Text(
             "צלם את החנות או את השלט של הרשת, ואבדוק איזה כרטיס או מועדון נותנים שם הנחה",
             style = MaterialTheme.typography.bodyLarge,
@@ -125,6 +150,51 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
         hint?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        val card = ask
+        if (card != null) {
+            AlertDialog(
+                onDismissRequest = { ask = null },
+                title = { Text(card.labelHe.ifBlank { "כרטיס" }) },
+                text = {
+                    Column {
+                        OutlinedTextField(
+                            typed,
+                            { typed = it; passwordNote = null },
+                            label = { Text("סיסמה") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        passwordNote?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val hashes = card.passwordSha256s
+                        val legacy = card.passwordSha256
+                        if (hashes.none { it.isNotBlank() } && legacy.isBlank()) {
+                            passwordNote = "הכרטיס עוד לא הוגדר"
+                        } else if (!checkCardPassword(typed, hashes, legacy)) {
+                            passwordNote = "סיסמה שגויה"
+                        } else {
+                            ask = null
+                            if (card.driveUrl.isNotBlank()) {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(card.driveUrl)))
+                            }
+                            if (card.messageHe.isNotBlank()) cardMessage = card.messageHe
+                        }
+                    }) { Text("אישור") }
+                },
+                dismissButton = { TextButton(onClick = { ask = null }) { Text("ביטול") } },
+            )
+        }
+        cardMessage?.let { text ->
+            AlertDialog(
+                onDismissRequest = { cardMessage = null },
+                title = { Text("כרטיס") },
+                text = { Text(text) },
+                confirmButton = { TextButton(onClick = { cardMessage = null }) { Text("סגור") } },
+            )
+        }
         val chain = chosen
         if (chain != null) {
             Text(chain.nameHe, style = MaterialTheme.typography.headlineSmall)

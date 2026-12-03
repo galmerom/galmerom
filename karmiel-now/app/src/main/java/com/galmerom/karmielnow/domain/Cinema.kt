@@ -37,6 +37,10 @@ data class Film(
     val inKarmiel: Boolean? = null,
     val posterUrl: String? = null,
     val firstSeenAt: Long? = null,
+    val kids: Boolean = false,
+    val ageLabel: String? = null,
+    val trailerUrl: String? = null,
+    val trailerIsSearch: Boolean = false,
 )
 
 data class CinemaLists(
@@ -75,6 +79,10 @@ fun parseFilm(id: String, raw: Map<String, Any?>): Film? {
         inKarmiel = asBool(raw["in_karmiel"]),
         posterUrl = asString(raw["poster_url"]),
         firstSeenAt = epochMillis(raw["first_seen_at"]),
+        kids = asBool(raw["kids"]) == true,
+        ageLabel = asString(raw["age_label"]),
+        trailerUrl = asString(raw["trailer_url"]),
+        trailerIsSearch = asBool(raw["trailer_is_search"]) == true,
     )
 }
 
@@ -93,7 +101,18 @@ data class FilmCard(
     val posterUrl: String?,
     val special: Boolean,
     val cinemas: List<CinemaBlock>,
+    val kids: Boolean = false,
+    val ageLabel: String? = null,
+    val trailerUrl: String? = null,
+    val trailerIsSearch: Boolean = false,
 )
+
+fun splitFilmSections(cards: List<FilmCard>): Triple<List<FilmCard>, List<FilmCard>, List<FilmCard>> {
+    val kids = cards.filter { it.kids }
+    val special = cards.filter { it.special && !it.kids }
+    val regular = cards.filter { !it.special && !it.kids }
+    return Triple(regular, special, kids)
+}
 
 fun filmIsInKarmiel(film: Film): Boolean = film.inKarmiel ?: film.defaultVisible
 
@@ -128,6 +147,10 @@ fun groupFilms(
             minutes = rows.firstNotNullOfOrNull { it.minutes },
             posterUrl = rows.firstNotNullOfOrNull { it.posterUrl },
             special = rows.all { it.special },
+            kids = rows.any { it.kids },
+            ageLabel = rows.firstNotNullOfOrNull { it.ageLabel },
+            trailerUrl = (rows.firstOrNull { !it.trailerUrl.isNullOrBlank() && !it.trailerIsSearch } ?: rows.firstOrNull { !it.trailerUrl.isNullOrBlank() })?.trailerUrl,
+            trailerIsSearch = (rows.firstOrNull { !it.trailerUrl.isNullOrBlank() && !it.trailerIsSearch } ?: rows.firstOrNull { !it.trailerUrl.isNullOrBlank() })?.trailerIsSearch == true,
             cinemas = rows.map { row ->
                 CinemaBlock(row.cinema, row.city.orEmpty(), row.screenings.sortedBy { it.start })
             },

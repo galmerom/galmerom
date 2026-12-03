@@ -30,6 +30,9 @@ data class NewsItem(
     val embedUrl: String? = null,
     val mediaKind: String = "none",
     val imageOnly: Boolean = false,
+    val alertKindHe: String? = null,
+    val area: String? = null,
+    val until: Long? = null,
 )
 
 fun parseNews(id: String, raw: Map<String, Any?>): NewsItem? {
@@ -41,7 +44,9 @@ fun parseNews(id: String, raw: Map<String, Any?>): NewsItem? {
         source = asString(raw["source"]).orEmpty(),
         sourceKind = asString(raw["source_kind"]).orEmpty(),
         publishedAt = epochMillis(raw["published_at"]) ?: 0L,
-        summary = asString(raw["summary"])?.take(200),
+        summary = asString(raw["summary"])?.let { text ->
+            if (asString(raw["category"]) == "alerts") text.take(1500) else text.take(200)
+        },
         category = asString(raw["category"]).orEmpty(),
         sources = asMapList(raw["sources"]).map { source ->
             SourceRef(name = asString(source["name"]).orEmpty(), url = asString(source["url"]).orEmpty())
@@ -55,6 +60,9 @@ fun parseNews(id: String, raw: Map<String, Any?>): NewsItem? {
         embedUrl = asString(raw["embed_url"]),
         mediaKind = asString(raw["media_kind"]) ?: "none",
         imageOnly = asBool(raw["image_only"]) == true,
+        alertKindHe = asString(raw["alert_kind_he"]),
+        area = asString(raw["area"]),
+        until = epochMillis(raw["until"]),
     )
 }
 
@@ -85,6 +93,7 @@ private fun publishedWithin(at: Long, now: Long): Boolean = at <= 0L || now - at
 
 val NEWS_CATEGORIES = listOf(
     "all" to "הכל",
+    "alerts" to "התרעות",
     "muni" to "עירייה",
     "projects" to "פרויקטים",
     "culture" to "תרבות",

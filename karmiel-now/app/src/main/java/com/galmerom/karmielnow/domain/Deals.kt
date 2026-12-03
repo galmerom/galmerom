@@ -1,5 +1,6 @@
 package com.galmerom.karmielnow.domain
 
+import java.security.MessageDigest
 import java.text.Normalizer
 
 data class DealBenefit(
@@ -103,4 +104,17 @@ fun parseDealsChunk(raw: Map<String, Any?>): List<DealChain> = asMapList(raw["ch
             )
         },
     )
+}
+
+fun sha256Hex(text: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { "%02x".format(it) }
+}
+
+/** True when the typed password matches any stored hash. An empty hash list falls back to the legacy single hash. */
+fun checkCardPassword(typed: String, hashes: List<String>, legacy: String): Boolean {
+    val hex = sha256Hex("kn|" + typed.trim())
+    val list = hashes.filter { it.isNotBlank() }
+    if (list.isEmpty()) return legacy.isNotBlank() && legacy.equals(hex, ignoreCase = true)
+    return list.any { it.equals(hex, ignoreCase = true) }
 }

@@ -21,6 +21,10 @@ class YnetMessagingService : FirebaseMessagingService() {
             showMed(data["req_id"].orEmpty())
             return
         }
+        if (data["kind"] == "kn_doc") {
+            showDoc(data["req_id"].orEmpty(), message.notification?.body ?: "תוצאות חיפוש הרופא מוכנות")
+            return
+        }
         if (ynetNotice(data) == null) return
         ensureYnetChannel(this)
         val title = message.notification?.title ?: "ynet כרמיאל"
@@ -70,9 +74,41 @@ class YnetMessagingService : FirebaseMessagingService() {
             .build()
         getSystemService(NotificationManager::class.java).notify(MED_CHANNEL_ID.hashCode(), notification)
     }
+
+    private fun showDoc(requestId: String, body: String) {
+        ensureDocChannel(this)
+        val open = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("kind", "kn_doc")
+            putExtra("req_id", requestId)
+        }
+        val pending = PendingIntent.getActivity(
+            this,
+            ("doc:$requestId").hashCode(),
+            open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(this, DOC_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("חיפוש רופא")
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(DOC_CHANNEL_ID.hashCode(), notification)
+    }
 }
 
 const val MED_CHANNEL_ID = "kn_med"
+const val DOC_CHANNEL_ID = "kn_doc"
+
+fun ensureDocChannel(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val channel = NotificationChannel(DOC_CHANNEL_ID, "חיפוש רופא", NotificationManager.IMPORTANCE_DEFAULT)
+    channel.description = "תוצאות חיפוש רופא"
+    manager.createNotificationChannel(channel)
+}
 
 fun ensureMedChannel(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

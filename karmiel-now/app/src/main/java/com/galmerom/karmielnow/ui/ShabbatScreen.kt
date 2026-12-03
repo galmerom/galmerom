@@ -23,6 +23,7 @@ import com.galmerom.karmielnow.domain.asPlace
 import com.galmerom.karmielnow.domain.averagesOf
 import com.galmerom.karmielnow.domain.menuIsProcessing
 import com.galmerom.karmielnow.domain.ratingsFor
+import com.galmerom.karmielnow.domain.motzashPlaces
 import com.galmerom.karmielnow.domain.shabbatPlaces
 import com.galmerom.karmielnow.domain.sortTrucks
 import com.galmerom.karmielnow.domain.truckIsNew
@@ -51,7 +52,9 @@ fun ShabbatScreen(
     }
     val averages = averagesOf(state.ratings)
     val shown = shabbatPlaces(state.places, averages, now)
+    val motzash = motzashPlaces(state.places, averages, now)
     val shabbatTrucks = sortTrucks(trucksState.trucks.filter { it.openShabbat && truckVisible(it, now) })
+    val motzashTrucks = sortTrucks(trucksState.trucks.filter { it.openMotzash && truckVisible(it, now) })
     val truck = trucksState.trucks.firstOrNull { it.id == selectedTruck && selectedTruck.isNotEmpty() }
     val place = state.places.firstOrNull { it.id == selected && selected.isNotEmpty() }
     if (truck != null) {
@@ -121,6 +124,17 @@ fun ShabbatScreen(
                         photos = trucksModel,
                         onClick = { selectedTruck = item.id },
                     )
+                }
+                if (motzash.isNotEmpty() || motzashTrucks.isNotEmpty()) {
+                    item(key = "motzash-header") {
+                        Text("פתוח במוצאי שבת", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                    }
+                }
+                items(motzash, key = { "motzash:${it.id}" }) { item ->
+                    PlaceRow(item, averages[item.id], now, menuIsProcessing(item, state.pendingPlaces), email, state.uploadLabel, viewModel) { selected = item.id }
+                }
+                items(motzashTrucks, key = { "motzash-truck:${it.id}" }) { item ->
+                    TruckCard(item, now, trucksState.openedBaseline?.let { truckIsNew(item.firstSeen, it) } == true, menuIsProcessing(item.asPlace(), trucksState.pendingPlaces), email, trucksState.uploadLabel, trucksModel) { selectedTruck = item.id }
                 }
             }
         }

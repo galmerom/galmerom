@@ -353,6 +353,9 @@ fun PlaceRow(
 ) {
     FeedCard(highlighted = false, onClick = onClick) {
         Text(place.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+        if (place.town.isNotBlank()) {
+            Text(place.town, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
         MenuSourceMark(place.menuSource, showLabel = true)
         if (processing) {
             Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)

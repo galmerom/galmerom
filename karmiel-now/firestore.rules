@@ -5,6 +5,7 @@ rules_version = '2';
 // cursor/voice-notebook-1d97 or cursor/voice-notebook-a3c3, so nothing was added for it.
 // T-33 (02.12): kn_deals, kn_services, kn_info (family read); kn_med_requests/_images (Gal only).
 // R2 (03.12): kn_reviews + kn_review_images (family write, author-only edit/delete).
+// R5 (03.12): kn_med_* open to all family; kn_config (family read); kn_doc_requests (family create, own read).
 // kn_* matches are new. isFamily() is Gal, Sharon and daughter Ayelet (added 02.12). Other kids not listed yet.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -232,13 +233,10 @@ service cloud.firestore {
       allow delete: if isFamily() && resource.data.author_uid == request.auth.uid;
     }
 
-
-    // T-33 medicines: ONLY Gal may create and read requests (the grey icon in the app is display only;
-    // this is the real gate). No client update/delete. The box (admin) answers and deletes images.
+    // T-33 medicines; R5 (Gal 03.12): open to ALL family users (no grey icon, allowlist removed).
+    // No client update/delete. The box (admin) answers and deletes images.
     function isMedUser() {
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email in ['energy2@gmail.com'];
+      return isFamily();
     }
 
     match /kn_med_requests/{id} {
@@ -264,6 +262,32 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // R5 (Gal 03.12): app config (HOT card link, פיס text, card password hashes, webhook URLs,
+    // Maccabi specialty list). Family read; box writes with admin.
+    match /kn_config/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    // R5 doctor search (Gal 03.12): any family user creates a request and reads only their own.
+    // The bot (עוזר אישי, via kn_doc.py with admin creds) writes results. No client update/delete.
+    match /kn_doc_requests/{id} {
+      allow read: if isFamily() && resource.data.requester_uid == request.auth.uid;
+      allow create: if isFamily()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requester_uid == request.auth.uid
+        && request.resource.data.requester_email == request.auth.token.email
+        && request.resource.data.specialty_name is string && request.resource.data.specialty_name.size() <= 120
+        && request.resource.data.specialty_code is string && request.resource.data.specialty_code.size() <= 10
+        && request.resource.data.doctor_name is string && request.resource.data.doctor_name.size() <= 120
+        && (request.resource.data.specialty_name.size() > 0 || request.resource.data.doctor_name.size() > 0)
+        && request.resource.data.max_distance in ['near', 'medium', 'far']
+        && request.resource.data.pref in ['clinic', 'both']
+        && request.resource.data.until is string && request.resource.data.until.size() == 10;
+      allow update, delete: if false;
+    }
+
+
     match /kn_menu_upload_images/{id} {
       allow read: if isFamily();
       allow create: if isFamily()
@@ -271,6 +295,47 @@ service cloud.firestore {
         && request.resource.data.data_b64.size() < 1000000
         && request.resource.data.mime == 'image/jpeg';
       allow update, delete: if false;
+    }
+
+    // T-36 R3: client may only CREATE a tightly shaped error report. No client read/update/delete.
+    // The voice-notebook app (project bot-bekalut) has no Firebase Auth today, so create is
+    // unauthenticated but size- and shape-restricted. Admin (box) reads via vn_errors_read.py.
+    function validVnError(d) {
+      return d.keys().hasOnly([
+          'timestamp', 'app_version', 'exception_class', 'message', 'cause_chain',
+          'model_name', 'app_check_status', 'audio_bytes', 'audio_ms', 'hebrew_reason'
+        ])
+        && d.keys().hasAll([
+          'timestamp', 'app_version', 'exception_class', 'message', 'cause_chain',
+          'model_name', 'app_check_status', 'audio_bytes', 'audio_ms'
+        ])
+        && d.timestamp is timestamp
+        && d.app_version is string && d.app_version.size() > 0 && d.app_version.size() <= 40
+        && d.exception_class is string && d.exception_class.size() > 0 && d.exception_class.size() <= 200
+        && d.message is string && d.message.size() <= 1500
+        && d.cause_chain is string && d.cause_chain.size() <= 4000
+        && d.model_name is string && d.model_name.size() <= 80
+        && d.app_check_status is string && d.app_check_status.size() <= 80
+        && d.audio_bytes is int && d.audio_bytes >= 0 && d.audio_bytes <= 20000000
+        && d.audio_ms is int && d.audio_ms >= 0 && d.audio_ms <= 86400000
+        && (!('hebrew_reason' in d) || (d.hebrew_reason is string && d.hebrew_reason.size() <= 300));
+    }
+    match /vn_errors/{id} {
+      allow create: if validVnError(request.resource.data);
+      allow read, update, delete: if false;
+    }
+
+    // T-37: voice-notebook uploads its App Check DEBUG token once so Cody can register it
+    // (App Check debugTokens API from the box). Create-only; doc id should be the token itself.
+    match /vn_devices/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['token', 'app_version', 'created_at', 'device_model'])
+        && request.resource.data.keys().hasAll(['token', 'app_version', 'created_at'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() >= 30 && request.resource.data.token.size() <= 64
+        && request.resource.data.app_version is string && request.resource.data.app_version.size() <= 40
+        && request.resource.data.created_at is timestamp
+        && (!('device_model' in request.resource.data) || (request.resource.data.device_model is string && request.resource.data.device_model.size() <= 80));
+      allow read, update, delete: if false;
     }
   }
 }

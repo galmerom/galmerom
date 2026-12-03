@@ -19,6 +19,9 @@ data class CityService(
     val firstSeenAt: Long? = null,
     val noteHe: String? = null,
     val onDuty: Boolean = false,
+    val town: String = "",
+    val openMotzash: Boolean = false,
+    val photoUrl: String? = null,
 )
 
 fun parseService(id: String, raw: Map<String, Any?>): CityService? {
@@ -48,6 +51,9 @@ fun parseService(id: String, raw: Map<String, Any?>): CityService? {
         firstSeenAt = epochMillis(raw["first_seen_at"]),
         noteHe = asString(raw["note_he"]),
         onDuty = asBool(raw["on_duty"]) == true,
+        town = asString(raw["town"]).orEmpty(),
+        openMotzash = asBool(raw["open_motzash"]) == true,
+        photoUrl = asString(raw["photo_url"]),
     )
 }
 
@@ -105,4 +111,8 @@ fun shabbatUntilLabel(hours: List<TimeRange>, open24h: Boolean, hoursKnown: Bool
 
 fun shabbatServices(items: List<CityService>, kind: String): List<CityService> =
     items.filter { it.kind == kind && it.openShabbat && it.hoursKnown }
+        .sortedBy { it.distanceKm ?: Double.MAX_VALUE }
+
+fun motzashServices(items: List<CityService>, kind: String): List<CityService> =
+    items.filter { it.kind == kind && it.openMotzash && it.hoursKnown }
         .sortedBy { it.distanceKm ?: Double.MAX_VALUE }
