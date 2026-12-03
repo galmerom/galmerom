@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [CategoryEntity::class, IdeaEntity::class, ClipEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class NotebookDatabase : RoomDatabase() {
@@ -22,9 +22,15 @@ abstract class NotebookDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ideas ADD COLUMN suggestedCategory TEXT")
+            }
+        }
+
         fun create(context: Context): NotebookDatabase =
             Room.databaseBuilder(context, NotebookDatabase::class.java, "voice-notebook.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

@@ -12,4 +12,13 @@
     <string name="transcribing_text">שולח את ההקלטה לתמלול</string>
     <string name="mic_needed_title">צריך אישור מיקרופון</string>
     <string name="mic_needed_text">פתחו את פנקס רעיונות קולי ואשרו הקלטה</string>
+    <string name="suggested_category">%1$s (מוצע)</string>
+    <string name="new_category">+ קטגוריה חדשה</string>
+    <string name="new_category_title">קטגוריה חדשה</string>
+    <string name="delete_idea">מחיקה</string>
+    <string name="delete_idea_title">למחוק את הרעיון?</string>
+    <string name="delete_idea_body">הרעיון וההקלטות שלו יימחקו.</string>
+    <string name="delete_category">מחק קטגוריה</string>
+    <string name="delete_category_body">%1$d רעיונות יעברו ל«לא מסווג».</string>
+    <string name="cancel">ביטול</string>
 </resources>

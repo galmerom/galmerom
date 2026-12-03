@@ -5,6 +5,7 @@ import com.galmerom.voicenotebook.data.db.CategoryEntity
 import com.galmerom.voicenotebook.data.db.ClipEntity
 import com.galmerom.voicenotebook.data.db.IdeaEntity
 import com.galmerom.voicenotebook.data.db.NotebookDao
+import com.galmerom.voicenotebook.domain.CategoryInbox
 import com.galmerom.voicenotebook.domain.CategoryParsing
 import com.galmerom.voicenotebook.domain.TranscriptionRun
 import com.galmerom.voicenotebook.domain.IdeaStatus
@@ -33,19 +34,22 @@ class NotebookRepository(
     val ideas: Flow<List<IdeaEntity>> = dao.observeIdeas()
     val clips: Flow<List<ClipEntity>> = dao.observeClips()
 
-    suspend fun ensureDefaults() = gate.withLock {
-        if (dao.categories().isNotEmpty()) return@withLock
-        CategoryParsing.defaults.forEachIndexed { index, name ->
-            dao.upsertCategory(CategoryEntity(UUID.randomUUID().toString(), name, index))
-        }
-    }
+    suspend fun ensureDefaults() = gate.withLock { seedCategories() }
 
-    suspend fun createRecording(appendToIdeaId: String?): NewClip = gate.withLock {
-        if (dao.categories().isEmpty()) {
+    private suspend fun seedCategories() {
+        val existing = dao.categories()
+        if (existing.none { it.name == CategoryInbox.NAME }) {
+            dao.upsertCategory(CategoryEntity(UUID.randomUUID().toString(), CategoryInbox.NAME, CategoryInbox.SORT))
+        }
+        if (existing.isEmpty()) {
             CategoryParsing.defaults.forEachIndexed { index, name ->
                 dao.upsertCategory(CategoryEntity(UUID.randomUUID().toString(), name, index))
             }
         }
+    }
+
+    suspend fun createRecording(appendToIdeaId: String?): NewClip = gate.withLock {
+        seedCategories()
         val categories = dao.categories()
         val now = System.currentTimeMillis()
         val clipId = UUID.randomUUID().toString()
@@ -66,7 +70,7 @@ class NotebookRepository(
         } else {
             ideaId = UUID.randomUUID().toString()
             createdIdea = true
-            val categoryId = categories.firstOrNull { it.name == CategoryParsing.FALLBACK }?.id
+            val categoryId = categories.firstOrNull { it.name == CategoryInbox.NAME }?.id
                 ?: categories.first().id
             dao.upsertIdea(
                 IdeaEntity(
@@ -150,7 +154,8 @@ class NotebookRepository(
         val clips = dao.clipsFor(ideaId)
         val append = idea.transcript.isNotBlank() || clips.any { it.id != clipId && it.transcribed }
         val categories = dao.categories()
-        val matched = categories.firstOrNull { it.name == parsed.category }
+        val inbox = categories.firstOrNull { it.name == CategoryInbox.NAME }
+        val matched = categories.firstOrNull { it.name == parsed.category && it.name != CategoryInbox.NAME }
         val now = System.currentTimeMillis()
         val title = when {
             append -> idea.title
@@ -163,7 +168,7 @@ class NotebookRepository(
         } else {
             parsed.transcript
         }
-        val categoryId = if (!append && !idea.categoryTouched && matched != null) matched.id else idea.categoryId
+        val categoryId = if (idea.categoryTouched) idea.categoryId else inbox?.id ?: idea.categoryId
         val suggestion = if (idea.reminderAt == null && parsed.reminder != null) {
             parsed.reminder.toEpochMilli()
         } else {
@@ -179,6 +184,7 @@ class NotebookRepository(
                 pendingTranscription = stillPending,
                 transcriptionError = null,
                 summary = parsed.summary?.ifBlank { null } ?: idea.summary,
+                suggestedCategory = matched?.name ?: idea.suggestedCategory,
                 updatedAt = now,
             ),
         )
@@ -218,6 +224,7 @@ class NotebookRepository(
             idea.copy(
                 categoryId = categoryId,
                 categoryTouched = true,
+                suggestedCategory = null,
                 updatedAt = System.currentTimeMillis(),
             ),
         )
@@ -258,33 +265,51 @@ class NotebookRepository(
         dao.upsertIdea(idea.copy(suggestedReminderAt = null))
     }
 
-    suspend fun addCategory(name: String): Boolean = gate.withLock {
+    suspend fun addCategory(name: String): Boolean = createCategory(name) != null
+
+    suspend fun createCategory(name: String): String? = gate.withLock {
         val clean = name.trim()
-        if (clean.isEmpty()) return@withLock false
+        if (clean.isEmpty() || clean == CategoryInbox.NAME) return@withLock null
         val categories = dao.categories()
-        if (categories.any { it.name == clean }) return@withLock false
+        if (categories.any { it.name == clean }) return@withLock null
         val order = (categories.maxOfOrNull { it.sortOrder } ?: -1) + 1
-        dao.upsertCategory(CategoryEntity(UUID.randomUUID().toString(), clean, order))
-        true
+        val id = UUID.randomUUID().toString()
+        dao.upsertCategory(CategoryEntity(id, clean, order))
+        id
     }
 
     suspend fun renameCategory(id: String, name: String): Boolean = gate.withLock {
         val clean = name.trim()
-        if (clean.isEmpty()) return@withLock false
+        if (clean.isEmpty() || clean == CategoryInbox.NAME) return@withLock false
         val categories = dao.categories()
         if (categories.any { it.id != id && it.name == clean }) return@withLock false
         val current = categories.firstOrNull { it.id == id } ?: return@withLock false
+        if (current.name == CategoryInbox.NAME) return@withLock false
         dao.upsertCategory(current.copy(name = clean))
         true
     }
 
     suspend fun deleteCategory(id: String): Boolean = gate.withLock {
         val categories = dao.categories()
-        if (categories.size <= 1) return@withLock false
-        val target = categories.firstOrNull { it.id != id } ?: return@withLock false
-        dao.moveIdeas(id, target.id)
+        val inbox = categories.firstOrNull { it.name == CategoryInbox.NAME } ?: return@withLock false
+        val victim = categories.firstOrNull { it.id == id } ?: return@withLock false
+        if (victim.id == inbox.id) return@withLock false
+        val now = System.currentTimeMillis()
+        val placements = dao.ideas().map { CategoryInbox.Placement(it.id, it.categoryId) }
+        val moved = CategoryInbox.afterDelete(placements, deletedCategoryId = id, inboxId = inbox.id)
+        for (placement in moved) {
+            if (placement.categoryId != inbox.id) continue
+            val idea = dao.idea(placement.id) ?: continue
+            if (idea.categoryId == inbox.id) continue
+            dao.upsertIdea(idea.copy(categoryId = inbox.id, updatedAt = now))
+        }
         dao.deleteCategory(id)
         true
+    }
+
+    suspend fun deleteIdea(id: String) = gate.withLock {
+        dao.clipsFor(id).forEach { clip -> AudioFiles.file(context, clip.fileName).delete() }
+        dao.deleteIdea(id)
     }
 
     suspend fun setClipDriveId(clipId: String, driveFileId: String) = gate.withLock {
@@ -311,6 +336,7 @@ class NotebookRepository(
                     reminderAt = idea.reminderAt,
                     suggestedReminderAt = idea.suggestedReminderAt,
                     summary = idea.summary,
+                    suggestedCategory = idea.suggestedCategory,
                     clips = clipsByIdea[idea.id].orEmpty().map { clip ->
                         BackupClip(
                             id = clip.id,
@@ -367,6 +393,7 @@ class NotebookRepository(
                         reminderAt = remote.reminderAt,
                         suggestedReminderAt = remote.suggestedReminderAt,
                         summary = remote.summary,
+                        suggestedCategory = remote.suggestedCategory,
                         pendingTranscription = false,
                         transcriptionError = null,
                         categoryTouched = true,

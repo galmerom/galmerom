@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.galmerom.voicenotebook.domain.CategoryInbox
 import com.galmerom.voicenotebook.data.SettingsSnapshot
 import com.galmerom.voicenotebook.data.db.CategoryEntity
 import com.galmerom.voicenotebook.domain.Themes
@@ -69,11 +70,13 @@ fun CategoriesScreen(
         categories.sortedBy { it.sortOrder }.forEach { category ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(category.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                IconButton(onClick = {
-                    renameId = category.id
-                    renameText = category.name
-                }) { Icon(Icons.Filled.Edit, contentDescription = "שינוי שם") }
-                IconButton(onClick = { deleteId = category.id }) { Icon(Icons.Filled.Delete, contentDescription = "מחיקה") }
+                if (category.name != CategoryInbox.NAME) {
+                    IconButton(onClick = {
+                        renameId = category.id
+                        renameText = category.name
+                    }) { Icon(Icons.Filled.Edit, contentDescription = "שינוי שם") }
+                    IconButton(onClick = { deleteId = category.id }) { Icon(Icons.Filled.Delete, contentDescription = "מחיקה") }
+                }
             }
         }
     }
@@ -98,7 +101,7 @@ fun CategoriesScreen(
         AlertDialog(
             onDismissRequest = { deleteId = null },
             title = { Text("למחוק את הקטגוריה?") },
-            text = { Text("הרעיונות יעברו לקטגוריה אחרת.") },
+            text = { Text("הרעיונות יעברו ל«לא מסווג».") },
             confirmButton = {
                 TextButton(onClick = {
                     deleteId?.let(onDelete)

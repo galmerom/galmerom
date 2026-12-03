@@ -21,8 +21,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -49,7 +47,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.galmerom.voicenotebook.R
 import com.galmerom.voicenotebook.data.AudioFiles
 import com.galmerom.voicenotebook.domain.shouldShowSummary
 import com.galmerom.voicenotebook.data.db.CategoryEntity
@@ -82,6 +82,8 @@ fun IdeaScreen(
     onDismissSuggestion: () -> Unit,
     onRecord: () -> Unit,
     onRetry: () -> Unit,
+    onCreateCategory: (String) -> Unit = {},
+    onDelete: () -> Unit = {},
     onBack: () -> Unit,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -100,8 +102,8 @@ fun IdeaScreen(
             if (edited) onSave(title, transcript)
         }
     }
-    var menu by remember { mutableStateOf(false) }
     var bots by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     var showDate by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
     var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -138,18 +140,13 @@ fun IdeaScreen(
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("קטגוריה", style = MaterialTheme.typography.labelLarge)
-            OutlinedButton(onClick = { menu = true }) { Text(categoryName) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                categories.forEach { category ->
-                    DropdownMenuItem(
-                        text = { Text(category.name) },
-                        onClick = {
-                            menu = false
-                            onCategory(category.id)
-                        },
-                    )
-                }
-            }
+            CategoryPicker(
+                categories = categories,
+                selectedName = categoryName,
+                suggestion = idea.suggestedCategory,
+                onSelect = onCategory,
+                onCreate = onCreateCategory,
+            )
         }
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             IdeaStatus.entries.forEachIndexed { index, status ->
@@ -226,10 +223,34 @@ fun IdeaScreen(
             }
         }
         Button(onClick = { bots = true }, modifier = Modifier.fillMaxWidth()) { Text("שלח לבוט") }
+        Button(
+            onClick = { confirmDelete = true },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFC62828),
+                contentColor = Color.White,
+            ),
+        ) { Text(stringResource(R.string.delete_idea)) }
         idea.transcriptionError?.let { message ->
             Text(message, color = MaterialTheme.colorScheme.error)
             OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("נסה שוב") }
         }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.delete_idea_title)) },
+            text = { Text(stringResource(R.string.delete_idea_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDelete()
+                }) { Text(stringResource(R.string.delete_idea)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
     if (showDate) {
         DatePickerDialog(

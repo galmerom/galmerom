@@ -38,6 +38,7 @@ data class IdeaEntity(
     val transcriptionError: String?,
     val categoryTouched: Boolean,
     val summary: String? = null,
+    val suggestedCategory: String? = null,
 )
 
 @Entity(

@@ -17,6 +17,7 @@ import com.galmerom.voicenotebook.data.db.IdeaEntity
 import com.galmerom.voicenotebook.domain.IdeaStatus
 import com.galmerom.voicenotebook.record.RecordingService
 import com.galmerom.voicenotebook.record.RecordingSession
+import com.galmerom.voicenotebook.domain.CategoryInbox
 import com.galmerom.voicenotebook.work.BackupScheduler
 import com.galmerom.voicenotebook.work.TranscribeScheduler
 import com.google.android.gms.auth.api.identity.Identity
@@ -142,9 +143,39 @@ class NotebookViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun createCategoryFor(ideaId: String, name: String) {
+        viewModelScope.launch {
+            val created = repository.createCategory(name) ?: run {
+                message("אי אפשר להוסיף את הקטגוריה")
+                return@launch
+            }
+            repository.setCategory(ideaId, created)
+            BackupScheduler.enqueueSoon(voice)
+        }
+    }
+
+    fun deleteIdea(id: String) {
+        viewModelScope.launch {
+            clips.value.filter { it.ideaId == id }.forEach { clip ->
+                TranscribeScheduler.cancel(getApplication(), clip.id)
+            }
+            repository.deleteIdea(id)
+            BackupScheduler.enqueueSoon(voice)
+        }
+    }
+
     fun deleteCategory(id: String) {
         viewModelScope.launch {
-            if (!repository.deleteCategory(id)) message("חייבת להישאר קטגוריה אחת")
+            val category = categories.value.firstOrNull { it.id == id } ?: return@launch
+            if (category.name == CategoryInbox.NAME) {
+                message("אי אפשר למחוק את «לא מסווג»")
+                return@launch
+            }
+            if (!repository.deleteCategory(id)) {
+                message("אי אפשר למחוק את הקטגוריה")
+            } else {
+                BackupScheduler.enqueueSoon(voice)
+            }
         }
     }
 

@@ -290,6 +290,9 @@ private fun NotebookScaffold(
                             ideas,
                             onOpen = { nav.navigate(Routes.idea(it)) },
                             onRetry = viewModel::retryTranscription,
+                            onAssignCategory = viewModel::setCategory,
+                            onCreateCategory = viewModel::createCategoryFor,
+                            onDeleteCategory = viewModel::deleteCategory,
                         )
                     }
                     composable(Routes.ARCHIVE) {
@@ -335,6 +338,11 @@ private fun NotebookScaffold(
                                 onDismissSuggestion = { viewModel.dismissSuggestion(idea.id) },
                                 onRecord = { viewModel.toggleRecording(idea.id) },
                                 onRetry = { viewModel.retryTranscription(idea.id) },
+                                onCreateCategory = { viewModel.createCategoryFor(idea.id, it) },
+                                onDelete = {
+                                    viewModel.deleteIdea(idea.id)
+                                    nav.popBackStack()
+                                },
                                 onBack = { nav.popBackStack() },
                                 onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
                             )

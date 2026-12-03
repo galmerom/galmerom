@@ -3,7 +3,9 @@ package com.galmerom.voicenotebook.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,12 +19,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,17 +42,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.galmerom.voicenotebook.R
 import com.galmerom.voicenotebook.data.db.CategoryEntity
 import com.galmerom.voicenotebook.data.db.IdeaEntity
+import com.galmerom.voicenotebook.domain.CategoryInbox
 import com.galmerom.voicenotebook.domain.IdeaStatus
 import com.galmerom.voicenotebook.domain.IdeaSummary
 import com.galmerom.voicenotebook.domain.filterIdeas
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private data class Section(val id: String, val title: String, val ideas: List<IdeaEntity>)
+private data class Section(val id: String, val title: String, val ideas: List<IdeaEntity>, val locked: Boolean)
 
 private sealed interface RowItem {
     data class Header(val section: Section, val expanded: Boolean) : RowItem
@@ -59,12 +68,17 @@ fun MainScreen(
     ideas: List<IdeaEntity>,
     onOpen: (String) -> Unit,
     onRetry: (String) -> Unit = {},
+    onAssignCategory: (String, String) -> Unit = { _, _ -> },
+    onCreateCategory: (String, String) -> Unit = { _, _ -> },
+    onDeleteCategory: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var query by remember { mutableStateOf("") }
     var collapsed by remember { mutableStateOf(setOf<String>()) }
     var highlighted by remember { mutableStateOf<String?>(null) }
     var pendingScroll by remember { mutableStateOf<String?>(null) }
+    var deleteSection by remember { mutableStateOf<Section?>(null) }
+    val inboxId = categories.firstOrNull { it.name == CategoryInbox.NAME }?.id
     val sections = remember(categories, ideas, query) { buildSections(categories, ideas, query) }
     val rows = remember(sections, collapsed) { flatten(sections, collapsed) }
     val listState = rememberLazyListState()
@@ -76,7 +90,11 @@ fun MainScreen(
     LaunchedEffect(newIds) {
         if (newIds.isEmpty() || query.isNotBlank()) return@LaunchedEffect
         val target = ideas.firstOrNull { it.id == newIds.first() } ?: return@LaunchedEffect
-        val sectionId = if (target.isTranscribing()) "pending" else target.categoryId
+        val sectionId = if (target.categoryId == inboxId || categories.none { it.id == target.categoryId }) {
+            inboxId ?: target.categoryId
+        } else {
+            target.categoryId
+        }
         collapsed = collapsed - sectionId
         pendingScroll = target.id
     }
@@ -125,20 +143,46 @@ fun MainScreen(
                         }
                     }) { row ->
                         when (row) {
-                            is RowItem.Header -> SectionHeader(row.section, row.expanded) {
-                                collapsed = if (row.section.id in collapsed) collapsed - row.section.id else collapsed + row.section.id
-                            }
+                            is RowItem.Header -> SectionHeader(
+                                section = row.section,
+                                expanded = row.expanded,
+                                onClick = {
+                                    collapsed = if (row.section.id in collapsed) collapsed - row.section.id else collapsed + row.section.id
+                                },
+                                onLongClick = if (row.section.locked) null else ({ deleteSection = row.section }),
+                            )
                             is RowItem.Card -> IdeaCard(
                                 idea = row.idea,
                                 highlighted = highlighted == row.idea.id,
                                 onClick = { onOpen(row.idea.id) },
                                 onRetry = { onRetry(row.idea.id) },
+                                showCategory = row.idea.categoryId == inboxId || categories.none { it.id == row.idea.categoryId },
+                                categories = categories,
+                                suggestion = row.idea.suggestedCategory,
+                                onCategory = { onAssignCategory(row.idea.id, it) },
+                                onCreateCategory = { onCreateCategory(row.idea.id, it) },
                             )
                         }
                     }
                 }
             }
         }
+    }
+    deleteSection?.let { section ->
+        AlertDialog(
+            onDismissRequest = { deleteSection = null },
+            title = { Text(stringResource(R.string.delete_category)) },
+            text = { Text(stringResource(R.string.delete_category_body, ideas.count { it.categoryId == section.id })) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteCategory(section.id)
+                    deleteSection = null
+                }) { Text(stringResource(R.string.delete_idea)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteSection = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
 }
 
@@ -214,11 +258,21 @@ private fun BoxWithJump(
 }
 
 @Composable
-private fun SectionHeader(section: Section, expanded: Boolean, onClick: () -> Unit) {
+private fun SectionHeader(
+    section: Section,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val click = if (onLongClick == null) {
+        Modifier.clickable(onClick = onClick)
+    } else {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(click)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -241,6 +295,11 @@ private fun IdeaCard(
     highlighted: Boolean,
     onClick: () -> Unit,
     onRetry: () -> Unit = {},
+    showCategory: Boolean = false,
+    categories: List<CategoryEntity> = emptyList(),
+    suggestion: String? = null,
+    onCategory: (String) -> Unit = {},
+    onCreateCategory: (String) -> Unit = {},
 ) {
     val container by animateColorAsState(
         targetValue = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
@@ -271,23 +330,109 @@ private fun IdeaCard(
                 Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = onRetry) { Text("נסה שוב") }
             }
+            if (showCategory) {
+                CategoryPicker(
+                    categories = categories,
+                    selectedName = categories.firstOrNull { it.id == idea.categoryId }?.name ?: CategoryInbox.NAME,
+                    suggestion = suggestion,
+                    onSelect = onCategory,
+                    onCreate = onCreateCategory,
+                )
+            }
         }
+    }
+}
+
+@Composable
+fun CategoryPicker(
+    categories: List<CategoryEntity>,
+    selectedName: String,
+    suggestion: String?,
+    onSelect: (String) -> Unit,
+    onCreate: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    val suggested = categories.firstOrNull { it.name == suggestion && it.name != CategoryInbox.NAME }
+    val ordered = categories
+        .filter { it.id != suggested?.id }
+        .sortedWith(compareBy<CategoryEntity>({ it.name != CategoryInbox.NAME }, { it.sortOrder }))
+    Box(modifier) {
+        OutlinedButton(onClick = { open = true }) { Text(selectedName) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (suggested != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.suggested_category, suggested.name)) },
+                    onClick = {
+                        open = false
+                        onSelect(suggested.id)
+                    },
+                )
+            }
+            ordered.forEach { category ->
+                DropdownMenuItem(
+                    text = { Text(category.name) },
+                    onClick = {
+                        open = false
+                        onSelect(category.id)
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.new_category)) },
+                onClick = {
+                    open = false
+                    draft = ""
+                    naming = true
+                },
+            )
+        }
+    }
+    if (naming) {
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text(stringResource(R.string.new_category_title)) },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.new_category_title)) },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    naming = false
+                    onCreate(draft)
+                }) { Text(stringResource(R.string.new_category_title)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { naming = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
 }
 
 private fun buildSections(categories: List<CategoryEntity>, ideas: List<IdeaEntity>, query: String): List<Section> {
     val visibleIds = filterIdeas(ideas.map { it.toSummary() }, query, archive = false).map { it.id }.toSet()
     val visible = ideas.filter { it.id in visibleIds }.sortedByDescending { it.createdAt }
-    val pending = visible.filter { it.isTranscribing() }
-    val rest = visible.filter { !it.isTranscribing() }
-    val sections = mutableListOf<Section>()
-    if (pending.isNotEmpty()) sections += Section("pending", "בתמלול", pending)
-    for (category in categories.sortedBy { it.sortOrder }) {
-        val rows = rest.filter { it.categoryId == category.id }
-        if (query.isNotBlank() && rows.isEmpty()) continue
-        sections += Section(category.id, category.name, rows)
+    val ordered = categories.sortedWith(compareBy<CategoryEntity>({ it.name != CategoryInbox.NAME }, { it.sortOrder }))
+    val known = ordered.map { it.id }.toSet()
+    val inboxId = ordered.firstOrNull { it.name == CategoryInbox.NAME }?.id
+    return ordered.mapNotNull { category ->
+        val rows = if (category.id == inboxId) {
+            visible.filter { it.categoryId == category.id || it.categoryId !in known }
+        } else {
+            visible.filter { it.categoryId == category.id }
+        }
+        if (query.isNotBlank() && rows.isEmpty()) {
+            null
+        } else {
+            Section(category.id, category.name, rows, locked = category.name == CategoryInbox.NAME)
+        }
     }
-    return sections
 }
 
 private fun flatten(sections: List<Section>, collapsed: Set<String>): List<RowItem> = buildList {
