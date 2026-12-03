@@ -53,6 +53,10 @@
             android:foregroundServiceType="microphone|shortService" />
 
         <receiver
+            android:name=".widget.WidgetToggleReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.RecordWidgetReceiver"
             android:exported="true"
             android:label="@string/widget_name">

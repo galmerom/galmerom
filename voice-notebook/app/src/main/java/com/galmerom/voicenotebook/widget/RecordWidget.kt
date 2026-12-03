@@ -2,7 +2,9 @@ package com.galmerom.voicenotebook.widget
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.compose.ui.graphics.Color
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -15,7 +17,7 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionStartService
+import androidx.glance.appwidget.action.actionSendBroadcast
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -43,8 +45,7 @@ class RecordWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val session = RecordingSession.state.value
-        val action = if (session.active) RecordingService.ACTION_STOP else RecordingService.ACTION_START
-        val intent = Intent(context, RecordingService::class.java).apply { this.action = action }
+        val toggle = Intent(context, WidgetToggleReceiver::class.java)
         val label = if (session.active) {
             RecordingSession.formatElapsed(session.startedAt, System.currentTimeMillis())
         } else {
@@ -57,7 +58,7 @@ class RecordWidget : GlanceAppWidget() {
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .background(ColorProvider(background))
-                    .clickable(actionStartService(intent, isForegroundService = true))
+                    .clickable(actionSendBroadcast(toggle))
                     .padding(4.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -91,4 +92,18 @@ class RecordWidget : GlanceAppWidget() {
 
 class RecordWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = RecordWidget()
+}
+
+class WidgetToggleReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val active = RecordingSession.state.value.active
+        val next = if (active) RecordingService.ACTION_STOP else RecordingService.ACTION_START
+        Log.i("VoiceNotebook", "widget tap active=$active next=$next")
+        val service = Intent(context, RecordingService::class.java).setAction(next)
+        try {
+            ContextCompat.startForegroundService(context, service)
+        } catch (error: Throwable) {
+            Log.w("VoiceNotebook", "widget service start failed: ${error.javaClass.simpleName}")
+        }
+    }
 }

@@ -157,8 +157,11 @@ class NotebookViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun retryTranscription(ideaId: String) {
-        clips.value.filter { it.ideaId == ideaId && !it.transcribed }.forEach { clip ->
-            TranscribeScheduler.enqueue(getApplication(), ideaId, clip.id, replace = true)
+        viewModelScope.launch {
+            repository.prepareRetry(ideaId)
+            clips.value.filter { it.ideaId == ideaId && !it.transcribed }.forEach { clip ->
+                TranscribeScheduler.enqueue(getApplication(), ideaId, clip.id, replace = true)
+            }
         }
     }
 

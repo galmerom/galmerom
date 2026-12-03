@@ -8,8 +8,8 @@ import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.domain.CategoryParsing
 import com.galmerom.voicenotebook.domain.TranscriptionFailure
 import com.galmerom.voicenotebook.domain.classifyTranscriptionError
-import com.galmerom.voicenotebook.domain.transcriptionMessage
 import com.galmerom.voicenotebook.domain.transcriptionRetries
+import com.galmerom.voicenotebook.domain.transcriptionScreenText
 import com.galmerom.voicenotebook.record.AppNotifications
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
@@ -37,32 +37,41 @@ class GeminiTranscriber(
 ) {
     private val gate = Mutex()
 
-    suspend fun transcribeClip(ideaId: String, clipId: String): TranscribeOutcome = gate.withLock {
-        val clip = repository.clip(clipId) ?: return@withLock TranscribeOutcome.Permanent
-        if (clip.transcribed) return@withLock TranscribeOutcome.Done
+    suspend fun transcribeClip(ideaId: String, clipId: String): TranscribeOutcome = try {
+        gate.withLock { transcribeLocked(ideaId, clipId) }
+    } catch (error: Throwable) {
+        logChain(error)
+        fail(ideaId, classifyTranscriptionError(error), error, 0L)
+        TranscribeOutcome.Retry
+    }
+
+    private suspend fun transcribeLocked(ideaId: String, clipId: String): TranscribeOutcome {
+        val clip = repository.clip(clipId) ?: return TranscribeOutcome.Permanent
+        if (clip.transcribed) return TranscribeOutcome.Done
         val file = AudioFiles.file(context, clip.fileName)
         if (!file.isFile) {
-            fail(ideaId, TranscriptionFailure.MISSING_FILE)
-            return@withLock TranscribeOutcome.Permanent
+            fail(ideaId, TranscriptionFailure.MISSING_FILE, null, 0L)
+            return TranscribeOutcome.Permanent
         }
-        if (file.length() > MAX_INLINE_BYTES) {
-            fail(ideaId, TranscriptionFailure.TOO_LARGE)
-            return@withLock TranscribeOutcome.Permanent
+        val audioBytes = file.length()
+        if (audioBytes > MAX_INLINE_BYTES) {
+            fail(ideaId, TranscriptionFailure.TOO_LARGE, null, audioBytes)
+            return TranscribeOutcome.Permanent
         }
         if (!online()) {
-            fail(ideaId, TranscriptionFailure.OFFLINE)
-            return@withLock TranscribeOutcome.Retry
+            fail(ideaId, TranscriptionFailure.OFFLINE, null, audioBytes)
+            return TranscribeOutcome.Retry
         }
         val categories = repository.categoryNames().ifEmpty { CategoryParsing.defaults }
-        return@withLock try {
+        return try {
             val text = request(file.readBytes(), categories)
             if (text.isBlank()) {
-                fail(ideaId, TranscriptionFailure.EMPTY)
-                return@withLock TranscribeOutcome.Retry
+                fail(ideaId, TranscriptionFailure.EMPTY, null, audioBytes)
+                return TranscribeOutcome.Retry
             }
             val parsed = CategoryParsing.parse(text, categories)
             if (parsed == null) {
-                fail(ideaId, TranscriptionFailure.UNPARSABLE)
+                fail(ideaId, TranscriptionFailure.UNPARSABLE, null, audioBytes)
                 TranscribeOutcome.Retry
             } else {
                 repository.applyTranscription(ideaId, clipId, parsed)
@@ -70,18 +79,37 @@ class GeminiTranscriber(
                 if (!stillPending) notifyOutcome(ideaId, "התמלול מוכן")
                 TranscribeOutcome.Done
             }
-        } catch (error: Exception) {
-            Log.w(TAG, "transcription failed: ${error.javaClass.simpleName}")
+        } catch (error: Throwable) {
+            logChain(error)
             val failure = classifyTranscriptionError(error)
-            fail(ideaId, failure)
+            fail(ideaId, failure, error, audioBytes)
             if (transcriptionRetries(failure)) TranscribeOutcome.Retry else TranscribeOutcome.Permanent
         }
     }
 
-    private suspend fun fail(ideaId: String, failure: TranscriptionFailure) {
+    private suspend fun fail(
+        ideaId: String,
+        failure: TranscriptionFailure,
+        error: Throwable?,
+        audioBytes: Long,
+    ) {
+        val screen = transcriptionScreenText(failure, error?.javaClass?.simpleName)
         val pending = transcriptionRetries(failure)
-        repository.markTranscriptionProblem(ideaId, transcriptionMessage(failure), pending)
-        if (!pending) notifyOutcome(ideaId, transcriptionMessage(failure))
+        repository.markTranscriptionProblem(ideaId, screen, pending)
+        ErrorReporter(context).report(
+            failure = failure,
+            error = error,
+            audioBytes = audioBytes,
+            hebrewReason = screen,
+        )
+        if (!pending) notifyOutcome(ideaId, screen)
+    }
+
+    private fun logChain(error: Throwable) {
+        val chain = generateSequence(error) { it.cause }.take(6).joinToString(" <- ") {
+            "${it.javaClass.simpleName}: ${it.message.orEmpty()}"
+        }
+        Log.w(TAG, chain)
     }
 
     private suspend fun notifyOutcome(ideaId: String, body: String) {

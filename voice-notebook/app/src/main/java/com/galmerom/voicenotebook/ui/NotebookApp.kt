@@ -312,6 +312,7 @@ private fun NotebookScaffold(
                                 onDismissSuggestion = { viewModel.dismissSuggestion(idea.id) },
                                 onRecord = { viewModel.toggleRecording(idea.id) },
                                 onRetry = { viewModel.retryTranscription(idea.id) },
+                                onBack = { nav.popBackStack() },
                                 onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
                             )
                         }

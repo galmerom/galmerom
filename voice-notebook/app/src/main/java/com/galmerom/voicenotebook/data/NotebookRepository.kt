@@ -170,6 +170,17 @@ class NotebookRepository(
         dao.upsertClip(clip.copy(transcribed = true))
     }
 
+    suspend fun prepareRetry(ideaId: String) = gate.withLock {
+        val idea = dao.idea(ideaId) ?: return@withLock
+        dao.upsertIdea(
+            idea.copy(
+                transcriptionError = null,
+                pendingTranscription = true,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
     suspend fun markTranscriptionProblem(ideaId: String, message: String, pending: Boolean) = gate.withLock {
         val idea = dao.idea(ideaId) ?: return@withLock
         dao.upsertIdea(idea.copy(transcriptionError = message, pendingTranscription = pending))

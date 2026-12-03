@@ -39,6 +39,7 @@ class RecordingService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        android.util.Log.i("VoiceNotebook", "onStartCommand action=${intent?.action}")
         AppNotifications.ensure(this)
         when (intent?.action) {
             ACTION_STOP -> {

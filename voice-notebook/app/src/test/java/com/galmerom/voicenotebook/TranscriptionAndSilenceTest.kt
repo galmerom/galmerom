@@ -6,6 +6,7 @@ import com.galmerom.voicenotebook.domain.classifyTranscriptionError
 import com.galmerom.voicenotebook.domain.shouldShowSummary
 import com.galmerom.voicenotebook.domain.transcriptionMessage
 import com.galmerom.voicenotebook.domain.transcriptionRetries
+import com.galmerom.voicenotebook.domain.transcriptionScreenText
 import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,6 +23,31 @@ class TranscriptionAndSilenceTest {
         assertTrue(transcriptionMessage(TranscriptionFailure.OFFLINE).contains("אין חיבור"))
         assertFalse(transcriptionRetries(TranscriptionFailure.MISSING_FILE))
         assertTrue(transcriptionRetries(TranscriptionFailure.OTHER))
+    }
+
+    @Test
+    fun genericFailureIncludesExceptionClass() {
+        val error = RuntimeException("something else")
+        val failure = classifyTranscriptionError(error)
+        assertEquals(TranscriptionFailure.OTHER, failure)
+        val text = transcriptionScreenText(failure, error.javaClass.simpleName)
+        assertTrue(text.contains("RuntimeException"))
+        assertTrue(text.contains("התמלול"))
+        assertTrue(text != transcriptionMessage(TranscriptionFailure.OTHER))
+    }
+
+    @Test
+    fun permissionDeniedAnd403AreAppCheck() {
+        assertEquals(TranscriptionFailure.APP_CHECK, classifyTranscriptionError(RuntimeException("PERMISSION_DENIED")))
+        assertEquals(TranscriptionFailure.APP_CHECK, classifyTranscriptionError(IllegalStateException("HTTP 403")))
+    }
+
+    @Test
+    fun throwableSubclassIsMappedWithItsClassName() {
+        val error = SampleFailure()
+        val text = transcriptionScreenText(classifyTranscriptionError(error), error.javaClass.simpleName)
+        assertTrue(text.contains("SampleFailure"))
+        assertTrue(text.contains("·"))
     }
 
     @Test
@@ -44,3 +70,5 @@ class TranscriptionAndSilenceTest {
         assertTrue(shouldShowSummary("סיכום", "קצר", 960_000))
     }
 }
+
+private class SampleFailure : Error("boom")
