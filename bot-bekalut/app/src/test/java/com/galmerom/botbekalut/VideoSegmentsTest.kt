@@ -56,6 +56,36 @@ class VideoSegmentsTest {
     }
 
     @Test
+    fun imageAndVideoMarkersStayInDocumentOrder() {
+        val content = "פתיח\n<!--IMG:1-->\nאמצע\n<!--VIDEO:1-->\nסוף"
+        val segments = splitByVideoMarkers(content, videoCount = 1, imageCount = 1)
+        assertEquals(
+            listOf(
+                VideoSegment.Text("פתיח"),
+                VideoSegment.Image(0),
+                VideoSegment.Text("אמצע"),
+                VideoSegment.Video(0),
+                VideoSegment.Text("סוף"),
+            ),
+            segments,
+        )
+        val unmarked = splitByVideoMarkers("רק טקסט", videoCount = 1, imageCount = 1)
+        assertTrue(unmarked.none { it is VideoSegment.Image })
+        assertEquals(listOf(0), unmarked.filterIsInstance<VideoSegment.Video>().map { it.index })
+        val dropped = splitByVideoMarkers("לפני\n<!--IMG:9-->\nאחרי", videoCount = 0, imageCount = 1)
+        assertEquals(listOf("לפני", "אחרי"), dropped.filterIsInstance<VideoSegment.Text>().map { it.markdown })
+        assertTrue(dropped.none { it is VideoSegment.Image })
+        val mixed = "שורה\r\n<!--IMG:1-->\r\n<!--VIDEO:1-->\r\nסוף"
+        assertEquals("שורה\nסוף", stripVideoMarkers(mixed))
+        assertFalse(stripVideoMarkers(mixed).contains("IMG"))
+        assertFalse(stripVideoMarkers(mixed).contains("VIDEO"))
+        val crlf = splitByVideoMarkers("חלק\r\n<!--IMG:1-->\r\nהמשך", videoCount = 0, imageCount = 1)
+        assertEquals(VideoSegment.Text("חלק"), crlf[0])
+        assertEquals(VideoSegment.Image(0), crlf[1])
+        assertEquals(VideoSegment.Text("המשך"), crlf[2])
+    }
+
+    @Test
     fun directUrlsAndDisplayNames() {
         assertTrue(isDirectVideo("https://cdn.example.com/a.mp4"))
         assertTrue(isDirectVideo("https://cdn.example.com/a.webm?x=1"))

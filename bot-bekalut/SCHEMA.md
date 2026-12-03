@@ -19,7 +19,7 @@ Fields:
 - `routineName` (string, required): the human title, used as the sticky heading.
 - `publishedAt` (timestamp, required).
 - `content` (string, required): markdown / chat body.
-- `images` (array of maps, optional): `{ "url": string, "alt": string }`.
+- `images` (array of maps, optional): `{ "url": string, "alt": string }`. A line `<!--IMG:n-->` in `content` (1-based into `images`) places image n at that point; images with no marker are shown after the text (and after leftover videos); out-of-range markers are ignored; old documents without markers render as before.
 - `sourceMessageId` (string, optional): id in the originating chat, if any, for de-duplication.
 - `video_url` (string, optional): https link only. A direct file (`.mp4`, `.webm`, `.m3u8`, `.mov`) plays in the app. Any other link (YouTube, an X status page) keeps the thumbnail and opens with `ACTION_VIEW`. YouTube thumbnails use `https://img.youtube.com/vi/{id}/hqdefault.jpg` when the id can be derived. When `videos` is present this field mirrors the first video's `page_url` or `url` so older builds still have a link.
 - `videos` (array of maps, optional): `{ url, drive_id, page_url, thumb_url, name }`. A line `<!--VIDEO:n-->` in `content` (1-based) places video n at that point. Videos with no marker are shown after the text. A URL ending in `.mp4`, `.webm`, `.m3u8`, or `.mov` plays in-app after a tap; other links use the thumbnail card. The app does not download Drive files. Old documents with only `video_url` render as before.

@@ -512,9 +512,10 @@ private fun MessageBubble(
     )
     val visibleContent = remember(message.content) { stripVideoMarkers(message.content) }
     val plain = remember(visibleContent, message.images) { messagePlainText(message.copy(content = visibleContent)) }
-    val segments = remember(message.content, message.videos.size) {
-        splitByVideoMarkers(message.content, message.videos.size)
+    val segments = remember(message.content, message.videos.size, message.images.size) {
+        splitByVideoMarkers(message.content, message.videos.size, message.images.size)
     }
+    val usedImageIndexes = segments.mapNotNull { (it as? VideoSegment.Image)?.index }.toSet()
     val selectionState = rememberSelectionState()
     val inlineImages = remember(message.content) {
         parseMarkdown(message.content).filterIsInstance<Block.Image>().map { it.url }.toSet()
@@ -596,9 +597,21 @@ private fun MessageBubble(
                                 if (link.isNotBlank()) VideoPreview(link)
                             }
                         }
+                        is VideoSegment.Image -> {
+                            val image = message.images.getOrNull(segment.index) ?: return@forEach
+                            if (image.url.isNotBlank()) {
+                                ChatImage(
+                                    url = image.url,
+                                    alt = image.alt,
+                                    onClick = { onImage(image.alt, image.url) },
+                                )
+                            }
+                        }
                     }
                 }
-                message.images.filter { it.url.isNotBlank() && it.url !in inlineImages }.forEach { image ->
+                message.images.filterIndexed { index, image ->
+                    index !in usedImageIndexes && image.url.isNotBlank() && image.url !in inlineImages
+                }.forEach { image ->
                     ChatImage(url = image.url, alt = image.alt, onClick = { onImage(image.alt, image.url) })
                 }
             }
