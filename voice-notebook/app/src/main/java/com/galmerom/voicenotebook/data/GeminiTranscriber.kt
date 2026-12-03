@@ -1,12 +1,16 @@
 package com.galmerom.voicenotebook.data
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
 import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.domain.CategoryParsing
+import com.galmerom.voicenotebook.domain.EmptyRecording
+import com.galmerom.voicenotebook.domain.RecordingFile
 import com.galmerom.voicenotebook.domain.TranscriptionFailure
+import com.galmerom.voicenotebook.domain.TranscriptionRun
 import com.galmerom.voicenotebook.domain.classifyTranscriptionError
 import com.galmerom.voicenotebook.domain.transcriptionRetries
 import com.galmerom.voicenotebook.domain.transcriptionScreenText
@@ -21,9 +25,15 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import android.app.NotificationManager
+import java.io.File
 import java.time.Instant
+import java.util.concurrent.TimeoutException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 
 enum class TranscribeOutcome {
     Done,
@@ -39,10 +49,13 @@ class GeminiTranscriber(
 
     suspend fun transcribeClip(ideaId: String, clipId: String): TranscribeOutcome = try {
         gate.withLock { transcribeLocked(ideaId, clipId) }
+    } catch (error: TimeoutCancellationException) {
+        giveUp(ideaId, TranscriptionRun.TIMED_OUT, error, 0L, 0L)
+        TranscribeOutcome.Permanent
     } catch (error: Throwable) {
         logChain(error)
-        fail(ideaId, classifyTranscriptionError(error), error, 0L)
-        TranscribeOutcome.Retry
+        fail(ideaId, classifyTranscriptionError(error), error, 0L, 0L)
+        TranscribeOutcome.Permanent
     }
 
     private suspend fun transcribeLocked(ideaId: String, clipId: String): TranscribeOutcome {
@@ -50,41 +63,84 @@ class GeminiTranscriber(
         if (clip.transcribed) return TranscribeOutcome.Done
         val file = AudioFiles.file(context, clip.fileName)
         if (!file.isFile) {
-            fail(ideaId, TranscriptionFailure.MISSING_FILE, null, 0L)
+            fail(ideaId, TranscriptionFailure.MISSING_FILE, null, 0L, 0L)
             return TranscribeOutcome.Permanent
         }
         val audioBytes = file.length()
+        val audioMs = audioDurationMs(file)
+        if (RecordingFile.isEmpty(audioBytes, audioMs)) {
+            repository.markTranscriptionProblem(ideaId, RecordingFile.EMPTY_MESSAGE, pending = false)
+            ErrorReporter(context).report(
+                failure = TranscriptionFailure.OTHER,
+                error = EmptyRecording(),
+                audioBytes = audioBytes,
+                audioMs = audioMs,
+                hebrewReason = RecordingFile.EMPTY_MESSAGE,
+            )
+            notifyOutcome(ideaId, RecordingFile.EMPTY_MESSAGE)
+            return TranscribeOutcome.Permanent
+        }
         if (audioBytes > MAX_INLINE_BYTES) {
-            fail(ideaId, TranscriptionFailure.TOO_LARGE, null, audioBytes)
+            fail(ideaId, TranscriptionFailure.TOO_LARGE, null, audioBytes, audioMs)
             return TranscribeOutcome.Permanent
         }
         if (!online()) {
-            fail(ideaId, TranscriptionFailure.OFFLINE, null, audioBytes)
-            return TranscribeOutcome.Retry
+            fail(ideaId, TranscriptionFailure.OFFLINE, null, audioBytes, audioMs)
+            return TranscribeOutcome.Permanent
         }
         val categories = repository.categoryNames().ifEmpty { CategoryParsing.defaults }
+        val watch = (context.applicationContext as? VoiceNotebookApp)?.scope?.launch {
+            delay(TranscriptionRun.TIMEOUT_MS)
+            val idea = repository.idea(ideaId) ?: return@launch
+            if (TranscriptionRun.isTranscribing(idea.pendingTranscription, idea.transcriptionError)) {
+                giveUp(
+                    ideaId,
+                    TranscriptionRun.TIMED_OUT,
+                    TimeoutException("transcription timed out"),
+                    audioBytes,
+                    audioMs,
+                )
+            }
+        }
         return try {
-            val text = request(file.readBytes(), categories)
+            val text = withTimeout(TranscriptionRun.TIMEOUT_MS) { request(file.readBytes(), categories) }
             if (text.isBlank()) {
-                fail(ideaId, TranscriptionFailure.EMPTY, null, audioBytes)
-                return TranscribeOutcome.Retry
+                fail(ideaId, TranscriptionFailure.EMPTY, null, audioBytes, audioMs)
+                return TranscribeOutcome.Permanent
             }
             val parsed = CategoryParsing.parse(text, categories)
             if (parsed == null) {
-                fail(ideaId, TranscriptionFailure.UNPARSABLE, null, audioBytes)
-                TranscribeOutcome.Retry
+                fail(ideaId, TranscriptionFailure.UNPARSABLE, null, audioBytes, audioMs)
+                TranscribeOutcome.Permanent
             } else {
                 repository.applyTranscription(ideaId, clipId, parsed)
                 val stillPending = repository.idea(ideaId)?.pendingTranscription == true
                 if (!stillPending) notifyOutcome(ideaId, "התמלול מוכן")
                 TranscribeOutcome.Done
             }
+        } catch (error: TimeoutCancellationException) {
+            giveUp(ideaId, TranscriptionRun.TIMED_OUT, error, audioBytes, audioMs)
+            TranscribeOutcome.Permanent
         } catch (error: Throwable) {
             logChain(error)
             val failure = classifyTranscriptionError(error)
-            fail(ideaId, failure, error, audioBytes)
-            if (transcriptionRetries(failure)) TranscribeOutcome.Retry else TranscribeOutcome.Permanent
+            fail(ideaId, failure, error, audioBytes, audioMs)
+            TranscribeOutcome.Permanent
+        } finally {
+            watch?.cancel()
         }
+    }
+
+    private suspend fun giveUp(ideaId: String, message: String, error: Throwable, audioBytes: Long, audioMs: Long) {
+        repository.markTranscriptionProblem(ideaId, message, pending = false)
+        ErrorReporter(context).report(
+            failure = TranscriptionFailure.OTHER,
+            error = error,
+            audioBytes = audioBytes,
+            audioMs = audioMs,
+            hebrewReason = message,
+        )
+        notifyOutcome(ideaId, message)
     }
 
     private suspend fun fail(
@@ -92,6 +148,7 @@ class GeminiTranscriber(
         failure: TranscriptionFailure,
         error: Throwable?,
         audioBytes: Long,
+        audioMs: Long,
     ) {
         val screen = transcriptionScreenText(failure, error?.javaClass?.simpleName)
         repository.markTranscriptionProblem(ideaId, screen, pending = false)
@@ -99,7 +156,7 @@ class GeminiTranscriber(
             failure = failure,
             error = error,
             audioBytes = audioBytes,
-            audioMs = 0L,
+            audioMs = audioMs,
             hebrewReason = screen,
         )
         if (!transcriptionRetries(failure)) notifyOutcome(ideaId, screen)
@@ -162,6 +219,18 @@ class GeminiTranscriber(
             },
         )
         return response.text.orEmpty()
+    }
+
+    private fun audioDurationMs(file: File): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (_: Throwable) {
+            0L
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     private fun online(): Boolean {

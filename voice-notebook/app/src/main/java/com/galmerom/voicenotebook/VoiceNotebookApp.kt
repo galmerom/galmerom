@@ -57,8 +57,9 @@ class VoiceNotebookApp : Application() {
             reminders.rescheduleAll()
             BackupScheduler.ensurePeriodic(this@VoiceNotebookApp)
             repository.untranscribed().forEach { clip ->
-                TranscribeScheduler.enqueue(this@VoiceNotebookApp, clip.ideaId, clip.id)
+                TranscribeScheduler.cancel(this@VoiceNotebookApp, clip.id)
             }
+            repository.failInterruptedTranscriptions()
         }
     }
 

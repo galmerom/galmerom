@@ -6,6 +6,7 @@ import com.galmerom.voicenotebook.data.db.ClipEntity
 import com.galmerom.voicenotebook.data.db.IdeaEntity
 import com.galmerom.voicenotebook.data.db.NotebookDao
 import com.galmerom.voicenotebook.domain.CategoryParsing
+import com.galmerom.voicenotebook.domain.TranscriptionRun
 import com.galmerom.voicenotebook.domain.IdeaStatus
 import com.galmerom.voicenotebook.domain.ParsedClassification
 import com.galmerom.voicenotebook.domain.appendTranscript
@@ -124,6 +125,20 @@ class NotebookRepository(
     suspend fun categoryNames(): List<String> = dao.categories().map { it.name }
 
     suspend fun untranscribed(): List<ClipEntity> = dao.untranscribed()
+
+    suspend fun failInterruptedTranscriptions() = gate.withLock {
+        val now = System.currentTimeMillis()
+        dao.ideas().filter { TranscriptionRun.isTranscribing(it.pendingTranscription, it.transcriptionError) }
+            .forEach { idea ->
+                dao.upsertIdea(
+                    idea.copy(
+                        pendingTranscription = false,
+                        transcriptionError = TranscriptionRun.INTERRUPTED,
+                        updatedAt = now,
+                    ),
+                )
+            }
+    }
 
     suspend fun ideasWithReminders(): List<IdeaEntity> = dao.ideasWithReminders()
 

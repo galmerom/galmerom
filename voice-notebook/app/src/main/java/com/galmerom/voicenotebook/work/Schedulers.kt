@@ -15,6 +15,7 @@ import androidx.work.workDataOf
 import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.data.BackupOutcome
 import com.galmerom.voicenotebook.data.TranscribeOutcome
+import com.galmerom.voicenotebook.domain.TranscriptionRun
 import java.util.concurrent.TimeUnit
 
 private fun connected() = Constraints.Builder()
@@ -33,6 +34,10 @@ object TranscribeScheduler {
             if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
             request,
         )
+    }
+
+    fun cancel(context: Context, clipId: String) {
+        WorkManager.getInstance(context).cancelUniqueWork("transcribe-$clipId")
     }
 }
 
@@ -69,14 +74,13 @@ class TranscribeWorker(
         val ideaId = inputData.getString(KEY_IDEA) ?: return Result.failure()
         val clipId = inputData.getString(KEY_CLIP) ?: return Result.failure()
         val app = applicationContext as VoiceNotebookApp
-        return when (app.transcriber.transcribeClip(ideaId, clipId)) {
-            TranscribeOutcome.Done -> {
-                BackupScheduler.enqueueSoon(app)
-                Result.success()
-            }
-            TranscribeOutcome.Retry -> Result.retry()
-            TranscribeOutcome.Permanent -> Result.failure()
+        val outcome = app.transcriber.transcribeClip(ideaId, clipId)
+        if (outcome == TranscribeOutcome.Done) {
+            BackupScheduler.enqueueSoon(app)
+            return Result.success()
         }
+        // Result.retry() used to re-send the same clip on a 30s backoff with no tap.
+        return if (TranscriptionRun.reschedules) Result.retry() else Result.failure()
     }
 
     companion object {

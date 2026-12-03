@@ -11,11 +11,11 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.glance.appwidget.updateAll
 import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.data.NewClip
-import com.galmerom.voicenotebook.data.TranscribeOutcome
 import com.galmerom.voicenotebook.domain.SilenceWatch
 import com.galmerom.voicenotebook.widget.RecordWidget
 import com.galmerom.voicenotebook.work.BackupScheduler
@@ -35,31 +35,25 @@ class RecordingService : Service() {
     private var current: NewClip? = null
     private var silenceJob: Job? = null
     private var clockJob: Job? = null
+    private var generation = 0
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        android.util.Log.i("VoiceNotebook", "onStartCommand action=${intent?.action}")
+        Log.i(TAG, "onStartCommand action=${intent?.action} active=$active")
         AppNotifications.ensure(this)
         when (intent?.action) {
-            ACTION_STOP -> {
-                if (recorder == null && !RecordingSession.state.value.active) {
-                    startInForeground(AppNotifications.recording(this), microphone = false)
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                } else {
-                    stopRecording()
-                }
-            }
+            ACTION_STOP -> stopRecording()
             else -> {
-                if (RecordingSession.state.value.active || recorder != null) return START_NOT_STICKY
+                if (active || recorder != null) {
+                    finishTrampoline()
+                    return START_NOT_STICKY
+                }
                 if (!hasMic()) {
                     showMicNeeded()
                     return START_NOT_STICKY
                 }
-                startInForeground(AppNotifications.recording(this), microphone = true)
-                val appendId = intent?.getStringExtra(EXTRA_IDEA_ID)
-                scope.launch { beginRecording(appendId) }
+                beginStart(intent?.getStringExtra(EXTRA_IDEA_ID))
             }
         }
         return START_NOT_STICKY
@@ -70,11 +64,13 @@ class RecordingService : Service() {
         val created = current
         recorder = null
         current = null
+        active = false
         silenceJob?.cancel()
         clockJob?.cancel()
         if (rec != null) {
             runCatching { rec.stop() }
             runCatching { rec.release() }
+            active = false
             RecordingSession.state.value = RecordingSession.Ui()
             refreshWidget()
             if (created != null) {
@@ -90,13 +86,43 @@ class RecordingService : Service() {
         super.onDestroy()
     }
 
-    private suspend fun beginRecording(appendId: String?) {
+    private fun beginStart(appendId: String?) {
+        active = true
+        val ticket = ++generation
+        RecordingSession.state.value = RecordingSession.Ui(active = true, startedAt = System.currentTimeMillis())
+        try {
+            startInForeground(AppNotifications.recording(this), microphone = true)
+        } catch (error: Throwable) {
+            active = false
+            RecordingSession.state.value = RecordingSession.Ui()
+            Log.w(TAG, "microphone foreground start failed: ${error.javaClass.simpleName}")
+            finishTrampoline()
+            stopSelf()
+            return
+        }
+        finishTrampoline()
+        vibrate()
+        refreshWidget()
+        val app = application as VoiceNotebookApp
+        app.scope.launch(Dispatchers.Main) { beginRecording(appendId, ticket) }
+    }
+
+    private suspend fun beginRecording(appendId: String?, ticket: Int) {
         val app = application as VoiceNotebookApp
         val created = try {
             app.repository.createRecording(appendId)
         } catch (_: Exception) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (ticket == generation) {
+                active = false
+                RecordingSession.state.value = RecordingSession.Ui()
+                refreshWidget()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+            return
+        }
+        if (ticket != generation) {
+            app.repository.abandonFailedRecording(created)
             return
         }
         val media = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
@@ -113,37 +139,59 @@ class RecordingService : Service() {
         } catch (_: Exception) {
             runCatching { media.release() }
             app.repository.abandonFailedRecording(created)
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (ticket == generation) {
+                active = false
+                RecordingSession.state.value = RecordingSession.Ui()
+                refreshWidget()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+            return
+        }
+        if (ticket != generation) {
+            runCatching { media.stop() }
+            runCatching { media.release() }
+            app.repository.abandonFailedRecording(created)
             return
         }
         recorder = media
         current = created
+        active = true
         RecordingSession.state.value = RecordingSession.Ui(
             active = true,
             ideaId = created.ideaId,
-            startedAt = System.currentTimeMillis(),
+            startedAt = RecordingSession.state.value.startedAt,
         )
-        vibrate()
         startMonitors()
         refreshWidget()
         BackupScheduler.enqueueSoon(app)
     }
 
     private fun stopRecording() {
+        val ticket = ++generation
         val rec = recorder
         val created = current
         recorder = null
         current = null
         silenceJob?.cancel()
         clockJob?.cancel()
+        active = false
         RecordingSession.state.value = RecordingSession.Ui()
-        if (rec != null) {
-            vibrate()
-            runCatching { rec.stop() }
-            runCatching { rec.release() }
+        if (rec == null) {
+            if (ticket == generation) {
+                startInForeground(AppNotifications.recording(this), microphone = false)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+            refreshWidget()
+            finishTrampoline()
+            return
         }
+        vibrate()
+        runCatching { rec.stop() }
+        runCatching { rec.release() }
         refreshWidget()
+        finishTrampoline()
         if (created == null) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -154,10 +202,7 @@ class RecordingService : Service() {
         val app = application as VoiceNotebookApp
         app.scope.launch {
             app.repository.finalizeClip(created.clipId)
-            val outcome = app.transcriber.transcribeClip(created.ideaId, created.clipId)
-            if (outcome == TranscribeOutcome.Retry) {
-                TranscribeScheduler.enqueue(app, created.ideaId, created.clipId)
-            }
+            app.transcriber.transcribeClip(created.ideaId, created.clipId)
             BackupScheduler.enqueueSoon(app)
             withContext(Dispatchers.Main) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -178,6 +223,7 @@ class RecordingService : Service() {
             startForeground(AppNotifications.RECORDING_ID, notification)
         }
         stopForeground(STOP_FOREGROUND_DETACH)
+        finishTrampoline()
         stopSelf()
     }
 
@@ -222,7 +268,15 @@ class RecordingService : Service() {
         val app = application as? VoiceNotebookApp ?: return
         app.scope.launch {
             runCatching { RecordWidget().updateAll(this@RecordingService) }
+                .onFailure { error -> Log.w(TAG, "widget update failed: ${error.javaClass.simpleName}") }
         }
+    }
+
+    private fun finishTrampoline() {
+        trampoline?.get()?.let { activity ->
+            if (!activity.isFinishing) activity.finish()
+        }
+        trampoline = null
     }
 
     private fun vibrate() {
@@ -248,5 +302,12 @@ class RecordingService : Service() {
         const val ACTION_START = "com.galmerom.voicenotebook.START"
         const val ACTION_STOP = "com.galmerom.voicenotebook.STOP"
         const val EXTRA_IDEA_ID = "ideaId"
+        private const val TAG = "VoiceNotebook"
+
+        @Volatile
+        var active: Boolean = false
+
+        @Volatile
+        var trampoline: java.lang.ref.WeakReference<android.app.Activity>? = null
     }
 }
