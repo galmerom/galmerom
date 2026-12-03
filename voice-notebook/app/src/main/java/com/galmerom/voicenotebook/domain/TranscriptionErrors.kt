@@ -46,7 +46,7 @@ fun classifyTranscriptionError(error: Throwable): TranscriptionFailure {
 
 fun transcriptionMessage(failure: TranscriptionFailure): String = when (failure) {
     TranscriptionFailure.OFFLINE -> "אין חיבור. התמלול ימשיך כשהרשת תחזור."
-    TranscriptionFailure.APP_CHECK -> "App Check חסם את הבקשה. צריך לרשום את אסימון הבדיקה במסוף Firebase."
+    TranscriptionFailure.APP_CHECK -> "המכשיר עדיין לא אושר. ההרשמה נשלחה, נסה שוב בעוד דקה."
     TranscriptionFailure.API_DISABLED -> "שירות Gemini לא מופעל בפרויקט Firebase."
     TranscriptionFailure.MODEL -> "המודל או הגדרת החשיבה נדחו."
     TranscriptionFailure.EMPTY -> "התמלול חזר ריק."

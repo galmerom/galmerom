@@ -228,9 +228,7 @@ fun IdeaScreen(
         Button(onClick = { bots = true }, modifier = Modifier.fillMaxWidth()) { Text("שלח לבוט") }
         idea.transcriptionError?.let { message ->
             Text(message, color = MaterialTheme.colorScheme.error)
-            if (idea.pendingTranscription) {
-                OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("נסה שוב") }
-            }
+            OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("נסה שוב") }
         }
     }
     if (showDate) {

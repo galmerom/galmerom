@@ -2,6 +2,7 @@ package com.galmerom.voicenotebook
 
 import android.app.Application
 import android.content.res.Configuration
+import com.galmerom.voicenotebook.data.DeviceRegistration
 import com.galmerom.voicenotebook.data.DriveBackup
 import com.galmerom.voicenotebook.data.GeminiTranscriber
 import com.galmerom.voicenotebook.data.NotebookRepository
@@ -28,6 +29,10 @@ class VoiceNotebookApp : Application() {
         private set
     lateinit var reminders: ReminderScheduler
         private set
+    lateinit var deviceRegistration: DeviceRegistration
+        private set
+    var debugAppCheckToken: String? = null
+        private set
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -37,15 +42,17 @@ class VoiceNotebookApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        AppCheckInstaller.install()
+        debugAppCheckToken = AppCheckInstaller.install(this)
         val database = NotebookDatabase.create(this)
         settings = SettingsStore(this)
+        deviceRegistration = DeviceRegistration(settings)
         repository = NotebookRepository(database.dao(), this)
         reminders = ReminderScheduler(this, repository)
         transcriber = GeminiTranscriber(this, repository)
         drive = DriveBackup(this, repository, settings)
         AppNotifications.ensure(this)
         scope.launch {
+            debugAppCheckToken?.let { token -> deviceRegistration.upload(token, force = false) }
             repository.ensureDefaults()
             reminders.rescheduleAll()
             BackupScheduler.ensurePeriodic(this@VoiceNotebookApp)

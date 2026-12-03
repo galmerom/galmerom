@@ -30,6 +30,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -193,6 +194,23 @@ private fun NotebookScaffold(
                         onCheckedChange = viewModel::setNotifyAfterTranscription,
                     )
                 }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        if (settings.deviceTokenSent) {
+                            "מזהה מכשיר לאבטחה: נשלח"
+                        } else {
+                            "מזהה מכשיר לאבטחה: לא נשלח"
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = viewModel::resendDeviceToken) { Text("שלח שוב") }
+                }
             }
         },
     ) {
@@ -267,7 +285,12 @@ private fun NotebookScaffold(
                     modifier = Modifier.weight(1f),
                 ) {
                     composable(Routes.MAIN) {
-                        MainScreen(categories, ideas, onOpen = { nav.navigate(Routes.idea(it)) })
+                        MainScreen(
+                            categories,
+                            ideas,
+                            onOpen = { nav.navigate(Routes.idea(it)) },
+                            onRetry = viewModel::retryTranscription,
+                        )
                     }
                     composable(Routes.ARCHIVE) {
                         ArchiveScreen(ideas, onOpen = { nav.navigate(Routes.idea(it)) })

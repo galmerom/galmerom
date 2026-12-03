@@ -94,15 +94,15 @@ class GeminiTranscriber(
         audioBytes: Long,
     ) {
         val screen = transcriptionScreenText(failure, error?.javaClass?.simpleName)
-        val pending = transcriptionRetries(failure)
-        repository.markTranscriptionProblem(ideaId, screen, pending)
+        repository.markTranscriptionProblem(ideaId, screen, pending = false)
         ErrorReporter(context).report(
             failure = failure,
             error = error,
             audioBytes = audioBytes,
+            audioMs = 0L,
             hebrewReason = screen,
         )
-        if (!pending) notifyOutcome(ideaId, screen)
+        if (!transcriptionRetries(failure)) notifyOutcome(ideaId, screen)
     }
 
     private fun logChain(error: Throwable) {

@@ -156,6 +156,11 @@ class NotebookViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { voice.settings.setNotifyAfterTranscription(enabled) }
     }
 
+    fun resendDeviceToken() {
+        val token = voice.debugAppCheckToken ?: return
+        viewModelScope.launch { voice.deviceRegistration.upload(token, force = true) }
+    }
+
     fun retryTranscription(ideaId: String) {
         viewModelScope.launch {
             repository.prepareRetry(ideaId)

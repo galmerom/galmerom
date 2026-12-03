@@ -22,6 +22,7 @@ data class SettingsSnapshot(
     val ideasFileId: String? = null,
     val ideasHash: String? = null,
     val notifyAfterTranscription: Boolean = true,
+    val deviceTokenSent: Boolean = false,
 )
 
 class SettingsStore(private val context: Context) {
@@ -36,6 +37,7 @@ class SettingsStore(private val context: Context) {
             ideasFileId = prefs[Keys.ideasFile]?.takeIf { it.isNotBlank() },
             ideasHash = prefs[Keys.ideasHash]?.takeIf { it.isNotBlank() },
             notifyAfterTranscription = prefs[Keys.notifyAfter] ?: true,
+            deviceTokenSent = prefs[Keys.deviceTokenSent] ?: false,
         )
     }
 
@@ -44,6 +46,8 @@ class SettingsStore(private val context: Context) {
     suspend fun setTheme(id: String) = edit { it[Keys.theme] = id }
 
     suspend fun setNotifyAfterTranscription(enabled: Boolean) = edit { it[Keys.notifyAfter] = enabled }
+
+    suspend fun setDeviceTokenSent(sent: Boolean) = edit { it[Keys.deviceTokenSent] = sent }
 
     suspend fun setConnected(connected: Boolean) = edit { it[Keys.connected] = connected }
 
@@ -77,5 +81,6 @@ class SettingsStore(private val context: Context) {
         val ideasFile = stringPreferencesKey("drive_ideas_file")
         val ideasHash = stringPreferencesKey("ideas_hash")
         val notifyAfter = booleanPreferencesKey("notify_after_transcription")
+        val deviceTokenSent = booleanPreferencesKey("device_token_sent")
     }
 }

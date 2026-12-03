@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -57,6 +58,7 @@ fun MainScreen(
     categories: List<CategoryEntity>,
     ideas: List<IdeaEntity>,
     onOpen: (String) -> Unit,
+    onRetry: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var query by remember { mutableStateOf("") }
@@ -74,7 +76,7 @@ fun MainScreen(
     LaunchedEffect(newIds) {
         if (newIds.isEmpty() || query.isNotBlank()) return@LaunchedEffect
         val target = ideas.firstOrNull { it.id == newIds.first() } ?: return@LaunchedEffect
-        val sectionId = if (target.pendingTranscription) "pending" else target.categoryId
+        val sectionId = if (target.isTranscribing()) "pending" else target.categoryId
         collapsed = collapsed - sectionId
         pendingScroll = target.id
     }
@@ -130,6 +132,7 @@ fun MainScreen(
                                 idea = row.idea,
                                 highlighted = highlighted == row.idea.id,
                                 onClick = { onOpen(row.idea.id) },
+                                onRetry = { onRetry(row.idea.id) },
                             )
                         }
                     }
@@ -233,7 +236,12 @@ private fun SectionHeader(section: Section, expanded: Boolean, onClick: () -> Un
 }
 
 @Composable
-private fun IdeaCard(idea: IdeaEntity, highlighted: Boolean, onClick: () -> Unit) {
+private fun IdeaCard(
+    idea: IdeaEntity,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    onRetry: () -> Unit = {},
+) {
     val container by animateColorAsState(
         targetValue = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         animationSpec = tween(700),
@@ -250,7 +258,7 @@ private fun IdeaCard(idea: IdeaEntity, highlighted: Boolean, onClick: () -> Unit
                 Text(idea.title.ifBlank { "רעיון" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Text(IdeaStatus.fromStored(idea.status).label(), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             }
-            if (idea.pendingTranscription) {
+            if (idea.isTranscribing()) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircularProgressIndicator(modifier = Modifier.padding(2.dp), strokeWidth = 2.dp)
                     Text("מתמלל…")
@@ -259,7 +267,10 @@ private fun IdeaCard(idea: IdeaEntity, highlighted: Boolean, onClick: () -> Unit
             if (idea.transcript.isNotBlank()) {
                 Text(idea.transcript, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             }
-            idea.transcriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            idea.transcriptionError?.takeIf { it.isNotBlank() }?.let { message ->
+                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onRetry) { Text("נסה שוב") }
+            }
         }
     }
 }
@@ -267,8 +278,8 @@ private fun IdeaCard(idea: IdeaEntity, highlighted: Boolean, onClick: () -> Unit
 private fun buildSections(categories: List<CategoryEntity>, ideas: List<IdeaEntity>, query: String): List<Section> {
     val visibleIds = filterIdeas(ideas.map { it.toSummary() }, query, archive = false).map { it.id }.toSet()
     val visible = ideas.filter { it.id in visibleIds }.sortedByDescending { it.createdAt }
-    val pending = visible.filter { it.pendingTranscription }
-    val rest = visible.filter { !it.pendingTranscription }
+    val pending = visible.filter { it.isTranscribing() }
+    val rest = visible.filter { !it.isTranscribing() }
     val sections = mutableListOf<Section>()
     if (pending.isNotEmpty()) sections += Section("pending", "בתמלול", pending)
     for (category in categories.sortedBy { it.sortOrder }) {
@@ -286,6 +297,9 @@ private fun flatten(sections: List<Section>, collapsed: Set<String>): List<RowIt
         if (expanded) section.ideas.forEach { add(RowItem.Card(it)) }
     }
 }
+
+private fun IdeaEntity.isTranscribing(): Boolean =
+    pendingTranscription && transcriptionError.isNullOrBlank()
 
 private fun IdeaEntity.toSummary() = IdeaSummary(
     id = id,
