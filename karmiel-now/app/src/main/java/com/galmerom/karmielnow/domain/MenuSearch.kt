@@ -67,5 +67,6 @@ private fun tokenMatches(token: String, needle: String): Boolean {
     if (token == needle) return true
     if (!token.startsWith(needle) || token.length == needle.length) return false
     val suffix = token.substring(needle.length)
-    return suffix == "ים" || suffix == "ות" || suffix == "ה"
+    // After normKey, final mem/nun/etc. are already the regular letter.
+    return suffix == "\u05D9\u05DE" || suffix == "\u05D5\u05EA" || suffix == "\u05D4"
 }
