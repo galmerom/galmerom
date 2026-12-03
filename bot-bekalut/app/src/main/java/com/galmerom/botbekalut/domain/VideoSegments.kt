@@ -43,7 +43,8 @@ fun splitByVideoMarkers(content: String, videoCount: Int, imageCount: Int = 0): 
                 out += VideoSegment.Image(imageIndex)
             }
             videoMatch != null || imageMatch != null -> {
-                // Drop a marker that does not point at a video or image.
+                // Drop a marker that does not point at a video or image, but keep the break.
+                flush()
             }
             else -> buffer += line
         }
