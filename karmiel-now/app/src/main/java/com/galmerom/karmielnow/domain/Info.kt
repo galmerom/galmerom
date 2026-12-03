@@ -1,0 +1,214 @@
+package com.galmerom.karmielnow.domain
+
+data class YardNeighborhood(
+    val name: String,
+    val dayHe: String,
+    val hours: String,
+    val streets: List<String>,
+)
+
+data class YardSite(
+    val name: String = "",
+    val address: String = "",
+    val hoursHe: String = "",
+)
+
+data class ExtraStreet(
+    val street: String,
+    val neighborhood: String,
+    val noteHe: String? = null,
+)
+
+data class StreetHit(
+    val neighborhood: YardNeighborhood,
+    val note: String? = null,
+    val fromExtra: Boolean = false,
+)
+
+data class YardWaste(
+    val neighborhoods: List<YardNeighborhood> = emptyList(),
+    val rules: List<String> = emptyList(),
+    val site: YardSite = YardSite(),
+    val phone: String = "",
+    val defaultStreet: String = "",
+    val defaultNeighborhood: String = "",
+    val extraStreets: List<ExtraStreet> = emptyList(),
+)
+
+data class TeremPlace(
+    val name: String = "",
+    val subtitle: String = "",
+    val address: String = "",
+    val phone: String = "",
+    val hours: Map<String, List<TimeRange>> = emptyMap(),
+    val mapsUrl: String = "",
+    val noteHe: String = "",
+    val hoursRows: List<Pair<String, String>> = emptyList(),
+    val sameEveryDay: Boolean = false,
+    val hoursNote: String = "",
+    val verifiedAt: Long? = null,
+)
+
+data class PharmacyHome(val label: String = "", val lat: Double? = null, val lng: Double? = null)
+
+data class PharmacyInfo(
+    val noteHe: String = "",
+    val mohUrl: String = "",
+    val home: PharmacyHome = PharmacyHome(),
+    val priorityChainKeys: List<String> = emptyList(),
+    val onDutySource: String? = null,
+    val verifiedAt: Long? = null,
+)
+
+data class VetEntry(
+    val name: String,
+    val city: String = "",
+    val address: String = "",
+    val phone: String = "",
+    val emergencyPhone: String = "",
+    val emergency24h: Boolean = false,
+    val hoursHe: String = "",
+    val hours: Map<String, List<TimeRange>> = emptyMap(),
+    val wazeHint: String = "",
+    val mapsUrl: String = "",
+    val sourceUrl: String = "",
+)
+
+data class VetInfo(
+    val titleHe: String = "",
+    val noteHe: String = "",
+    val entries: List<VetEntry> = emptyList(),
+    val verifiedAt: Long? = null,
+)
+
+fun parseYardWaste(raw: Map<String, Any?>?): YardWaste? {
+    if (raw == null) return null
+    val site = raw["site"] as? Map<*, *>
+    return YardWaste(
+        neighborhoods = asMapList(raw["neighborhoods"]).map { row ->
+            YardNeighborhood(
+                name = asString(row["name"]).orEmpty(),
+                dayHe = asString(row["day_he"]).orEmpty(),
+                hours = asString(row["hours"]).orEmpty(),
+                streets = asStringList(row["streets"]),
+            )
+        },
+        rules = asStringList(raw["rules_he"]),
+        site = YardSite(
+            name = asString(site?.get("name")).orEmpty(),
+            address = asString(site?.get("address")).orEmpty(),
+            hoursHe = asString(site?.get("hours_he")).orEmpty(),
+        ),
+        phone = asString(raw["phone"]).orEmpty(),
+        defaultStreet = asString(raw["default_street"]).orEmpty(),
+        defaultNeighborhood = asString(raw["default_neighborhood"]).orEmpty(),
+        extraStreets = asMapList(raw["extra_streets"]).mapNotNull { row ->
+            val street = asString(row["street"]) ?: return@mapNotNull null
+            ExtraStreet(street, asString(row["neighborhood"]).orEmpty(), asString(row["note_he"]))
+        },
+    )
+}
+
+fun parseTerem(raw: Map<String, Any?>?): TeremPlace? {
+    if (raw == null) return null
+    val name = asString(raw["name"]) ?: return null
+    return TeremPlace(
+        name = name,
+        subtitle = asString(raw["subtitle"]).orEmpty(),
+        address = asString(raw["address"]).orEmpty(),
+        phone = asString(raw["phone"]).orEmpty(),
+        hours = parseWeeklyHours(raw["hours"]),
+        mapsUrl = asString(raw["maps_url"]).orEmpty(),
+        noteHe = asString(raw["note_he"]).orEmpty(),
+        hoursRows = asMapList(raw["hours_rows_he"]).map { row ->
+            asString(row["days_he"]).orEmpty() to asString(row["hours"]).orEmpty()
+        },
+        sameEveryDay = asBool(raw["same_every_day"]) == true,
+        hoursNote = asString(raw["hours_note_he"]).orEmpty(),
+        verifiedAt = parseVerifiedAt(raw["verified_at"]),
+    )
+}
+
+fun parseVet(raw: Map<String, Any?>?): VetInfo? {
+    if (raw == null) return null
+    return VetInfo(
+        titleHe = asString(raw["title_he"]).orEmpty(),
+        noteHe = asString(raw["note_he"]).orEmpty(),
+        verifiedAt = parseVerifiedAt(raw["verified_at"]),
+        entries = asMapList(raw["entries"]).mapNotNull { row ->
+            val name = asString(row["name"]) ?: return@mapNotNull null
+            VetEntry(
+                name = name,
+                city = asString(row["city"]).orEmpty(),
+                address = asString(row["address"]).orEmpty(),
+                phone = asString(row["phone"]).orEmpty(),
+                emergencyPhone = asString(row["emergency_phone"]).orEmpty(),
+                emergency24h = asBool(row["emergency_24h"]) == true,
+                hoursHe = asString(row["hours_he"]).orEmpty(),
+                hours = parseWeeklyHours(row["hours"]),
+                wazeHint = asString(row["waze_hint"]).orEmpty(),
+                mapsUrl = asString(row["maps_url"]).orEmpty(),
+                sourceUrl = asString(row["source_url"]).orEmpty(),
+            )
+        },
+    )
+}
+
+fun parsePharmacyInfo(raw: Map<String, Any?>?): PharmacyInfo {
+    if (raw == null) return PharmacyInfo()
+    val home = raw["home"] as? Map<*, *>
+    return PharmacyInfo(
+        noteHe = asString(raw["note_he"]).orEmpty(),
+        mohUrl = asString(raw["moh_url"]).orEmpty(),
+        home = PharmacyHome(
+            label = asString(home?.get("label")).orEmpty(),
+            lat = (home?.get("lat") as? Number)?.toDouble(),
+            lng = (home?.get("lng") as? Number)?.toDouble(),
+        ),
+        priorityChainKeys = asStringList(raw["priority_chain_keys"]),
+        onDutySource = asString(raw["on_duty_source"]),
+        verifiedAt = parseVerifiedAt(raw["verified_at"]),
+    )
+}
+
+/** `verified_at` is a `yyyy-MM-dd` string or any timestamp [epochMillis] already understands. */
+fun parseVerifiedAt(value: Any?): Long? {
+    epochMillis(value)?.let { return it }
+    val text = asString(value) ?: return null
+    return try {
+        java.time.LocalDate.parse(text).atStartOfDay(JERUSALEM).toInstant().toEpochMilli()
+    } catch (_: java.time.format.DateTimeParseException) {
+        null
+    }
+}
+
+fun yardKey(value: String): String = value.trim()
+    .replace("\"", "")
+    .replace("'", "")
+    .replace("׳", "")
+    .replace("״", "")
+    .replace(Regex("\\s+"), " ")
+
+fun findStreet(waste: YardWaste, query: String): StreetHit? {
+    val needle = yardKey(query)
+    if (needle.isEmpty()) return null
+    waste.extraStreets.firstOrNull { yardKey(it.street) == needle }?.let { extra ->
+        val area = waste.neighborhoods.firstOrNull { yardKey(it.name) == yardKey(extra.neighborhood) }
+            ?: YardNeighborhood(extra.neighborhood, "", "", emptyList())
+        return StreetHit(area, extra.noteHe, fromExtra = true)
+    }
+    waste.neighborhoods.firstOrNull { area -> area.streets.any { yardKey(it) == needle } }?.let {
+        return StreetHit(it)
+    }
+    waste.neighborhoods.firstOrNull { area -> area.streets.any { streetWords(it, needle) } }?.let {
+        return StreetHit(it)
+    }
+    return null
+}
+
+private fun streetWords(street: String, query: String): Boolean {
+    val words = yardKey(street).split(" ").filter { it.isNotEmpty() }
+    val needle = yardKey(query).split(" ").filter { it.isNotEmpty() }
+    if (needle.isEmpty() || words.size < needle.size) return false
+    return words.take(needle.size) == needle
+}

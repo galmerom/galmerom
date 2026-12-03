@@ -1,0 +1,341 @@
+rules_version = '2';
+// Live-ready rules for Firebase project bot-bekalut.
+// bot-bekalut matches: cursor/bot-bekalut-754f @ a919ad2 (bot-bekalut/firestore.rules).
+// voice-notebook: no firestore.rules and no match blocks on
+// cursor/voice-notebook-1d97 or cursor/voice-notebook-a3c3, so nothing was added for it.
+// T-33 (02.12): kn_deals, kn_services, kn_info (family read); kn_med_requests/_images (Gal only).
+// R2 (03.12): kn_reviews + kn_review_images (family write, author-only edit/delete).
+// R5 (03.12): kn_med_* open to all family; kn_config (family read); kn_doc_requests (family create, own read).
+// kn_* matches are new. isFamily() is Gal, Sharon and daughter Ayelet (added 02.12). Other kids not listed yet.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAllowedUser() {
+      return request.auth != null
+        && request.auth.token.email == 'energy2@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isFamily() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'energy2@gmail.com',
+          'sharon.gold@gmail.com',
+          'meromayelet@gmail.com',
+          'shxboxgames@gmail.com'
+        ];
+    }
+
+    match /messages/{messageId} {
+      allow read: if isAllowedUser();
+      allow write: if false;
+    }
+
+    match /pages/{pageId} {
+      allow read: if isAllowedUser();
+      allow write: if false;
+    }
+
+    match /saved/{id} {
+      allow read, create, delete: if isAllowedUser();
+      allow update: if false;
+    }
+
+    match /users/{userId}/fcmTokens/{tokenId} {
+      allow read, write: if isAllowedUser() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/hiddenPages/{pageId} {
+      allow read, write: if isAllowedUser() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/settings/{docId} {
+      allow read, write: if isAllowedUser() && request.auth.uid == userId;
+    }
+
+    match /kn_news/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_alerts/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_events/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_cinema/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_weather/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_meta/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_places/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    // P5 (Gal 02.12): food trucks + coffee carts; box writes with admin.
+    match /kn_trucks/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_air/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_ratings/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily()
+        && id.matches('.*__' + request.auth.uid)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.stars is int
+        && request.resource.data.stars >= 1
+        && request.resource.data.stars <= 5;
+      allow update: if isFamily()
+        && id.matches('.*__' + request.auth.uid)
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.stars is int
+        && request.resource.data.stars >= 1
+        && request.resource.data.stars <= 5;
+      allow delete: if isFamily()
+        && id.matches('.*__' + request.auth.uid)
+        && resource.data.uid == request.auth.uid;
+    }
+
+    match /users/{userId}/kn_settings/{docId} {
+      allow read, write: if isFamily() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/kn_cursor/{feed} {
+      allow read, write: if isFamily() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/kn_ratings/{placeId} {
+      allow read, write: if isFamily() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/kn_saved/{id} {
+      allow read, write: if isFamily() && request.auth.uid == userId;
+    }
+
+    // P4 (Gal 02.12): family may create+read menu photo uploads; no client update/delete. Box uses admin.
+    match /kn_menu_uploads/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.place_id is string
+        && request.resource.data.place_id.size() > 0
+        && request.resource.data.image_count is int
+        && request.resource.data.image_count > 0
+        && (!('target' in request.resource.data)
+            || request.resource.data.target == 'place'
+            || request.resource.data.target == 'truck');
+      allow update, delete: if false;
+    }
+
+    // T-33 (Gal 02.12): deals (ד"ר קניות list), services (Shabbat/Info places), info cards — family read, box writes.
+    match /kn_deals/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_services/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    match /kn_info/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    // R2 (Gal 03.12): family reviews of a restaurant (target 'place') or of one dish (target 'dish').
+    // Any family member writes; only the author may edit or delete. Photos in kn_review_images.
+    function validCatStars(c) {
+      return c is map
+        && c.keys().hasOnly(['service', 'food', 'atmosphere', 'value', 'cleanliness'])
+        && (!('service' in c) || (c['service'] is int && c['service'] >= 1 && c['service'] <= 5))
+        && (!('food' in c) || (c.food is int && c.food >= 1 && c.food <= 5))
+        && (!('atmosphere' in c) || (c.atmosphere is int && c.atmosphere >= 1 && c.atmosphere <= 5))
+        && (!('value' in c) || (c.value is int && c.value >= 1 && c.value <= 5))
+        && (!('cleanliness' in c) || (c.cleanliness is int && c.cleanliness >= 1 && c.cleanliness <= 5));
+    }
+
+    function validReview(d) {
+      return d.keys().hasOnly(['target', 'place_id', 'place_name', 'dish_name', 'dish_section', 'stars',
+                               'cat_stars', 'text', 'photo_count', 'author_uid', 'author_name',
+                               'created_at', 'updated_at'])
+        && d.keys().hasAll(['target', 'place_id', 'stars', 'photo_count', 'author_uid', 'author_name',
+                            'created_at', 'updated_at'])
+        && d.target in ['place', 'dish']
+        && d.place_id is string && d.place_id.size() > 0 && d.place_id.size() <= 200
+        && (!('place_name' in d) || (d.place_name is string && d.place_name.size() <= 200))
+        && (!('dish_name' in d) || (d.dish_name is string && d.dish_name.size() > 0 && d.dish_name.size() <= 200))
+        && (d.target == 'place' || 'dish_name' in d)
+        && (!('dish_section' in d) || (d.dish_section is string && d.dish_section.size() <= 200))
+        && d.stars is int && d.stars >= 1 && d.stars <= 5
+        && (!('cat_stars' in d) || validCatStars(d.cat_stars))
+        && (!('text' in d) || (d.text is string && d.text.size() <= 5000))
+        && d.photo_count is int && d.photo_count >= 0
+        && d.author_uid == request.auth.uid
+        && d.author_name is string && d.author_name.size() <= 100
+        && d.created_at is timestamp
+        && d.updated_at == request.time;
+    }
+
+    match /kn_reviews/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily()
+        && validReview(request.resource.data)
+        && request.resource.data.created_at == request.time;
+      allow update: if isFamily()
+        && resource.data.author_uid == request.auth.uid
+        && validReview(request.resource.data)
+        && request.resource.data.created_at == resource.data.created_at
+        && request.resource.data.target == resource.data.target
+        && request.resource.data.place_id == resource.data.place_id
+        && request.resource.data.get('dish_name', '') == resource.data.get('dish_name', '');
+      allow delete: if isFamily() && resource.data.author_uid == request.auth.uid;
+    }
+
+    // Review photos: {reviewId}_{idx}; written AFTER the review doc, only by that review's author.
+    match /kn_review_images/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily()
+        && request.resource.data.keys().hasOnly(['review_id', 'idx', 'mime', 'data_b64', 'author_uid', 'created_at'])
+        && request.resource.data.review_id is string
+        && request.resource.data.idx is int && request.resource.data.idx >= 0
+        && id == request.resource.data.review_id + '_' + string(request.resource.data.idx)
+        && request.resource.data.author_uid == request.auth.uid
+        && get(/databases/$(database)/documents/kn_reviews/$(request.resource.data.review_id)).data.author_uid == request.auth.uid
+        && request.resource.data.mime == 'image/jpeg'
+        && request.resource.data.data_b64 is string
+        && request.resource.data.data_b64.size() < 1000000
+        && request.resource.data.created_at == request.time;
+      allow update: if false;
+      allow delete: if isFamily() && resource.data.author_uid == request.auth.uid;
+    }
+
+    // T-33 medicines; R5 (Gal 03.12): open to ALL family users (no grey icon, allowlist removed).
+    // No client update/delete. The box (admin) answers and deletes images.
+    function isMedUser() {
+      return isFamily();
+    }
+
+    match /kn_med_requests/{id} {
+      allow read: if isMedUser() && resource.data.requester_uid == request.auth.uid;
+      allow create: if isMedUser()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requester_uid == request.auth.uid
+        && request.resource.data.requester_email == request.auth.token.email
+        && request.resource.data.image_count is int
+        && request.resource.data.image_count >= 0
+        && request.resource.data.query is string
+        && request.resource.data.query.size() <= 300
+        && (request.resource.data.query.size() > 0 || request.resource.data.image_count > 0);
+      allow update, delete: if false;
+    }
+
+    match /kn_med_request_images/{id} {
+      allow read: if isMedUser();
+      allow create: if isMedUser()
+        && request.resource.data.data_b64 is string
+        && request.resource.data.data_b64.size() < 1000000
+        && request.resource.data.mime == 'image/jpeg';
+      allow update, delete: if false;
+    }
+
+    // R5 (Gal 03.12): app config (HOT card link, פיס text, card password hashes, webhook URLs,
+    // Maccabi specialty list). Family read; box writes with admin.
+    match /kn_config/{id} {
+      allow read: if isFamily();
+      allow write: if false;
+    }
+
+    // R5 doctor search (Gal 03.12): any family user creates a request and reads only their own.
+    // The bot (עוזר אישי, via kn_doc.py with admin creds) writes results. No client update/delete.
+    match /kn_doc_requests/{id} {
+      allow read: if isFamily() && resource.data.requester_uid == request.auth.uid;
+      allow create: if isFamily()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requester_uid == request.auth.uid
+        && request.resource.data.requester_email == request.auth.token.email
+        && request.resource.data.specialty_name is string && request.resource.data.specialty_name.size() <= 120
+        && request.resource.data.specialty_code is string && request.resource.data.specialty_code.size() <= 10
+        && request.resource.data.doctor_name is string && request.resource.data.doctor_name.size() <= 120
+        && (request.resource.data.specialty_name.size() > 0 || request.resource.data.doctor_name.size() > 0)
+        && request.resource.data.max_distance in ['near', 'medium', 'far']
+        && request.resource.data.pref in ['clinic', 'both']
+        && request.resource.data.until is string && request.resource.data.until.size() == 10;
+      allow update, delete: if false;
+    }
+
+
+    match /kn_menu_upload_images/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily()
+        && request.resource.data.data_b64 is string
+        && request.resource.data.data_b64.size() < 1000000
+        && request.resource.data.mime == 'image/jpeg';
+      allow update, delete: if false;
+    }
+
+    // T-36 R3: client may only CREATE a tightly shaped error report. No client read/update/delete.
+    // The voice-notebook app (project bot-bekalut) has no Firebase Auth today, so create is
+    // unauthenticated but size- and shape-restricted. Admin (box) reads via vn_errors_read.py.
+    function validVnError(d) {
+      return d.keys().hasOnly([
+          'timestamp', 'app_version', 'exception_class', 'message', 'cause_chain',
+          'model_name', 'app_check_status', 'audio_bytes', 'audio_ms', 'hebrew_reason'
+        ])
+        && d.keys().hasAll([
+          'timestamp', 'app_version', 'exception_class', 'message', 'cause_chain',
+          'model_name', 'app_check_status', 'audio_bytes', 'audio_ms'
+        ])
+        && d.timestamp is timestamp
+        && d.app_version is string && d.app_version.size() > 0 && d.app_version.size() <= 40
+        && d.exception_class is string && d.exception_class.size() > 0 && d.exception_class.size() <= 200
+        && d.message is string && d.message.size() <= 1500
+        && d.cause_chain is string && d.cause_chain.size() <= 4000
+        && d.model_name is string && d.model_name.size() <= 80
+        && d.app_check_status is string && d.app_check_status.size() <= 80
+        && d.audio_bytes is int && d.audio_bytes >= 0 && d.audio_bytes <= 20000000
+        && d.audio_ms is int && d.audio_ms >= 0 && d.audio_ms <= 86400000
+        && (!('hebrew_reason' in d) || (d.hebrew_reason is string && d.hebrew_reason.size() <= 300));
+    }
+    match /vn_errors/{id} {
+      allow create: if validVnError(request.resource.data);
+      allow read, update, delete: if false;
+    }
+
+    // T-37: voice-notebook uploads its App Check DEBUG token once so Cody can register it
+    // (App Check debugTokens API from the box). Create-only; doc id should be the token itself.
+    match /vn_devices/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['token', 'app_version', 'created_at', 'device_model'])
+        && request.resource.data.keys().hasAll(['token', 'app_version', 'created_at'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() >= 30 && request.resource.data.token.size() <= 64
+        && request.resource.data.app_version is string && request.resource.data.app_version.size() <= 40
+        && request.resource.data.created_at is timestamp
+        && (!('device_model' in request.resource.data) || (request.resource.data.device_model is string && request.resource.data.device_model.size() <= 80));
+      allow read, update, delete: if false;
+    }
+  }
+}

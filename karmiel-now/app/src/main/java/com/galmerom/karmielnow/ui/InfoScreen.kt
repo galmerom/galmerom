@@ -1,0 +1,347 @@
+package com.galmerom.karmielnow.ui
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocalPharmacy
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.galmerom.karmielnow.R
+import com.galmerom.karmielnow.UiState
+import com.galmerom.karmielnow.data.InfoRepository
+import com.galmerom.karmielnow.data.SettingsStore
+import com.galmerom.karmielnow.domain.CityService
+import com.galmerom.karmielnow.domain.Place
+import com.galmerom.karmielnow.domain.TeremPlace
+import com.galmerom.karmielnow.domain.YardWaste
+import com.galmerom.karmielnow.domain.alertsForFeed
+import com.galmerom.karmielnow.domain.formatDate
+import com.galmerom.karmielnow.domain.isOpenNow
+import com.galmerom.karmielnow.domain.openStatusText
+import com.galmerom.karmielnow.domain.motzashServices
+import com.galmerom.karmielnow.domain.shabbatServices
+import com.galmerom.karmielnow.domain.shabbatUntilLabel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Instant
+
+data class InfoState(
+    val yard: YardWaste? = null,
+    val terem: TeremPlace? = null,
+    val pharmacies: com.galmerom.karmielnow.domain.PharmacyInfo = com.galmerom.karmielnow.domain.PharmacyInfo(),
+    val vet: com.galmerom.karmielnow.domain.VetInfo? = null,
+    val services: List<CityService> = emptyList(),
+    val neighborhood: String = "",
+    val street: String = "",
+)
+
+class InfoViewModel(app: Application) : AndroidViewModel(app) {
+    private val repo = InfoRepository()
+    private val settings = SettingsStore(app)
+    private val _state = MutableStateFlow(InfoState())
+    val state = _state.asStateFlow()
+
+    fun load() {
+        viewModelScope.launch {
+            val saved = settings.settings.first()
+            val pharmacies = repo.pharmacyNote()
+            _state.update {
+                it.copy(
+                    yard = repo.yard() ?: it.yard,
+                    terem = repo.terem() ?: it.terem,
+                    pharmacies = pharmacies,
+                    vet = repo.vet() ?: it.vet,
+                    services = repo.services() ?: it.services,
+                    neighborhood = saved.yardNeighborhood,
+                    street = saved.yardStreet,
+                )
+            }
+        }
+    }
+
+    fun saveNeighborhood(name: String) {
+        viewModelScope.launch {
+            settings.update { it.copy(yardNeighborhood = name) }
+            _state.update { it.copy(neighborhood = name) }
+        }
+    }
+
+    fun saveStreet(street: String) {
+        viewModelScope.launch {
+            settings.update { it.copy(yardStreet = street) }
+            _state.update { it.copy(street = street) }
+        }
+    }
+}
+
+@Composable
+fun InfoMenu(onPick: (String) -> Unit) {
+    SubMenuScreen(
+        listOf(
+            RoundIcon("פינוי גזם", R.drawable.kn_info_yard_waste) { onPick("yard") },
+            RoundIcon("טרם", R.drawable.kn_info_terem) { onPick("terem") },
+            RoundIcon("בתי מרקחת", R.drawable.kn_info_pharmacies) { onPick("pharmacies") },
+            RoundIcon("וטרינר תורן", R.drawable.kn_info_vet) { onPick("vet") },
+        ),
+    )
+}
+
+@Composable
+fun ShabbatMenu(onPick: (String) -> Unit) {
+    SubMenuScreen(
+        listOf(
+            RoundIcon("מסעדות ובתי קפה", R.drawable.kn_shabbat_restaurants) { onPick("food") },
+            RoundIcon("סופרמרקטים", R.drawable.kn_shabbat_supermarkets) { onPick("supermarket") },
+            RoundIcon("בתי מרקחת", R.drawable.kn_shabbat_pharmacies) { onPick("pharmacy") },
+            RoundIcon("בילוי", R.drawable.kn_shabbat_leisure) { onPick("leisure") },
+        ),
+    )
+}
+
+@Composable
+fun YardWastePage(model: InfoViewModel = viewModel()) {
+    val state by model.state.collectAsState()
+    LaunchedEffect(Unit) { model.load() }
+    val yard = state.yard
+    val selectedName = state.neighborhood.ifBlank { yard?.defaultNeighborhood.orEmpty() }
+    LaunchedEffect(yard?.defaultNeighborhood, state.neighborhood) {
+        val fallback = yard?.defaultNeighborhood.orEmpty()
+        if (state.neighborhood.isBlank() && fallback.isNotBlank()) model.saveNeighborhood(fallback)
+    }
+    val area = yard?.neighborhoods?.firstOrNull { it.name == selectedName }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Text("פינוי גזם", style = MaterialTheme.typography.titleLarge)
+        area?.let {
+            Text(
+                "שכונת ${it.name} · יום הוצאה: ${it.dayHe} ${it.hours} · האיסוף למחרת",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        yard?.neighborhoods?.forEach { item ->
+            TextButton(onClick = { model.saveNeighborhood(item.name) }) {
+                Text(if (item.name == selectedName) "✓ ${item.name}" else item.name)
+            }
+        }
+        yard?.rules?.forEach { Text("• $it", style = MaterialTheme.typography.bodyLarge) }
+        yard?.site?.let { site ->
+            Text(site.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            Text(site.address)
+            Text(site.hoursHe)
+            if (yard.phone.isNotBlank()) DialButton(yard.phone)
+        }
+    }
+}
+
+@Composable
+fun TeremPage(now: Long, model: InfoViewModel = viewModel()) {
+    val state by model.state.collectAsState()
+    LaunchedEffect(Unit) { model.load() }
+    val terem = state.terem
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        if (terem == null) {
+            EmptyNote("אין פרטי טרם.")
+            return@Column
+        }
+        Text(terem.name, style = MaterialTheme.typography.headlineSmall)
+        if (terem.subtitle.isNotBlank()) Text(terem.subtitle)
+        val place = Place(id = "terem", name = terem.name, kind = "urgent_care", hours = terem.hours, phone = terem.phone, address = terem.address, mapsUrl = terem.mapsUrl)
+        Text(openStatusText(place, Instant.ofEpochMilli(now)), style = MaterialTheme.typography.titleMedium)
+        Text("שעות פתיחה", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        val rows = terem.hoursRows.ifEmpty {
+            listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat").map { day ->
+                com.galmerom.karmielnow.domain.hebrewDay(day) to
+                    terem.hours[day].orEmpty().joinToString(", ") { "${it.open}–${it.close}" }.ifBlank { "סגור" }
+            }
+        }
+        rows.forEach { (days, hours) ->
+            Text("$days $hours", style = MaterialTheme.typography.bodyLarge)
+        }
+        terem.verifiedAt?.let { Text("עודכן ${formatDate(it)}", style = MaterialTheme.typography.labelLarge) }
+        if (terem.phone.isNotBlank()) DialButton(terem.phone)
+        if (terem.mapsUrl.isNotBlank()) {
+            val context = LocalContext.current
+            TextButton(onClick = { openHttp(context, terem.mapsUrl) }) { Text("מפה") }
+        }
+    }
+}
+
+@Composable
+fun PharmacyPage(now: Long, model: InfoViewModel = viewModel()) {
+    val state by model.state.collectAsState()
+    LaunchedEffect(Unit) { model.load() }
+    val context = LocalContext.current
+    val info = state.pharmacies
+    val rows = com.galmerom.karmielnow.domain.sortPharmacies(
+        state.services.filter { it.kind == "pharmacy" },
+        now,
+        info.home.lat,
+        info.home.lng,
+        info.priorityChainKeys,
+    )
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
+        if (info.noteHe.isNotBlank()) item { Text(info.noteHe, style = MaterialTheme.typography.bodyLarge) }
+        info.verifiedAt?.let { whenAt -> item { Text("עודכן ${formatDate(whenAt)}", style = MaterialTheme.typography.labelLarge) } }
+        if (info.mohUrl.isNotBlank()) item { TextButton(onClick = { openHttp(context, info.mohUrl) }) { Text("אתר משרד הבריאות") } }
+        items(rows, key = { it.id }) { service ->
+            ServiceCard(service, now, shabbat = false, homeLat = info.home.lat, homeLng = info.home.lng)
+        }
+    }
+}
+
+@Composable
+fun ShabbatServicePage(kind: String, now: Long, model: InfoViewModel = viewModel()) {
+    val state by model.state.collectAsState()
+    LaunchedEffect(Unit) { model.load() }
+    var zoom by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val rows = shabbatServices(state.services, kind)
+    val drinks = if (kind == "supermarket") shabbatServices(state.services, "drinks") else emptyList()
+    val motzash = motzashServices(state.services, kind)
+    val motzashDrinks = if (kind == "supermarket") motzashServices(state.services, "drinks") else emptyList()
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
+        if (rows.isEmpty() && drinks.isEmpty() && motzash.isEmpty() && motzashDrinks.isEmpty()) {
+            item { EmptyNote("אין מקומות עם שעות ידועות.") }
+        }
+        items(rows, key = { it.id }) { ServiceCard(it, now, shabbat = true) { zoom = it } }
+        if (drinks.isNotEmpty()) {
+            item { Text("חנויות משקאות", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
+            items(drinks, key = { "d:${it.id}" }) { ServiceCard(it, now, shabbat = true) { zoom = it } }
+        }
+        if (motzash.isNotEmpty() || motzashDrinks.isNotEmpty()) {
+            item { Text("במוצאי שבת", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
+        }
+        items(motzash, key = { "m:${it.id}" }) { ServiceCard(it, now, shabbat = true) { zoom = it } }
+        if (motzashDrinks.isNotEmpty()) {
+            item { Text("חנויות משקאות", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+            items(motzashDrinks, key = { "md:${it.id}" }) { ServiceCard(it, now, shabbat = true) { zoom = it } }
+        }
+    }
+    zoom?.let { ZoomImageScreen(url = it) { zoom = null } }
+}
+
+@Composable
+private fun ServiceCard(
+    service: CityService,
+    now: Long,
+    shabbat: Boolean,
+    homeLat: Double? = null,
+    homeLng: Double? = null,
+    onPhoto: (String) -> Unit = {},
+) {
+    val context = LocalContext.current
+    FeedCard(false, null) {
+        if (!service.photoUrl.isNullOrBlank()) {
+            WidePicture(service.photoUrl, R.drawable.kn_shabbat_leisure, service.name) { onPhoto(service.photoUrl) }
+        }
+        Text(service.name, style = MaterialTheme.typography.titleMedium)
+        if (service.town.isNotBlank()) {
+            Text(service.town, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        if (service.address.isNotBlank()) Text(service.address)
+        if (shabbat) {
+            shabbatUntilLabel(service.shabbatHours, service.open24h, service.hoursKnown)?.let { Text(it) }
+        } else {
+            val open = service.hoursKnown && isOpenNow(service.asPlace(), now)
+            Text(if (open) "פתוח עכשיו" else if (service.hoursKnown) "סגור" else "שעות לא ידועות", color = MaterialTheme.colorScheme.primary)
+            Text(openStatusText(service.asPlace(), Instant.ofEpochMilli(now)))
+            val km = com.galmerom.karmielnow.domain.pharmacyDistanceKm(service, homeLat, homeLng)
+            if (km < Double.MAX_VALUE) Text(String.format(java.util.Locale.US, "%.1f ק״מ מהבית", km))
+            if (service.onDuty) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error),
+                        contentAlignment = androidx.compose.ui.Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.LocalPharmacy, contentDescription = "תורן", tint = androidx.compose.ui.graphics.Color.White)
+                    }
+                    Text("תורן", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+            if (service.openShabbat) Text("פתוח בשבת", color = MaterialTheme.colorScheme.primary)
+        }
+        if (service.phone.isNotBlank()) DialButton(service.phone)
+        if (service.mapsUrl.isNotBlank()) TextButton(onClick = { openHttp(context, service.mapsUrl) }) { Text("מפה") }
+    }
+}
+
+private fun CityService.asPlace(): Place = Place(
+    id = id,
+    name = name,
+    kind = kind,
+    hours = hours,
+    phone = phone,
+    address = address,
+    city = city,
+    mapsUrl = mapsUrl,
+    lat = lat,
+    lng = lng,
+)
+
+@Composable
+fun VetPage(now: Long, model: InfoViewModel = viewModel()) {
+    val state by model.state.collectAsState()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { model.load() }
+    val vet = state.vet
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
+        val note = vet?.noteHe
+        if (!note.isNullOrBlank()) item { Text(note, style = MaterialTheme.typography.bodyLarge) }
+        vet?.verifiedAt?.let { whenAt -> item { Text("עודכן ${formatDate(whenAt)}", style = MaterialTheme.typography.labelLarge) } }
+        items(vet?.entries.orEmpty(), key = { it.name }) { entry ->
+            val place = Place(id = entry.name, name = entry.name, kind = "vet", hours = entry.hours, phone = entry.phone, address = entry.address, mapsUrl = entry.mapsUrl)
+            FeedCard(false, null) {
+                Text(entry.name, style = MaterialTheme.typography.titleMedium)
+                Text(listOf(entry.city, entry.address).filter { it.isNotBlank() }.joinToString(" · "))
+                if (entry.hoursHe.isNotBlank()) Text(entry.hoursHe)
+                if (entry.hours.isNotEmpty()) Text(openStatusText(place, Instant.ofEpochMilli(now)))
+                if (entry.emergencyPhone.isNotBlank()) {
+                    TextButton(onClick = {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:${entry.emergencyPhone}")))
+                    }) { Text("חירום 24 שעות: ${entry.emergencyPhone}") }
+                }
+                if (entry.phone.isNotBlank()) DialButton(entry.phone)
+                if (entry.mapsUrl.isNotBlank()) TextButton(onClick = { openHttp(context, entry.mapsUrl) }) { Text("מפה") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialButton(phone: String) {
+    val context = LocalContext.current
+    TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) }) { Text(phone) }
+}
+
