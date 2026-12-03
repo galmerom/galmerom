@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,16 +20,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LocalPharmacy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -46,7 +41,7 @@ import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.TeremPlace
 import com.galmerom.karmielnow.domain.YardWaste
 import com.galmerom.karmielnow.domain.alertsForFeed
-import com.galmerom.karmielnow.domain.findStreet
+import com.galmerom.karmielnow.domain.formatDate
 import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.openStatusText
 import com.galmerom.karmielnow.domain.shabbatServices
@@ -135,33 +130,16 @@ fun ShabbatMenu(onPick: (String) -> Unit) {
 @Composable
 fun YardWastePage(model: InfoViewModel = viewModel()) {
     val state by model.state.collectAsState()
-    var query by rememberMutable("")
-    var started by rememberMutableFlag()
     LaunchedEffect(Unit) { model.load() }
-    LaunchedEffect(state.street, state.yard) {
-        if (!started && query.isEmpty()) {
-            val seed = state.street.ifBlank { state.yard?.defaultStreet.orEmpty() }
-            if (seed.isNotBlank()) {
-                query = seed
-                started = true
-            }
-        }
-    }
     val yard = state.yard
-    val found = yard?.let { findStreet(it, query) }
-    val picked = yard?.neighborhoods?.firstOrNull { it.name == state.neighborhood }
-    val area = found?.neighborhood ?: picked
+    val selectedName = state.neighborhood.ifBlank { yard?.defaultNeighborhood.orEmpty() }
+    LaunchedEffect(yard?.defaultNeighborhood, state.neighborhood) {
+        val fallback = yard?.defaultNeighborhood.orEmpty()
+        if (state.neighborhood.isBlank() && fallback.isNotBlank()) model.saveNeighborhood(fallback)
+    }
+    val area = yard?.neighborhoods?.firstOrNull { it.name == selectedName }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("פינוי גזם", style = MaterialTheme.typography.titleLarge)
-        OutlinedTextField(
-            query,
-            {
-                query = it
-                model.saveStreet(it)
-            },
-            label = { Text("רחוב") },
-            modifier = Modifier.fillMaxWidth(),
-        )
         area?.let {
             Text(
                 "שכונת ${it.name} · יום הוצאה: ${it.dayHe} ${it.hours} · האיסוף למחרת",
@@ -169,12 +147,9 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
                 modifier = Modifier.padding(vertical = 8.dp),
             )
         }
-        if (found?.fromExtra == true) {
-            Text(found.note ?: "לא ברשימת העירייה, לפי המפה — כדאי לוודא", style = MaterialTheme.typography.bodyMedium)
-        }
         yard?.neighborhoods?.forEach { item ->
             TextButton(onClick = { model.saveNeighborhood(item.name) }) {
-                Text(if (item.name == state.neighborhood) "✓ ${item.name}" else item.name)
+                Text(if (item.name == selectedName) "✓ ${item.name}" else item.name)
             }
         }
         yard?.rules?.forEach { Text("• $it", style = MaterialTheme.typography.bodyLarge) }
@@ -186,10 +161,6 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
         }
     }
 }
-
-@Composable
-private fun rememberMutableFlag(): androidx.compose.runtime.MutableState<Boolean> =
-    androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
 @Composable
 fun CityAlertsPage(state: UiState, now: Long) {
@@ -227,13 +198,12 @@ fun TeremPage(now: Long, model: InfoViewModel = viewModel()) {
         rows.forEach { (days, hours) ->
             Text("$days $hours", style = MaterialTheme.typography.bodyLarge)
         }
-        if (terem.hoursNote.isNotBlank()) Text(terem.hoursNote, style = MaterialTheme.typography.labelLarge)
+        terem.verifiedAt?.let { Text("עודכן ${formatDate(it)}", style = MaterialTheme.typography.labelLarge) }
         if (terem.phone.isNotBlank()) DialButton(terem.phone)
         if (terem.mapsUrl.isNotBlank()) {
             val context = LocalContext.current
             TextButton(onClick = { openHttp(context, terem.mapsUrl) }) { Text("מפה") }
         }
-        if (terem.noteHe.isNotBlank()) Text(terem.noteHe)
     }
 }
 
@@ -252,6 +222,7 @@ fun PharmacyPage(now: Long, model: InfoViewModel = viewModel()) {
     )
     LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
         if (info.noteHe.isNotBlank()) item { Text(info.noteHe, style = MaterialTheme.typography.bodyLarge) }
+        info.verifiedAt?.let { whenAt -> item { Text("עודכן ${formatDate(whenAt)}", style = MaterialTheme.typography.labelLarge) } }
         if (info.mohUrl.isNotBlank()) item { TextButton(onClick = { openHttp(context, info.mohUrl) }) { Text("אתר משרד הבריאות") } }
         items(rows, key = { it.id }) { service ->
             ServiceCard(service, now, shabbat = false, homeLat = info.home.lat, homeLng = info.home.lng)
@@ -333,6 +304,7 @@ fun VetPage(now: Long, model: InfoViewModel = viewModel()) {
     LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
         val note = vet?.noteHe
         if (!note.isNullOrBlank()) item { Text(note, style = MaterialTheme.typography.bodyLarge) }
+        vet?.verifiedAt?.let { whenAt -> item { Text("עודכן ${formatDate(whenAt)}", style = MaterialTheme.typography.labelLarge) } }
         items(vet?.entries.orEmpty(), key = { it.name }) { entry ->
             val place = Place(id = entry.name, name = entry.name, kind = "vet", hours = entry.hours, phone = entry.phone, address = entry.address, mapsUrl = entry.mapsUrl)
             FeedCard(false, null) {
@@ -358,6 +330,3 @@ private fun DialButton(phone: String) {
     TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) }) { Text(phone) }
 }
 
-@Composable
-private fun rememberMutable(initial: String): androidx.compose.runtime.MutableState<String> =
-    androidx.compose.runtime.remember { mutableStateOf(initial) }

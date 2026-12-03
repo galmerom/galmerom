@@ -244,7 +244,7 @@ fun hebrewDay(key: String): String = when (key) {
 const val MENU_FRESH_MS = 14L * 24 * 60 * 60 * 1000
 
 fun menuUpdatedLabel(checkedAt: Long?, now: Long): String? =
-    if (checkedAt != null && now - checkedAt in 0..MENU_FRESH_MS) "תפריט עודכן" else null
+    if (checkedAt != null && now - checkedAt in 0..MENU_FRESH_MS) "תפריט עודכן ${formatDate(checkedAt)}" else null
 
 fun placeHasMenu(place: Place): Boolean =
     place.menuItems.isNotEmpty() ||

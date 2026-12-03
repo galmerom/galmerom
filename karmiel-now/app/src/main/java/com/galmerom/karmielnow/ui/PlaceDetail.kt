@@ -40,6 +40,7 @@ import com.galmerom.karmielnow.domain.googleStarsLine
 import com.galmerom.karmielnow.domain.kindLabel
 import com.galmerom.karmielnow.domain.menuGroups
 import com.galmerom.karmielnow.domain.menuIsProcessing
+import com.galmerom.karmielnow.domain.menuUpdatedLabel
 import com.galmerom.karmielnow.domain.menuSourceLabel
 import com.galmerom.karmielnow.domain.priceLabel
 
@@ -110,7 +111,7 @@ fun PlaceDetail(
                 Text("אתר")
             }
         }
-        PlaceMenuSection(place, email, pendingPlaces, uploadProgress, viewModel, reviews, onDish)
+        PlaceMenuSection(place, email, pendingPlaces, uploadProgress, viewModel, reviews, onDish, now)
         Button(onClick = onRate, modifier = Modifier.fillMaxWidth()) {
             Text(if (mine == null) "הדירוג שלי" else "עריכת הדירוג שלי · ${mine.stars}★")
         }
@@ -143,6 +144,7 @@ fun PlaceMenuSection(
     photos: MenuPhotoStore,
     reviews: List<com.galmerom.karmielnow.domain.Review> = emptyList(),
     onDish: (String) -> Unit = {},
+    now: Long = System.currentTimeMillis(),
 ) {
     val context = LocalContext.current
     if (menuIsProcessing(place, pendingPlaces)) {
@@ -150,12 +152,12 @@ fun PlaceMenuSection(
     }
     MenuUploadButton(place, email, uploadProgress, photos)
     if (place.menuSource == "photo") {
-        MenuHeading(place)
+        MenuHeading(place, now)
         if (place.menuPhotos.isNotEmpty()) MenuPhotoSection(place.menuPhotos, photos)
         MenuItemBlock(place.menuItems, place.id, reviews, onDish)
     } else {
         if (place.menuItems.isNotEmpty() || place.menuSource != null) {
-            MenuHeading(place)
+            MenuHeading(place, now)
             MenuItemBlock(place.menuItems, place.id, reviews, onDish)
         }
         if (place.menuPhotos.isNotEmpty() || place.photoMenuItems.isNotEmpty() || !place.photoMenuText.isNullOrBlank()) {
@@ -221,14 +223,19 @@ private fun menuSourceSpec(source: String?, provider: String?): MenuSourceSpec? 
 }
 
 @Composable
-private fun MenuHeading(place: Place) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-    ) {
-        Text("תפריט", style = MaterialTheme.typography.titleMedium)
-        MenuSourceMark(place.menuSource, showLabel = true, provider = place.menuProvider, modifier = Modifier.weight(1f))
+private fun MenuHeading(place: Place, now: Long) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("תפריט", style = MaterialTheme.typography.titleMedium)
+            MenuSourceMark(place.menuSource, showLabel = true, provider = place.menuProvider, modifier = Modifier.weight(1f))
+        }
+        menuUpdatedLabel(place.menuCheckedAt, now)?.let {
+            Text(it, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 

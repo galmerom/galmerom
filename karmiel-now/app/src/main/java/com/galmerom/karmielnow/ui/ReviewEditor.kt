@@ -6,8 +6,9 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -70,23 +71,12 @@ fun ReviewEditor(
                         TextButton(onClick = { dish = item.name }) { Text(item.name) }
                     }
                 }
-                Text("כוכבים", style = MaterialTheme.typography.titleMedium)
-                Row {
-                    (1..5).forEach { value ->
-                        TextButton(onClick = { stars = value }) { Text(if (stars >= value) "★" else "☆") }
-                    }
-                }
+                StarBlock("כללי", stars) { stars = it }
                 CATEGORY_LABELS.forEach { (key, label) ->
-                    Row {
-                        Text(label, modifier = Modifier.weight(1f).padding(top = 10.dp))
-                        (1..5).forEach { value ->
-                            TextButton(onClick = {
-                                cats = if (cats[key] == value) cats - key else cats + (key to value)
-                            }) { Text(if ((cats[key] ?: 0) >= value) "★" else "☆") }
-                        }
+                    StarBlock(label, cats[key] ?: 0) { picked ->
+                        cats = if (cats[key] == picked) cats - key else cats + (key to picked)
                     }
                 }
-                OutlinedTextField(text, { text = it }, label = { Text("מילים") }, modifier = Modifier.fillMaxWidth())
                 TextButton(onClick = {
                     val file = File(File(context.cacheDir, "camera").apply { mkdirs() }, "rev-${System.currentTimeMillis()}.jpg")
                     file.createNewFile()
@@ -100,6 +90,13 @@ fun ReviewEditor(
                 photos.forEach { uri ->
                     TextButton(onClick = { photos = photos - uri }) { Text("✕ ${uri.lastPathSegment}") }
                 }
+                OutlinedTextField(
+                    text,
+                    { text = it },
+                    label = { Text("מילים") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 4,
+                )
             }
         },
         confirmButton = {
@@ -126,4 +123,15 @@ fun ReviewEditor(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
     )
+}
+
+@Composable
+private fun StarBlock(label: String, value: Int, onPick: (Int) -> Unit) {
+    Text(label, style = MaterialTheme.typography.titleMedium)
+    Row {
+        (1..5).forEach { star ->
+            TextButton(onClick = { onPick(star) }) { Text(if (value >= star) "★" else "☆") }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
 }

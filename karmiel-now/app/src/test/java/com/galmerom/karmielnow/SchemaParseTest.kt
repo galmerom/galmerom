@@ -6,6 +6,8 @@ import com.galmerom.karmielnow.domain.parseEvent
 import com.galmerom.karmielnow.domain.parseFilm
 import com.galmerom.karmielnow.domain.parseMeta
 import com.galmerom.karmielnow.domain.parseNews
+import com.galmerom.karmielnow.domain.formatDate
+import com.galmerom.karmielnow.domain.parsePharmacyInfo
 import com.galmerom.karmielnow.domain.parseTerem
 import com.galmerom.karmielnow.domain.parseTruck
 import com.galmerom.karmielnow.domain.parseVet
@@ -188,5 +190,27 @@ class SchemaParseTest {
         assertEquals("א׳-ה׳", terem?.hoursRows?.single()?.first)
         val vet = parseVet(mapOf("title_he" to "וטרינר", "entries" to listOf(mapOf("name" to "בן", "emergency_phone" to "052"))))
         assertEquals("בן", vet?.entries?.single()?.name)
+        assertNull(terem?.verifiedAt)
+        assertEquals("", terem?.noteHe)
+        assertEquals("", terem?.hoursNote)
+        assertNull(vet?.verifiedAt)
+    }
+
+    @Test
+    fun roundThreeInfoDatesStayOptional() {
+        val yard = parseYardWaste(mapOf("default_neighborhood" to "מגדים"))
+        assertEquals("מגדים", yard?.defaultNeighborhood)
+        val oldYard = parseYardWaste(mapOf("default_street" to "רמים"))
+        assertEquals("", oldYard?.defaultNeighborhood)
+        assertEquals("רמים", oldYard?.defaultStreet)
+        val terem = parseTerem(mapOf("name" to "טרם", "verified_at" to "2026-12-03"))
+        assertEquals("03.12.2026", terem?.verifiedAt?.let { formatDate(it) })
+        assertEquals("", terem?.hoursNote)
+        val vet = parseVet(mapOf("verified_at" to "2026-12-03", "note_he" to "אין לוח תורנות רשמי לווטרינרים באזור."))
+        assertEquals("03.12.2026", vet?.verifiedAt?.let { formatDate(it) })
+        val pharmacies = parsePharmacyInfo(mapOf("note_he" to "אין לוח תורנות רשמי לבתי מרקחת בכרמיאל.", "verified_at" to "2026-12-03"))
+        assertEquals("03.12.2026", pharmacies.verifiedAt?.let { formatDate(it) })
+        assertNull(parsePharmacyInfo(mapOf("moh_url" to "https://example")).verifiedAt)
+        assertEquals("", parseTerem(mapOf("name" to "טרם"))?.noteHe)
     }
 }

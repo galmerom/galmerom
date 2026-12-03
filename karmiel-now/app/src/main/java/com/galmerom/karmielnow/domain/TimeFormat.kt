@@ -9,6 +9,7 @@ import java.util.Locale
 
 private val clockFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 private val shortDateFormatter = DateTimeFormatter.ofPattern("d.M", Locale.US)
+private val dayMonthYear = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.US)
 
 private val HEBREW_WEEKDAY = mapOf(
     DayOfWeek.SUNDAY to "יום ראשון",
@@ -22,6 +23,9 @@ private val HEBREW_WEEKDAY = mapOf(
 
 fun formatClock(epochMillis: Long, zone: ZoneId = JERUSALEM): String =
     Instant.ofEpochMilli(epochMillis).atZone(zone).format(clockFormatter)
+
+fun formatDate(epochMillis: Long, zone: ZoneId = JERUSALEM): String =
+    Instant.ofEpochMilli(epochMillis).atZone(zone).format(dayMonthYear)
 
 fun formatFeedStamp(epochMillis: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = JERUSALEM): String {
     val moment = Instant.ofEpochMilli(epochMillis).atZone(zone)

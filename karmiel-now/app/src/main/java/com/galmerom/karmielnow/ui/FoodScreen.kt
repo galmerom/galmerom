@@ -41,8 +41,8 @@ import com.galmerom.karmielnow.domain.menuIsProcessing
 import com.galmerom.karmielnow.domain.menuUpdatedLabel
 import com.galmerom.karmielnow.domain.openStatusText
 import com.galmerom.karmielnow.domain.placeHasMenu
+import com.galmerom.karmielnow.domain.bestPlaceNameMatch
 import com.galmerom.karmielnow.domain.matchingDishes
-import com.galmerom.karmielnow.domain.placeHasAnyMenu
 import com.galmerom.karmielnow.domain.placeVisible
 import com.galmerom.karmielnow.domain.priceLabel
 import com.galmerom.karmielnow.domain.ratingsFor
@@ -214,11 +214,8 @@ fun FoodScreen(
             (!onlineOnly || place.orderLinks.isNotEmpty())
     }
     val needle = query.trim()
-    val searched = if (needle.isEmpty()) base else base.filter { place ->
-        val nameHit = com.galmerom.karmielnow.domain.normKey(place.name).contains(com.galmerom.karmielnow.domain.normKey(needle))
-        val dishes = matchingDishes(place, needle)
-        nameHit || (placeHasAnyMenu(place) && dishes.isNotEmpty())
-    }
+    val nameMatch = if (needle.isEmpty()) null else bestPlaceNameMatch(base, needle)
+    val searched = if (needle.isEmpty()) base else base.filter { matchingDishes(it, needle).isNotEmpty() }
     val shown = if (googleSort) {
         sortByGoogle(searched, openFirst = !openOnly, now = now)
     } else {
@@ -273,10 +270,24 @@ fun FoodScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (!state.loading && shown.isEmpty()) {
+            if (!state.loading && shown.isEmpty() && nameMatch == null) {
                 EmptyNote(if (openOnly) "אין מקומות פתוחים עכשיו." else "אין מקומות להצגה.")
             }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val matchedPlace = nameMatch
+                if (matchedPlace != null) {
+                    item(key = "name-match") {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { selected = matchedPlace.id }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(matchedPlace.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            googleStarsLine(matchedPlace.googleRating, matchedPlace.googleCount)?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
                 items(shown, key = { it.id }) { item ->
                     PlaceRow(
                         item,

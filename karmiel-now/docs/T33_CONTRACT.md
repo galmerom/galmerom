@@ -130,3 +130,16 @@ T-33 code (done 03.12 in the validation run).
   emergency line) + חוות דעת חיפה (24/7 hospital).
 * `yard_waste`: + `default_street` «רמים», `extra_streets` [{street «רמים», neighborhood «מגדים», source, verified
   false, note_he}] (רמים is missing from the city table; OSM puts it in מגדים → יום ג׳).
+
+---
+## R3 (03.12.2026) — round-3 app contract (data already LIVE; approved t615u)
+
+No box schema change beyond the fields below, which are already published. The app does not deploy rules and does not write these docs.
+
+* `kn_places.menu_checked_at` — timestamp, already on all places. When it is present and still inside `MENU_FRESH_MS`, the app shows «תפריט עודכן dd.MM.yyyy» (Jerusalem date, no hour). Missing timestamp → show nothing.
+* `kn_info/yard_waste`: `default_neighborhood` «מגדים» replaces `default_street` (that field is no longer written). `extra_streets` still injects «רמים» into `neighborhoods[מגדים].streets` on the box side. The app selects a neighborhood (default מגדים when nothing is saved). No street text field and no extra-street notes on screen. An old cached doc that only has `default_street` still parses; that street is not the default pick.
+* `kn_info/terem`: hours, `hours_rows_he`, `same_every_day`, `verified_at` («2026-12-03»), address/phone/maps/source_url. `note_he` and `hours_note_he` are no longer written. The app shows hours and `verified_at` as «עודכן dd.MM.yyyy». It does not display `note_he` / `hours_note_he` even if a stale cache still has them.
+* `kn_info/pharmacies`: `note_he` is only «אין לוח תורנות רשמי לבתי מרקחת בכרמיאל.» plus `verified_at` «2026-12-03». Show that note and «עודכן dd.MM.yyyy». home / priority / on_duty are unchanged. Do not display `on_duty_source`.
+* `kn_info/vet`: `note_he` is only «אין לוח תורנות רשמי לווטרינרים באזור.» plus `verified_at` «2026-12-03». Show that note and the date. Do not show «כדאי להתקשר…».
+* Info-card dates prefer `verified_at` (string `yyyy-MM-dd` or a timestamp). Do not use `fetched_at`.
+* Dish search is in the app only: whole word on `menu_items` name/section, or `menu_text` lines when there are no items. Never the place name. A token matches the query, or the query plus `ים` / `ות` / `ה`. A separate single name row may appear when the query resembles one restaurant name.

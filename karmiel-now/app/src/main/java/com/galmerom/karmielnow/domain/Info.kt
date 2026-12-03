@@ -31,6 +31,7 @@ data class YardWaste(
     val site: YardSite = YardSite(),
     val phone: String = "",
     val defaultStreet: String = "",
+    val defaultNeighborhood: String = "",
     val extraStreets: List<ExtraStreet> = emptyList(),
 )
 
@@ -45,6 +46,7 @@ data class TeremPlace(
     val hoursRows: List<Pair<String, String>> = emptyList(),
     val sameEveryDay: Boolean = false,
     val hoursNote: String = "",
+    val verifiedAt: Long? = null,
 )
 
 data class PharmacyHome(val label: String = "", val lat: Double? = null, val lng: Double? = null)
@@ -55,6 +57,7 @@ data class PharmacyInfo(
     val home: PharmacyHome = PharmacyHome(),
     val priorityChainKeys: List<String> = emptyList(),
     val onDutySource: String? = null,
+    val verifiedAt: Long? = null,
 )
 
 data class VetEntry(
@@ -75,6 +78,7 @@ data class VetInfo(
     val titleHe: String = "",
     val noteHe: String = "",
     val entries: List<VetEntry> = emptyList(),
+    val verifiedAt: Long? = null,
 )
 
 fun parseYardWaste(raw: Map<String, Any?>?): YardWaste? {
@@ -97,6 +101,7 @@ fun parseYardWaste(raw: Map<String, Any?>?): YardWaste? {
         ),
         phone = asString(raw["phone"]).orEmpty(),
         defaultStreet = asString(raw["default_street"]).orEmpty(),
+        defaultNeighborhood = asString(raw["default_neighborhood"]).orEmpty(),
         extraStreets = asMapList(raw["extra_streets"]).mapNotNull { row ->
             val street = asString(row["street"]) ?: return@mapNotNull null
             ExtraStreet(street, asString(row["neighborhood"]).orEmpty(), asString(row["note_he"]))
@@ -120,6 +125,7 @@ fun parseTerem(raw: Map<String, Any?>?): TeremPlace? {
         },
         sameEveryDay = asBool(raw["same_every_day"]) == true,
         hoursNote = asString(raw["hours_note_he"]).orEmpty(),
+        verifiedAt = parseVerifiedAt(raw["verified_at"]),
     )
 }
 
@@ -128,6 +134,7 @@ fun parseVet(raw: Map<String, Any?>?): VetInfo? {
     return VetInfo(
         titleHe = asString(raw["title_he"]).orEmpty(),
         noteHe = asString(raw["note_he"]).orEmpty(),
+        verifiedAt = parseVerifiedAt(raw["verified_at"]),
         entries = asMapList(raw["entries"]).mapNotNull { row ->
             val name = asString(row["name"]) ?: return@mapNotNull null
             VetEntry(
@@ -145,6 +152,34 @@ fun parseVet(raw: Map<String, Any?>?): VetInfo? {
             )
         },
     )
+}
+
+fun parsePharmacyInfo(raw: Map<String, Any?>?): PharmacyInfo {
+    if (raw == null) return PharmacyInfo()
+    val home = raw["home"] as? Map<*, *>
+    return PharmacyInfo(
+        noteHe = asString(raw["note_he"]).orEmpty(),
+        mohUrl = asString(raw["moh_url"]).orEmpty(),
+        home = PharmacyHome(
+            label = asString(home?.get("label")).orEmpty(),
+            lat = (home?.get("lat") as? Number)?.toDouble(),
+            lng = (home?.get("lng") as? Number)?.toDouble(),
+        ),
+        priorityChainKeys = asStringList(raw["priority_chain_keys"]),
+        onDutySource = asString(raw["on_duty_source"]),
+        verifiedAt = parseVerifiedAt(raw["verified_at"]),
+    )
+}
+
+/** `verified_at` is a `yyyy-MM-dd` string or any timestamp [epochMillis] already understands. */
+fun parseVerifiedAt(value: Any?): Long? {
+    epochMillis(value)?.let { return it }
+    val text = asString(value) ?: return null
+    return try {
+        java.time.LocalDate.parse(text).atStartOfDay(JERUSALEM).toInstant().toEpochMilli()
+    } catch (_: java.time.format.DateTimeParseException) {
+        null
+    }
 }
 
 fun yardKey(value: String): String = value.trim()

@@ -39,6 +39,7 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
     var byFilm by remember { mutableStateOf(true) }
     var outside by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf<String?>(null) }
+    var expanded by remember { mutableStateOf(setOf<String>()) }
     val cards = groupFilms(state.cinema, now, todayOnly, outside)
     val regular = cards.filter { !it.special }
     val special = cards.filter { it.special }
@@ -50,13 +51,32 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
         }
         LazyColumn(Modifier.weight(1f)) {
             items(regular, key = { it.filmKey }) { card ->
-                FilmRow(card, byFilm, dotFloor, state) { card.posterUrl?.let { zoom = it } }
+                FilmRow(
+                    card,
+                    byFilm,
+                    dotFloor,
+                    state,
+                    expanded = card.filmKey in expanded,
+                    onSynopsis = {
+                        expanded = if (card.filmKey in expanded) expanded - card.filmKey else expanded + card.filmKey
+                    },
+                ) { card.posterUrl?.let { zoom = it } }
             }
             if (special.isNotEmpty()) {
                 item { Text("הקרנות מיוחדות", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 8.dp)) }
             }
             items(special, key = { "s:${it.filmKey}" }) { card ->
-                FilmRow(card, byFilm, dotFloor, state) { card.posterUrl?.let { zoom = it } }
+                val rowKey = "s:${card.filmKey}"
+                FilmRow(
+                    card,
+                    byFilm,
+                    dotFloor,
+                    state,
+                    expanded = rowKey in expanded,
+                    onSynopsis = {
+                        expanded = if (rowKey in expanded) expanded - rowKey else expanded + rowKey
+                    },
+                ) { card.posterUrl?.let { zoom = it } }
             }
         }
     }
@@ -64,7 +84,15 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
 }
 
 @Composable
-private fun FilmRow(card: FilmCard, byFilm: Boolean, dotFloor: Long, state: UiState, onPoster: () -> Unit) {
+private fun FilmRow(
+    card: FilmCard,
+    byFilm: Boolean,
+    dotFloor: Long,
+    state: UiState,
+    expanded: Boolean,
+    onSynopsis: () -> Unit,
+    onPoster: () -> Unit,
+) {
     val fresh = state.cinema.any { (it.filmKey ?: it.title) == card.filmKey && (it.firstSeenAt ?: 0L) > dotFloor }
     FeedCard(false, null) {
         if (fresh) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
@@ -82,7 +110,14 @@ private fun FilmRow(card: FilmCard, byFilm: Boolean, dotFloor: Long, state: UiSt
             }
             Column(Modifier.padding(start = 10.dp).weight(1f)) {
                 Text(card.title, style = MaterialTheme.typography.titleMedium)
-                card.synopsis?.let { Text(it, maxLines = 3, style = MaterialTheme.typography.bodyMedium) }
+                card.synopsis?.let {
+                    Text(
+                        it,
+                        maxLines = if (expanded) Int.MAX_VALUE else 3,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.clickable(onClick = onSynopsis),
+                    )
+                }
                 val facts = listOfNotNull(card.age?.let { "גיל $it" }, card.minutes?.let { "$it דק׳" })
                 if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.labelLarge)
                 card.cinemas.forEach { block ->

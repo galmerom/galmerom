@@ -8,6 +8,7 @@ import com.galmerom.karmielnow.domain.YardNeighborhood
 import com.galmerom.karmielnow.domain.YardWaste
 import com.galmerom.karmielnow.domain.eventFallbackDrawable
 import com.galmerom.karmielnow.domain.findStreet
+import com.galmerom.karmielnow.domain.parseYardWaste
 import com.galmerom.karmielnow.domain.sortByGoogle
 import com.galmerom.karmielnow.domain.sortPharmacies
 import org.junit.Assert.assertEquals
@@ -74,5 +75,19 @@ class R2LogicTest {
             mapOf("wed" to listOf(TimeRange("01:00", "02:00")))
         }
         return CityService(id = id, name = name, kind = "pharmacy", lat = lat, lng = lng, hours = hours, hoursKnown = true)
+    }
+
+    @Test
+    fun defaultNeighborhoodDoesNotDisturbStreetMatching() {
+        val waste = parseYardWaste(
+            mapOf(
+                "default_neighborhood" to "מגדים",
+                "neighborhoods" to listOf(mapOf("name" to "מגדים", "day_he" to "יום ג׳", "streets" to emptyList<String>())),
+                "extra_streets" to listOf(mapOf("street" to "רמים", "neighborhood" to "מגדים")),
+            ),
+        )
+        assertEquals("מגדים", waste?.defaultNeighborhood)
+        assertEquals("מגדים", findStreet(waste!!, "רמים")?.neighborhood?.name)
+        assertEquals("", parseYardWaste(mapOf("default_street" to "רמים"))?.defaultNeighborhood)
     }
 }
