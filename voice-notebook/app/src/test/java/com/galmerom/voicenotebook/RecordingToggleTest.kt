@@ -1,6 +1,7 @@
 package com.galmerom.voicenotebook
 
 import com.galmerom.voicenotebook.domain.RecordingFile
+import com.galmerom.voicenotebook.widget.WidgetFace
 import com.galmerom.voicenotebook.domain.RecordingToggle
 import com.galmerom.voicenotebook.domain.TranscriptionRun
 import org.junit.Assert.assertEquals
@@ -40,5 +41,13 @@ class RecordingToggleTest {
         assertFalse(TranscriptionRun.isTranscribing(pending = true, error = TranscriptionRun.INTERRUPTED))
         assertFalse(TranscriptionRun.isTranscribing(pending = false, error = null))
         assertEquals(60_000L, TranscriptionRun.TIMEOUT_MS)
+    }
+
+    @Test
+    fun idleWidgetIsNotRedAndHidesTheTimer() {
+        assertFalse(WidgetFace.showTimer(active = false))
+        assertTrue(WidgetFace.showTimer(active = true))
+        assertTrue(WidgetFace.color(active = false) != WidgetFace.color(active = true))
+        assertEquals(WidgetFace.IDLE_COLOR, WidgetFace.color(active = false))
     }
 }

@@ -13,12 +13,11 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
 import androidx.core.content.ContextCompat
-import androidx.glance.appwidget.updateAll
 import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.data.NewClip
 import com.galmerom.voicenotebook.domain.SilenceWatch
 import com.galmerom.voicenotebook.domain.SpeechLevel
-import com.galmerom.voicenotebook.widget.RecordWidget
+import com.galmerom.voicenotebook.widget.RecordWidgets
 import com.galmerom.voicenotebook.work.BackupScheduler
 import com.galmerom.voicenotebook.work.TranscribeScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +34,6 @@ class RecordingService : Service() {
     private var recorder: MediaRecorder? = null
     private var current: NewClip? = null
     private var silenceJob: Job? = null
-    private var clockJob: Job? = null
     private var generation = 0
 
     override fun onBind(intent: Intent?) = null
@@ -67,13 +65,11 @@ class RecordingService : Service() {
         current = null
         active = false
         silenceJob?.cancel()
-        clockJob?.cancel()
+        RecordingSession.state.value = RecordingSession.Ui()
+        publishWidget()
         if (rec != null) {
             runCatching { rec.stop() }
             runCatching { rec.release() }
-            active = false
-            RecordingSession.state.value = RecordingSession.Ui()
-            refreshWidget()
             if (created != null) {
                 val app = application as VoiceNotebookApp
                 app.scope.launch {
@@ -97,13 +93,14 @@ class RecordingService : Service() {
             active = false
             RecordingSession.state.value = RecordingSession.Ui()
             Log.w(TAG, "microphone foreground start failed: ${error.javaClass.simpleName}")
+            publishWidget()
             finishTrampoline()
             stopSelf()
             return
         }
+        publishWidget()
         finishTrampoline()
-        vibrate()
-        refreshWidget()
+        vibrateStart()
         val app = application as VoiceNotebookApp
         app.scope.launch(Dispatchers.Main) { beginRecording(appendId, ticket) }
     }
@@ -116,7 +113,7 @@ class RecordingService : Service() {
             if (ticket == generation) {
                 active = false
                 RecordingSession.state.value = RecordingSession.Ui()
-                refreshWidget()
+                publishWidget()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -143,7 +140,7 @@ class RecordingService : Service() {
             if (ticket == generation) {
                 active = false
                 RecordingSession.state.value = RecordingSession.Ui()
-                refreshWidget()
+                publishWidget()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -164,7 +161,7 @@ class RecordingService : Service() {
             startedAt = RecordingSession.state.value.startedAt,
         )
         startMonitors()
-        refreshWidget()
+        publishWidget()
         BackupScheduler.enqueueSoon(app)
     }
 
@@ -175,7 +172,6 @@ class RecordingService : Service() {
         recorder = null
         current = null
         silenceJob?.cancel()
-        clockJob?.cancel()
         active = false
         RecordingSession.state.value = RecordingSession.Ui()
         if (rec == null) {
@@ -184,17 +180,17 @@ class RecordingService : Service() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
-            refreshWidget()
+            publishWidget()
             finishTrampoline()
             return
         }
-        vibrate()
+        vibrateStop()
         created?.file?.name?.let { name ->
             SpeechLevel.note(name, runCatching { rec.maxAmplitude }.getOrDefault(0))
         }
         runCatching { rec.stop() }
         runCatching { rec.release() }
-        refreshWidget()
+        publishWidget()
         finishTrampoline()
         if (created == null) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -227,6 +223,7 @@ class RecordingService : Service() {
             startForeground(AppNotifications.RECORDING_ID, notification)
         }
         stopForeground(STOP_FOREGROUND_DETACH)
+        publishWidget()
         finishTrampoline()
         stopSelf()
     }
@@ -245,7 +242,6 @@ class RecordingService : Service() {
 
     private fun startMonitors() {
         silenceJob?.cancel()
-        clockJob?.cancel()
         silenceJob = scope.launch {
             var quietSince = System.currentTimeMillis()
             while (recorder != null) {
@@ -261,20 +257,12 @@ class RecordingService : Service() {
                 }
             }
         }
-        clockJob = scope.launch {
-            while (RecordingSession.state.value.active) {
-                refreshWidget()
-                delay(1000)
-            }
-        }
     }
 
-    private fun refreshWidget() {
-        val app = application as? VoiceNotebookApp ?: return
-        app.scope.launch {
-            runCatching { RecordWidget().updateAll(this@RecordingService) }
-                .onFailure { error -> Log.w(TAG, "widget update failed: ${error.javaClass.simpleName}") }
-        }
+    private fun publishWidget() {
+        val ui = RecordingSession.state.value
+        RecordWidgets.save(this, ui.active, ui.startedAt)
+        RecordWidgets.push(this)
     }
 
     private fun finishTrampoline() {
@@ -284,19 +272,33 @@ class RecordingService : Service() {
         trampoline = null
     }
 
-    private fun vibrate() {
+    private fun vibrator(): Vibrator? {
         val vibrator = if (Build.VERSION.SDK_INT >= 31) {
             (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
         } else {
             @Suppress("DEPRECATION")
             getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         }
-        if (!vibrator.hasVibrator()) return
+        return vibrator.takeIf { it.hasVibrator() }
+    }
+
+    private fun vibrateStart() {
+        val vibrator = vibrator() ?: return
         if (Build.VERSION.SDK_INT >= 26) {
-            vibrator.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE))
+            vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 40, 50, 40), -1))
         } else {
             @Suppress("DEPRECATION")
-            vibrator.vibrate(40)
+            vibrator.vibrate(longArrayOf(0, 40, 50, 40), -1)
+        }
+    }
+
+    private fun vibrateStop() {
+        val vibrator = vibrator() ?: return
+        if (Build.VERSION.SDK_INT >= 26) {
+            vibrator.vibrate(VibrationEffect.createOneShot(150, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(150)
         }
     }
 

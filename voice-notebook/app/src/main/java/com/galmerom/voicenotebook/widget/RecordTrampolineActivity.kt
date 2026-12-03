@@ -16,6 +16,7 @@ import java.lang.ref.WeakReference
  * will not deliver microphone audio unless the app is in the foreground when
  * startForeground(TYPE_MICROPHONE) runs. This activity is that foreground.
  * It stays resumed until the service has entered the foreground, then finishes.
+ * The service itself publishes the widget RemoteViews after it changes state.
  */
 class RecordTrampolineActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {

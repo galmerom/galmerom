@@ -1,94 +1,93 @@
 package com.galmerom.voicenotebook.widget
 
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.glance.GlanceId
-import androidx.glance.GlanceModifier
-import androidx.glance.Image
-import androidx.glance.ImageProvider
-import androidx.glance.LocalSize
-import androidx.glance.action.clickable
-import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionStartActivity
-import androidx.glance.appwidget.provideContent
-import androidx.glance.background
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Box
-import androidx.glance.layout.Column
-import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.padding
-import androidx.glance.layout.size
-import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
 import com.galmerom.voicenotebook.R
-import com.galmerom.voicenotebook.record.RecordingSession
+import com.galmerom.voicenotebook.record.RecordingService
 
-class RecordWidget : GlanceAppWidget() {
-    override val sizeMode: SizeMode = SizeMode.Responsive(
-        setOf(
-            DpSize(48.dp, 48.dp),
-            DpSize(120.dp, 56.dp),
-            DpSize(180.dp, 80.dp),
-        ),
-    )
+/** Color and timer visibility for one widget rebuild. Idle is never red. */
+object WidgetFace {
+    const val IDLE_COLOR = 0xFF0B1F4B.toInt()
+    const val RECORDING_COLOR = 0xFFC62828.toInt()
 
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val session = RecordingSession.state.value
-        val toggle = Intent(context, RecordTrampolineActivity::class.java).apply {
+    fun color(active: Boolean): Int = if (active) RECORDING_COLOR else IDLE_COLOR
+
+    fun showTimer(active: Boolean): Boolean = active
+}
+
+/**
+ * The launcher keeps the last RemoteViews until a full update arrives.
+ * Every onUpdate and every service publish rebuilds them from the saved state.
+ */
+object RecordWidgets {
+    private const val PREFS = "voice_notebook_widget"
+    private const val ACTIVE = "active"
+    private const val STARTED = "started"
+
+    fun save(context: Context, active: Boolean, startedAt: Long) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(ACTIVE, active)
+            .putLong(STARTED, if (active) startedAt else 0L)
+            .commit()
+    }
+
+    fun read(context: Context): Pair<Boolean, Long> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val active = prefs.getBoolean(ACTIVE, false) && RecordingService.active
+        return active to prefs.getLong(STARTED, 0L)
+    }
+
+    fun views(context: Context): RemoteViews {
+        val (active, startedAt) = read(context)
+        val views = RemoteViews(context.packageName, R.layout.widget_recording)
+        views.setInt(R.id.widget_root, "setBackgroundColor", WidgetFace.color(active))
+        val open = Intent(context, RecordTrampolineActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
         }
-        val label = if (session.active) {
-            RecordingSession.formatElapsed(session.startedAt, System.currentTimeMillis())
+        val pending = PendingIntent.getActivity(
+            context,
+            17,
+            open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        views.setOnClickPendingIntent(R.id.widget_root, pending)
+        if (WidgetFace.showTimer(active) && startedAt > 0L) {
+            val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+            views.setChronometer(R.id.widget_timer, SystemClock.elapsedRealtime() - elapsed, null, true)
+            views.setViewVisibility(R.id.widget_timer, View.VISIBLE)
+            views.setViewVisibility(R.id.widget_label, View.GONE)
         } else {
-            "הקלט"
+            views.setChronometer(R.id.widget_timer, SystemClock.elapsedRealtime(), null, false)
+            views.setViewVisibility(R.id.widget_timer, View.GONE)
+            views.setViewVisibility(R.id.widget_label, View.VISIBLE)
+            views.setTextViewText(R.id.widget_label, context.getString(R.string.widget_idle))
         }
-        provideContent {
-            val iconOnly = LocalSize.current.width < 100.dp && LocalSize.current.height < 100.dp
-            val background = if (session.active) Color(0xFFC62828) else Color(0xFF0B1F4B)
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .background(ColorProvider(background))
-                    .clickable(actionStartActivity(toggle))
-                    .padding(4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (iconOnly) {
-                    Image(
-                        provider = ImageProvider(R.drawable.widget_icon1),
-                        contentDescription = "הקלט רעיון",
-                        modifier = GlanceModifier.fillMaxSize(),
-                    )
-                } else {
-                    Column(horizontalAlignment = Alignment.Horizontal.CenterHorizontally) {
-                        Image(
-                            provider = ImageProvider(R.drawable.widget_icon1),
-                            contentDescription = "הקלט רעיון",
-                            modifier = GlanceModifier.size(36.dp),
-                        )
-                        Text(
-                            text = label,
-                            style = TextStyle(
-                                color = ColorProvider(Color.White),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                        )
-                    }
-                }
-            }
-        }
+        return views
+    }
+
+    /** Full replace for every id. Not a partial update. */
+    fun push(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        val component = ComponentName(context, RecordWidgetReceiver::class.java)
+        val ids = manager.getAppWidgetIds(component)
+        if (ids.isEmpty()) return
+        manager.updateAppWidget(ids, views(context))
     }
 }
 
-class RecordWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = RecordWidget()
+class RecordWidgetReceiver : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        if (!RecordingService.active) {
+            RecordWidgets.save(context, active = false, startedAt = 0L)
+        }
+        val fresh = RecordWidgets.views(context)
+        appWidgetManager.updateAppWidget(appWidgetIds, fresh)
+    }
 }
