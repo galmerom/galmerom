@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.util.Log
 import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.domain.CategoryParsing
+import com.galmerom.voicenotebook.domain.Times
 import com.galmerom.voicenotebook.domain.EmptyRecording
 import com.galmerom.voicenotebook.domain.RecordingFile
 import com.galmerom.voicenotebook.domain.SilenceWatch
@@ -123,7 +124,8 @@ class GeminiTranscriber(
                 fail(ideaId, TranscriptionFailure.UNPARSABLE, null, audioBytes, audioMs)
                 TranscribeOutcome.Permanent
             } else {
-                repository.applyTranscription(ideaId, clipId, parsed)
+                val created = repository.applyTranscription(ideaId, clipId, parsed)
+                announceReminders(ideaId, created)
                 val stillPending = repository.idea(ideaId)?.pendingTranscription == true
                 if (!stillPending) notifyOutcome(ideaId, "התמלול מוכן")
                 TranscribeOutcome.Done
@@ -191,6 +193,25 @@ class GeminiTranscriber(
         Log.w(TAG, chain)
     }
 
+    private suspend fun announceReminders(ideaId: String, created: List<com.galmerom.voicenotebook.data.db.ReminderEntity>) {
+        if (created.isEmpty()) return
+        val app = context.applicationContext as? VoiceNotebookApp ?: return
+        val idea = repository.idea(ideaId) ?: return
+        AppNotifications.ensure(context)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        for (row in created) {
+            if (row.fireAt <= System.currentTimeMillis()) {
+                app.reminders.deliverNow(row, idea)
+            } else {
+                app.reminders.schedule(row, idea)
+                manager.notify(
+                    row.id.hashCode(),
+                    AppNotifications.reminderSet(context, row.id, Times.format(java.time.Instant.ofEpochMilli(row.fireAt))),
+                )
+            }
+        }
+    }
+
     private suspend fun notifyOutcome(ideaId: String, body: String) {
         val app = context.applicationContext as? VoiceNotebookApp ?: return
         if (!app.settings.current().notifyAfterTranscription) return
@@ -214,10 +235,29 @@ class GeminiTranscriber(
                 "transcript" to Schema.string(description = "verbatim transcript, Hebrew and English as spoken"),
                 "title" to Schema.string(description = "short Hebrew title"),
                 "category" to categorySchema,
-                "reminder" to Schema.string(description = "ISO-8601 date-time in Asia/Jerusalem, only if a time was spoken"),
                 "summary" to Schema.string(description = "short Hebrew summary"),
+                "reminders" to Schema.array(
+                    Schema.obj(
+                        mapOf(
+                            "date" to Schema.string(description = "YYYY-MM-DD or empty"),
+                            "time" to Schema.string(description = "HH:mm or empty"),
+                            "at_iso_local" to Schema.string(description = "empty unless a full local datetime was spoken"),
+                            "ambiguous_hour" to Schema.integer(description = "1-12 when the hour has no am/pm, else 0"),
+                            "day_part" to Schema.enumeration(listOf("morning", "noon", "evening", "none")),
+                            "relative_amount" to Schema.integer(description = "0 when not relative"),
+                            "relative_unit" to Schema.enumeration(listOf("minutes", "hours", "none")),
+                            "said_today" to Schema.enumeration(listOf("yes", "no")),
+                            "kind" to Schema.enumeration(listOf("notify", "ring")),
+                            "recurrence_type" to Schema.enumeration(listOf("none", "daily", "weekly", "monthly", "yearly")),
+                            "weekdays" to Schema.string(description = "comma separated 1-7 or empty"),
+                            "month_day" to Schema.integer(description = "0 when unused"),
+                            "month" to Schema.integer(description = "0 when unused"),
+                        ),
+                    ),
+                    description = "every reminder spoken in this recording",
+                ),
             ),
-            optionalProperties = listOf("reminder", "summary"),
+            optionalProperties = listOf("summary", "reminders"),
         )
         val thinking = thinkingConfig {
             thinkingLevel = ThinkingLevel.LOW

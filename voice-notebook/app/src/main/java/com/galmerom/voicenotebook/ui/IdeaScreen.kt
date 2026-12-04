@@ -55,6 +55,7 @@ import com.galmerom.voicenotebook.domain.shouldShowSummary
 import com.galmerom.voicenotebook.data.db.CategoryEntity
 import com.galmerom.voicenotebook.data.db.ClipEntity
 import com.galmerom.voicenotebook.data.db.IdeaEntity
+import com.galmerom.voicenotebook.data.db.ReminderEntity
 import com.galmerom.voicenotebook.domain.Bots
 import com.galmerom.voicenotebook.domain.IdeaStatus
 import com.galmerom.voicenotebook.domain.ReminderShortcut
@@ -78,6 +79,9 @@ fun IdeaScreen(
     onCategory: (String) -> Unit,
     onStatus: (IdeaStatus) -> Unit,
     onReminder: (Long?) -> Unit,
+    reminders: List<ReminderEntity> = emptyList(),
+    onAddReminder: (Long, String, String?) -> Unit = { _, _, _ -> },
+    onCancelReminder: (String, Boolean) -> Unit = { _, _ -> },
     onConfirmSuggestion: () -> Unit,
     onDismissSuggestion: () -> Unit,
     onRecord: () -> Unit,
@@ -104,6 +108,20 @@ fun IdeaScreen(
     }
     var bots by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var editReminders by remember { mutableStateOf(false) }
+    var cancelTarget by remember { mutableStateOf<ReminderEntity?>(null) }
+    var ringMode by remember { mutableStateOf(false) }
+    var recurrence by remember { mutableStateOf("none") }
+    fun recurrenceCode(at: Long): String? {
+        val date = Instant.ofEpochMilli(at).atZone(Times.zone)
+        return when (recurrence) {
+            "daily" -> "daily"
+            "weekly" -> "weekly:${date.dayOfWeek.value}"
+            "monthly" -> "monthly:${date.dayOfMonth}"
+            "yearly" -> "yearly:${date.monthValue}-${date.dayOfMonth}"
+            else -> null
+        }
+    }
     var showDate by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
     var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -201,24 +219,34 @@ fun IdeaScreen(
             }
         }
         Text("תזכורת", style = MaterialTheme.typography.titleMedium)
-        idea.reminderAt?.let { at ->
-            AssistChip(
-                onClick = {},
-                label = { Text(Times.format(Instant.ofEpochMilli(at))) },
-            )
+        if (reminders.isNotEmpty()) {
+            AssistChip(onClick = { editReminders = true }, label = { Text("⏰ ${reminders.size}") })
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !ringMode, onClick = { ringMode = false }, label = { Text("התראה") })
+            FilterChip(selected = ringMode, onClick = { ringMode = true }, label = { Text("צלצול") })
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("none" to "בלי חזרה", "daily" to "כל יום", "weekly" to "שבועי", "monthly" to "חודשי", "yearly" to "שנתי")
+                .forEach { (id, label) ->
+                    FilterChip(selected = recurrence == id, onClick = { recurrence = id }, label = { Text(label) })
+                }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ReminderShortcut.entries.forEach { shortcut ->
                 FilterChip(
                     selected = false,
-                    onClick = { onReminder(ReminderShortcuts.resolve(shortcut, Instant.now()).toEpochMilli()) },
+                    onClick = {
+                        val at = ReminderShortcuts.resolve(shortcut, Instant.now()).toEpochMilli()
+                        onAddReminder(at, if (ringMode) "ring" else "notify", recurrenceCode(at))
+                    },
                     label = { Text(shortcut.label) },
                 )
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { showDate = true }) { Text("תאריך ושעה") }
-            if (idea.reminderAt != null) {
+            if (reminders.isNotEmpty()) {
                 TextButton(onClick = { onReminder(null) }) { Text("בלי תזכורת") }
             }
         }
@@ -235,6 +263,43 @@ fun IdeaScreen(
             Text(message, color = MaterialTheme.colorScheme.error)
             OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("נסה שוב") }
         }
+    }
+    if (editReminders) {
+        AlertDialog(
+            onDismissRequest = { editReminders = false },
+            title = { Text("תזכורות") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    reminders.forEach { row ->
+                        TextButton(onClick = {
+                            editReminders = false
+                            if (row.recurrence.isNullOrBlank()) onCancelReminder(row.id, true) else cancelTarget = row
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text("${Times.format(Instant.ofEpochMilli(row.fireAt))} · ${if (row.kind == "ring") "צלצול" else "התראה"} · ביטול")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { editReminders = false }) { Text("סגירה") } },
+        )
+    }
+    cancelTarget?.let { row ->
+        AlertDialog(
+            onDismissRequest = { cancelTarget = null },
+            title = { Text("לבטל את התזכורת?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onCancelReminder(row.id, false)
+                    cancelTarget = null
+                }) { Text("רק הפעם הזאת") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    onCancelReminder(row.id, true)
+                    cancelTarget = null
+                }) { Text("כל החזרות") }
+            },
+        )
     }
     if (confirmDelete) {
         AlertDialog(
@@ -276,7 +341,8 @@ fun IdeaScreen(
                     val date = pickedDate
                     if (date != null) {
                         val instant = date.atTime(timeState.hour, timeState.minute).atZone(Times.zone).toInstant()
-                        onReminder(instant.toEpochMilli())
+                        val at = instant.toEpochMilli()
+                        onAddReminder(at, if (ringMode) "ring" else "notify", recurrenceCode(at))
                     }
                     showTime = false
                 }) { Text("שמירה") }

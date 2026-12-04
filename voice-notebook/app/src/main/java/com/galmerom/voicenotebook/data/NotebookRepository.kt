@@ -5,8 +5,10 @@ import com.galmerom.voicenotebook.data.db.CategoryEntity
 import com.galmerom.voicenotebook.data.db.ClipEntity
 import com.galmerom.voicenotebook.data.db.IdeaEntity
 import com.galmerom.voicenotebook.data.db.NotebookDao
+import com.galmerom.voicenotebook.data.db.ReminderEntity
 import com.galmerom.voicenotebook.domain.CategoryInbox
 import com.galmerom.voicenotebook.domain.CategoryParsing
+import com.galmerom.voicenotebook.domain.ReminderParsing
 import com.galmerom.voicenotebook.domain.TranscriptionRun
 import com.galmerom.voicenotebook.domain.IdeaStatus
 import com.galmerom.voicenotebook.domain.ParsedClassification
@@ -33,6 +35,7 @@ class NotebookRepository(
     val categories: Flow<List<CategoryEntity>> = dao.observeCategories()
     val ideas: Flow<List<IdeaEntity>> = dao.observeIdeas()
     val clips: Flow<List<ClipEntity>> = dao.observeClips()
+    val reminders: Flow<List<ReminderEntity>> = dao.observeReminders()
 
     suspend fun ensureDefaults() = gate.withLock { seedCategories() }
 
@@ -149,8 +152,8 @@ class NotebookRepository(
     suspend fun allClips(): List<ClipEntity> = dao.clips()
 
     suspend fun applyTranscription(ideaId: String, clipId: String, parsed: ParsedClassification) = gate.withLock {
-        val idea = dao.idea(ideaId) ?: return@withLock
-        val clip = dao.clip(clipId) ?: return@withLock
+        val idea = dao.idea(ideaId) ?: return@withLock emptyList()
+        val clip = dao.clip(clipId) ?: return@withLock emptyList()
         val clips = dao.clipsFor(ideaId)
         val append = idea.transcript.isNotBlank() || clips.any { it.id != clipId && it.transcribed }
         val categories = dao.categories()
@@ -189,6 +192,25 @@ class NotebookRepository(
             ),
         )
         dao.upsertClip(clip.copy(transcribed = true))
+        val created = mutableListOf<ReminderEntity>()
+        for (spoken in parsed.spoken) {
+            val resolved = ReminderParsing.resolve(spoken, Instant.ofEpochMilli(now))
+            val row = ReminderEntity(
+                id = UUID.randomUUID().toString(),
+                ideaId = ideaId,
+                fireAt = resolved.fireAt.toEpochMilli(),
+                kind = if (resolved.immediate) "notify" else resolved.kind.name.lowercase(),
+                recurrence = ReminderParsing.encode(resolved.recurrence),
+            )
+            dao.upsertReminder(row)
+            created += row
+        }
+        if (created.isNotEmpty()) {
+            val earliest = dao.remindersFor(ideaId).minOfOrNull { it.fireAt }
+            val fresh = dao.idea(ideaId) ?: return@withLock created
+            dao.upsertIdea(fresh.copy(reminderAt = earliest, suggestedReminderAt = null))
+        }
+        created
     }
 
     suspend fun prepareRetry(ideaId: String) = gate.withLock {
@@ -232,15 +254,26 @@ class NotebookRepository(
 
     suspend fun setStatus(id: String, status: IdeaStatus): IdeaEntity? = gate.withLock {
         val idea = dao.idea(id) ?: return@withLock null
-        val updated = idea.copy(status = status.name, updatedAt = System.currentTimeMillis())
+        if (status == IdeaStatus.DONE) dao.deleteRemindersFor(id)
+        val updated = idea.copy(
+            status = status.name,
+            reminderAt = if (status == IdeaStatus.DONE) null else idea.reminderAt,
+            updatedAt = System.currentTimeMillis(),
+        )
         dao.upsertIdea(updated)
         updated
     }
 
     suspend fun setReminder(id: String, at: Long?): IdeaEntity? = gate.withLock {
         val idea = dao.idea(id) ?: return@withLock null
+        if (at == null) {
+            dao.deleteRemindersFor(id)
+        } else {
+            dao.upsertReminder(ReminderEntity(UUID.randomUUID().toString(), id, at, "notify", null))
+        }
+        val earliest = if (at == null) null else dao.remindersFor(id).minOfOrNull { it.fireAt }
         val updated = idea.copy(
-            reminderAt = at,
+            reminderAt = earliest,
             suggestedReminderAt = null,
             updatedAt = System.currentTimeMillis(),
         )
@@ -248,11 +281,52 @@ class NotebookRepository(
         updated
     }
 
+    suspend fun addReminder(ideaId: String, fireAt: Long, kind: String, recurrence: String?): ReminderEntity? = gate.withLock {
+        val idea = dao.idea(ideaId) ?: return@withLock null
+        val row = ReminderEntity(UUID.randomUUID().toString(), ideaId, fireAt, kind, recurrence)
+        dao.upsertReminder(row)
+        val earliest = dao.remindersFor(ideaId).minOfOrNull { it.fireAt }
+        dao.upsertIdea(idea.copy(reminderAt = earliest, suggestedReminderAt = null, updatedAt = System.currentTimeMillis()))
+        row
+    }
+
+    suspend fun remindersFor(ideaId: String): List<ReminderEntity> = dao.remindersFor(ideaId)
+
+    suspend fun activeReminders(): List<ReminderEntity> {
+        val done = dao.ideas().filter { it.status == IdeaStatus.DONE.name }.map { it.id }.toSet()
+        return dao.reminders().filter { it.ideaId !in done }
+    }
+
+    suspend fun reminder(id: String): ReminderEntity? = dao.reminder(id)
+
+    suspend fun cancelReminder(id: String, series: Boolean): ReminderEntity? = gate.withLock {
+        val row = dao.reminder(id) ?: return@withLock null
+        val recurrence = ReminderParsing.decode(row.recurrence)
+        val kept = if (!series && recurrence != null) {
+            val basis = Instant.ofEpochMilli(maxOf(row.fireAt, System.currentTimeMillis()))
+            val next = ReminderParsing.nextAfter(basis, recurrence)
+            val updated = row.copy(fireAt = next.toEpochMilli())
+            dao.upsertReminder(updated)
+            updated
+        } else {
+            dao.deleteReminder(id)
+            null
+        }
+        val idea = dao.idea(row.ideaId)
+        if (idea != null) {
+            val earliest = dao.remindersFor(row.ideaId).minOfOrNull { it.fireAt }
+            dao.upsertIdea(idea.copy(reminderAt = earliest, updatedAt = System.currentTimeMillis()))
+        }
+        kept
+    }
+
     suspend fun confirmSuggestion(id: String): IdeaEntity? = gate.withLock {
         val idea = dao.idea(id) ?: return@withLock null
         val whenAt = idea.suggestedReminderAt ?: return@withLock idea
+        dao.upsertReminder(ReminderEntity(UUID.randomUUID().toString(), id, whenAt, "notify", null))
+        val earliest = dao.remindersFor(id).minOfOrNull { it.fireAt }
         val updated = idea.copy(
-            reminderAt = whenAt,
+            reminderAt = earliest,
             suggestedReminderAt = null,
             updatedAt = System.currentTimeMillis(),
         )

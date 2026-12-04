@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -18,6 +19,7 @@ data class ParsedClassification(
     val category: String,
     val reminder: Instant?,
     val summary: String? = null,
+    val spoken: List<SpokenWhen> = emptyList(),
 )
 
 object CategoryParsing {
@@ -53,9 +55,20 @@ object CategoryParsing {
             title: כותרת קצרה בעברית. אם אין דיבור, השאר title ריק.
             category: בדיוק אחת מהקטגוריות הבאות, בלי לשנות את הניסוח:
             $list
-            reminder: אם הדיבור מזכיר זמן לעשות משהו או לא לשכוח, תאריך-שעה ISO-8601 באזור Asia/Jerusalem. אם אין זמן, השמט את reminder.
+            reminders: רשימה של כל התזכורות שנאמרו. אל תחשב את השעה בעצמך. לכל תזכורת:
+            date בתבנית YYYY-MM-DD רק אם נאמר יום מפורש, אחרת מחרוזת ריקה.
+            time בתבנית HH:mm רק אם נאמרה שעה מפורשת (כולל לפנה״צ/אחה״צ), אחרת ריק.
+            ambiguous_hour מספר 1-12 אם נאמרה שעה בלי לפנה״צ/אחה״צ כמו בשמונה, אחרת 0.
+            day_part אחד מ-morning, noon, evening, none. בוקר=morning, צהריים=noon, ערב=evening.
+            relative_amount מספר, ו-relative_unit אחד מ-minutes, hours, none, רק לביטוי כמו בעוד עשר דקות או בעוד שעתיים.
+            said_today הוא yes רק אם נאמר במפורש היום.
+            kind הוא ring אם התבקשה תזכורת קולית, רועשת או שעון מעורר, אחרת notify.
+            recurrence_type אחד מ-none, daily, weekly, monthly, yearly.
+            weekdays ימים 1-7 מופרדים בפסיק כשהחזרה שבועית (1=שני), אחרת ריק.
+            month_day יום בחודש, month מספר חודש, או 0 אם לא נאמרו.
+            אם אין תזכורת, reminders הוא מערך ריק.
             summary: תקציר קצר בעברית של ההקלטה. אם ההקלטה קצרה מאוד, אפשר משפט אחד. אם אין מה לסכם, השמט את summary.
-            השעה עכשיו: $nowText
+            השעה עכשיו באזור Asia/Jerusalem: $nowText
         """.trimIndent()
     }
 
@@ -71,12 +84,14 @@ object CategoryParsing {
         val category = matchCategory(text(obj, "category"), categories)
         val reminder = parseReminder(optionalText(obj, "reminder"))
         val summary = optionalText(obj, "summary")?.trim()?.ifBlank { null }?.take(280)
+        val spoken = runCatching { ReminderParsing.parseList(obj["reminders"]?.jsonArray) }.getOrDefault(emptyList())
         return ParsedClassification(
             transcript = transcript,
             title = title,
             category = category,
             reminder = reminder,
             summary = summary,
+            spoken = spoken,
         )
     }
 

@@ -118,9 +118,13 @@ fun SettingsScreen(
     settings: SettingsSnapshot,
     onConnect: () -> Unit,
     onRestore: () -> Unit,
+    onQuietHours: (String, String) -> Unit = { _, _ -> },
+    onPickRingtone: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var confirmRestore by remember { mutableStateOf(false) }
+    var quietStart by remember(settings.quietStart) { mutableStateOf(settings.quietStart) }
+    var quietEnd by remember(settings.quietEnd) { mutableStateOf(settings.quietEnd) }
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("גיבוי ל-Google Drive", style = MaterialTheme.typography.titleLarge)
         Button(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
@@ -138,6 +142,28 @@ fun SettingsScreen(
             "הגיבוי נשמר בתיקייה «פנקס רעיונות קולי» וכולל את כל הרעיונות ואת ההקלטות. הוא רץ אחרי כל רעיון חדש, וגם מדי כמה שעות, בלי לדרוש Wi-Fi.",
             style = MaterialTheme.typography.bodyMedium,
         )
+        Text("שעות שקטות", style = MaterialTheme.typography.titleMedium)
+        Text("צלצול שנופל בשעות האלה מגיע כהתראה שקטה.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = quietStart,
+                onValueChange = { quietStart = it },
+                label = { Text("מ-") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = quietEnd,
+                onValueChange = { quietEnd = it },
+                label = { Text("עד") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+            )
+        }
+        Button(onClick = { onQuietHours(quietStart, quietEnd) }, modifier = Modifier.fillMaxWidth()) { Text("שמירת שעות שקטות") }
+        Button(onClick = onPickRingtone, modifier = Modifier.fillMaxWidth()) {
+            Text(if (settings.ringtoneUri == null) "צלצול ברירת מחדל" else "צלצול נבחר")
+        }
     }
     if (confirmRestore) {
         AlertDialog(

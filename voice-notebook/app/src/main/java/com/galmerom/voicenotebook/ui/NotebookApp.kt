@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.media.RingtoneManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -94,6 +95,13 @@ private fun NotebookScaffold(
     onIdeaConsumed: () -> Unit,
 ) {
     val context = LocalContext.current
+    val ringtonePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            viewModel.setRingtone(uri?.toString())
+        }
+    }
     val nav = rememberNavController()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -101,6 +109,7 @@ private fun NotebookScaffold(
     val ideas by viewModel.ideas.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val clips by viewModel.clips.collectAsStateWithLifecycle()
+    val reminders by viewModel.reminders.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val recording by viewModel.recording.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
@@ -293,6 +302,7 @@ private fun NotebookScaffold(
                             onAssignCategory = viewModel::setCategory,
                             onCreateCategory = viewModel::createCategoryFor,
                             onDeleteCategory = viewModel::deleteCategory,
+                            remindedIds = reminders.map { it.ideaId }.toSet(),
                         )
                     }
                     composable(Routes.ARCHIVE) {
@@ -317,6 +327,16 @@ private fun NotebookScaffold(
                                 }
                             },
                             onRestore = viewModel::restore,
+                            onQuietHours = viewModel::setQuietHours,
+                            onPickRingtone = {
+                                val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                    settings.ringtoneUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
+                                }
+                                ringtonePicker.launch(intent)
+                            },
                         )
                     }
                     composable(Routes.IDEA) { entry ->
@@ -334,6 +354,9 @@ private fun NotebookScaffold(
                                 onCategory = { viewModel.setCategory(idea.id, it) },
                                 onStatus = { viewModel.setStatus(idea.id, it) },
                                 onReminder = { viewModel.setReminder(idea.id, it) },
+                                reminders = reminders.filter { it.ideaId == idea.id },
+                                onAddReminder = { at, kind, recurrence -> viewModel.addReminder(idea.id, at, kind, recurrence) },
+                                onCancelReminder = viewModel::cancelReminder,
                                 onConfirmSuggestion = { viewModel.confirmSuggestion(idea.id) },
                                 onDismissSuggestion = { viewModel.dismissSuggestion(idea.id) },
                                 onRecord = { viewModel.toggleRecording(idea.id) },

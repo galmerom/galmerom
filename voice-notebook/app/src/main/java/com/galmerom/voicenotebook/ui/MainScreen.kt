@@ -71,6 +71,7 @@ fun MainScreen(
     onAssignCategory: (String, String) -> Unit = { _, _ -> },
     onCreateCategory: (String, String) -> Unit = { _, _ -> },
     onDeleteCategory: (String) -> Unit = {},
+    remindedIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     var query by remember { mutableStateOf("") }
@@ -161,6 +162,7 @@ fun MainScreen(
                                 suggestion = row.idea.suggestedCategory,
                                 onCategory = { onAssignCategory(row.idea.id, it) },
                                 onCreateCategory = { onCreateCategory(row.idea.id, it) },
+                                reminded = row.idea.id in remindedIds,
                             )
                         }
                     }
@@ -300,6 +302,7 @@ private fun IdeaCard(
     suggestion: String? = null,
     onCategory: (String) -> Unit = {},
     onCreateCategory: (String) -> Unit = {},
+    reminded: Boolean = false,
 ) {
     val container by animateColorAsState(
         targetValue = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
@@ -315,6 +318,7 @@ private fun IdeaCard(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(idea.title.ifBlank { "רעיון" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (reminded) Text("⏰", style = MaterialTheme.typography.titleMedium)
                 Text(IdeaStatus.fromStored(idea.status).label(), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             }
             if (idea.isTranscribing()) {

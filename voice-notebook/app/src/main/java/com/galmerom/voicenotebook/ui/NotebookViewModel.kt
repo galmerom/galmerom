@@ -13,7 +13,6 @@ import androidx.lifecycle.viewModelScope
 import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.data.BackupOutcome
 import com.galmerom.voicenotebook.data.DriveAuth
-import com.galmerom.voicenotebook.data.db.IdeaEntity
 import com.galmerom.voicenotebook.domain.IdeaStatus
 import com.galmerom.voicenotebook.record.RecordingService
 import com.galmerom.voicenotebook.record.RecordingSession
@@ -43,6 +42,7 @@ class NotebookViewModel(app: Application) : AndroidViewModel(app) {
     val ideas = repository.ideas.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val clips = repository.clips.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val settings = voice.settings.flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.galmerom.voicenotebook.data.SettingsSnapshot())
+    val reminders = repository.reminders.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val recording = RecordingSession.state
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -105,24 +105,56 @@ class NotebookViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setStatus(id: String, status: IdeaStatus) {
         viewModelScope.launch {
-            val idea = repository.setStatus(id, status)
-            syncReminder(idea)
+            if (status == IdeaStatus.DONE) voice.reminders.cancelIdea(id)
+            repository.setStatus(id, status)
+            if (status != IdeaStatus.DONE) voice.reminders.rescheduleIdea(id)
             BackupScheduler.enqueueSoon(voice)
         }
     }
 
     fun setReminder(id: String, at: Long?) {
         viewModelScope.launch {
-            val idea = repository.setReminder(id, at)
-            syncReminder(idea)
+            repository.setReminder(id, at)
+            voice.reminders.rescheduleIdea(id)
+            BackupScheduler.enqueueSoon(voice)
+        }
+    }
+
+    fun addReminder(ideaId: String, at: Long, kind: String, recurrence: String?) {
+        viewModelScope.launch {
+            val row = repository.addReminder(ideaId, at, kind, recurrence) ?: return@launch
+            val idea = repository.idea(ideaId) ?: return@launch
+            voice.reminders.schedule(row, idea)
+            val manager = getApplication<Application>().getSystemService(android.app.NotificationManager::class.java)
+            com.galmerom.voicenotebook.record.AppNotifications.ensure(getApplication())
+            manager.notify(
+                row.id.hashCode(),
+                com.galmerom.voicenotebook.record.AppNotifications.reminderSet(
+                    getApplication(),
+                    row.id,
+                    com.galmerom.voicenotebook.domain.Times.format(java.time.Instant.ofEpochMilli(at)),
+                ),
+            )
+            BackupScheduler.enqueueSoon(voice)
+        }
+    }
+
+    fun cancelReminder(id: String, series: Boolean) {
+        viewModelScope.launch {
+            voice.reminders.cancel(id)
+            val kept = repository.cancelReminder(id, series)
+            if (kept != null) {
+                val idea = repository.idea(kept.ideaId)
+                if (idea != null) voice.reminders.schedule(kept, idea)
+            }
             BackupScheduler.enqueueSoon(voice)
         }
     }
 
     fun confirmSuggestion(id: String) {
         viewModelScope.launch {
-            val idea = repository.confirmSuggestion(id)
-            syncReminder(idea)
+            repository.confirmSuggestion(id)
+            voice.reminders.rescheduleIdea(id)
             BackupScheduler.enqueueSoon(voice)
         }
     }
@@ -159,6 +191,7 @@ class NotebookViewModel(app: Application) : AndroidViewModel(app) {
             clips.value.filter { it.ideaId == id }.forEach { clip ->
                 TranscribeScheduler.cancel(getApplication(), clip.id)
             }
+            voice.reminders.cancelIdea(id)
             repository.deleteIdea(id)
             BackupScheduler.enqueueSoon(voice)
         }
@@ -185,6 +218,14 @@ class NotebookViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setNotifyAfterTranscription(enabled: Boolean) {
         viewModelScope.launch { voice.settings.setNotifyAfterTranscription(enabled) }
+    }
+
+    fun setQuietHours(start: String, end: String) {
+        viewModelScope.launch { voice.settings.setQuietHours(start, end) }
+    }
+
+    fun setRingtone(uri: String?) {
+        viewModelScope.launch { voice.settings.setRingtone(uri) }
     }
 
     fun resendDeviceToken() {
@@ -239,15 +280,6 @@ class NotebookViewModel(app: Application) : AndroidViewModel(app) {
             val text = voice.drive.restore()
             voice.reminders.rescheduleAll()
             message(text)
-        }
-    }
-
-    private fun syncReminder(idea: IdeaEntity?) {
-        if (idea == null) return
-        if (idea.reminderAt != null && idea.status != IdeaStatus.DONE.name) {
-            voice.reminders.schedule(idea)
-        } else {
-            voice.reminders.cancel(idea.id)
         }
     }
 

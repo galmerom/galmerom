@@ -23,6 +23,9 @@ data class SettingsSnapshot(
     val ideasHash: String? = null,
     val notifyAfterTranscription: Boolean = true,
     val deviceTokenSent: Boolean = false,
+    val quietStart: String = "22:00",
+    val quietEnd: String = "08:00",
+    val ringtoneUri: String? = null,
 )
 
 class SettingsStore(private val context: Context) {
@@ -38,6 +41,9 @@ class SettingsStore(private val context: Context) {
             ideasHash = prefs[Keys.ideasHash]?.takeIf { it.isNotBlank() },
             notifyAfterTranscription = prefs[Keys.notifyAfter] ?: true,
             deviceTokenSent = prefs[Keys.deviceTokenSent] ?: false,
+            quietStart = prefs[Keys.quietStart] ?: "22:00",
+            quietEnd = prefs[Keys.quietEnd] ?: "08:00",
+            ringtoneUri = prefs[Keys.ringtone]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -48,6 +54,13 @@ class SettingsStore(private val context: Context) {
     suspend fun setNotifyAfterTranscription(enabled: Boolean) = edit { it[Keys.notifyAfter] = enabled }
 
     suspend fun setDeviceTokenSent(sent: Boolean) = edit { it[Keys.deviceTokenSent] = sent }
+
+    suspend fun setQuietHours(start: String, end: String) = edit {
+        it[Keys.quietStart] = start
+        it[Keys.quietEnd] = end
+    }
+
+    suspend fun setRingtone(uri: String?) = edit { it[Keys.ringtone] = uri.orEmpty() }
 
     suspend fun setConnected(connected: Boolean) = edit { it[Keys.connected] = connected }
 
@@ -82,5 +95,8 @@ class SettingsStore(private val context: Context) {
         val ideasHash = stringPreferencesKey("ideas_hash")
         val notifyAfter = booleanPreferencesKey("notify_after_transcription")
         val deviceTokenSent = booleanPreferencesKey("device_token_sent")
+        val quietStart = stringPreferencesKey("quiet_start")
+        val quietEnd = stringPreferencesKey("quiet_end")
+        val ringtone = stringPreferencesKey("ringtone_uri")
     }
 }

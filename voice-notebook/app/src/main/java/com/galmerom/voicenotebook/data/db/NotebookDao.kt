@@ -41,6 +41,27 @@ interface NotebookDao {
     @Query("SELECT * FROM ideas WHERE reminderAt IS NOT NULL AND status != 'DONE'")
     suspend fun ideasWithReminders(): List<IdeaEntity>
 
+    @Query("SELECT * FROM reminders ORDER BY fireAt")
+    fun observeReminders(): Flow<List<ReminderEntity>>
+
+    @Query("SELECT * FROM reminders")
+    suspend fun reminders(): List<ReminderEntity>
+
+    @Query("SELECT * FROM reminders WHERE ideaId = :ideaId ORDER BY fireAt")
+    suspend fun remindersFor(ideaId: String): List<ReminderEntity>
+
+    @Query("SELECT * FROM reminders WHERE id = :id")
+    suspend fun reminder(id: String): ReminderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReminder(reminder: ReminderEntity)
+
+    @Query("DELETE FROM reminders WHERE id = :id")
+    suspend fun deleteReminder(id: String)
+
+    @Query("DELETE FROM reminders WHERE ideaId = :ideaId")
+    suspend fun deleteRemindersFor(ideaId: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCategory(category: CategoryEntity)
 

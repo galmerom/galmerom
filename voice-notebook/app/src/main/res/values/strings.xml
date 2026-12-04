@@ -6,6 +6,10 @@
     <string name="widget_description">הקשה מתחילה או עוצרת הקלטה</string>
     <string name="recording_channel">הקלטה</string>
     <string name="reminder_channel">תזכורות</string>
+    <string name="silent_reminder_channel">תזכורות שקטות</string>
+    <string name="alarm_channel">צלצול תזכורת</string>
+    <string name="reminder_set">נקבעה תזכורת ל-%1$s</string>
+    <string name="cancel_reminder">ביטול</string>
     <string name="recording_title">מקליט רעיון</string>
     <string name="recording_text">ההקלטה נשמרת בטלפון</string>
     <string name="stop">עצור</string>

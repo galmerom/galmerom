@@ -47,7 +47,7 @@ class VoiceNotebookApp : Application() {
         settings = SettingsStore(this)
         deviceRegistration = DeviceRegistration(settings)
         repository = NotebookRepository(database.dao(), this)
-        reminders = ReminderScheduler(this, repository)
+        reminders = ReminderScheduler(this, repository, settings)
         transcriber = GeminiTranscriber(this, repository)
         drive = DriveBackup(this, repository, settings)
         AppNotifications.ensure(this)

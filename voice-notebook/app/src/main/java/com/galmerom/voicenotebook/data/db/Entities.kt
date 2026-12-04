@@ -42,6 +42,26 @@ data class IdeaEntity(
 )
 
 @Entity(
+    tableName = "reminders",
+    foreignKeys = [
+        ForeignKey(
+            entity = IdeaEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["ideaId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("ideaId")],
+)
+data class ReminderEntity(
+    @PrimaryKey val id: String,
+    val ideaId: String,
+    val fireAt: Long,
+    val kind: String,
+    val recurrence: String? = null,
+)
+
+@Entity(
     tableName = "clips",
     foreignKeys = [
         ForeignKey(
