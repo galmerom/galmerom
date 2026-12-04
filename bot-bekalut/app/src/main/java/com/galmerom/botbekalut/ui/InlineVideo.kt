@@ -46,26 +46,76 @@ import com.galmerom.botbekalut.data.VideoDownloader
 import com.galmerom.botbekalut.domain.ChatVideo
 import kotlinx.coroutines.launch
 
+/** Players owned by the chat screen, so a feed row can leave composition without stopping playback. */
+class InlinePlayers {
+    var fullscreenKey: String? = null
+    private val players = mutableMapOf<String, ExoPlayer>()
+    private val composed = mutableMapOf<String, Int>()
+
+    fun get(key: String): ExoPlayer? = players[key]
+
+    fun put(key: String, player: ExoPlayer) {
+        val previous = players.put(key, player)
+        if (previous != null && previous !== player) previous.release()
+    }
+
+    fun release(key: String) {
+        players.remove(key)?.release()
+    }
+
+    fun releaseExcept(key: String) {
+        players.keys.filter { it != key }.toList().forEach { release(it) }
+    }
+
+    fun releaseAll() {
+        players.values.toList().forEach { it.release() }
+        players.clear()
+        composed.clear()
+    }
+
+    fun markComposed(key: String) {
+        composed[key] = (composed[key] ?: 0) + 1
+    }
+
+    /** @return true when another composition of this key is still on screen. */
+    fun markGone(key: String): Boolean {
+        val next = (composed[key] ?: 0) - 1
+        if (next <= 0) {
+            composed.remove(key)
+            return false
+        }
+        composed[key] = next
+        return true
+    }
+
+    fun isComposed(key: String): Boolean = (composed[key] ?: 0) > 0
+}
+
 @Composable
 fun InlineVideo(
     video: ChatVideo,
     playbackKey: String,
     activeKey: String?,
     onActivate: (String) -> Unit,
+    players: InlinePlayers,
+    fullscreen: Boolean,
+    onFullscreen: (String, ExoPlayer) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var player by remember(playbackKey) { mutableStateOf<ExoPlayer?>(null) }
+    var player by remember(playbackKey) { mutableStateOf(players.get(playbackKey)) }
     var failed by remember(playbackKey) { mutableStateOf(false) }
-    var fullscreen by remember(playbackKey) { mutableStateOf(false) }
     var thumbFailed by remember(video.thumbUrl) { mutableStateOf(false) }
-    DisposableEffect(player) {
-        val p = player
-        onDispose { p?.release() }
+    DisposableEffect(playbackKey) {
+        players.markComposed(playbackKey)
+        onDispose {
+            val stillShown = players.markGone(playbackKey)
+            if (!stillShown && players.fullscreenKey != playbackKey) players.release(playbackKey)
+        }
     }
-    LaunchedEffect(activeKey, player) {
-        if (activeKey != playbackKey) player?.pause()
+    LaunchedEffect(activeKey) {
+        if (activeKey != null && activeKey != playbackKey && player != null) player = null
     }
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         if (failed) {
@@ -82,7 +132,9 @@ fun InlineVideo(
                     .background(Color.Black)
                     .clickable {
                         onActivate(playbackKey)
-                        player = startPlayer(context, video.url) { failed = true }
+                        val created = startPlayer(context, video.url) { failed = true }
+                        players.put(playbackKey, created)
+                        player = created
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -102,7 +154,15 @@ fun InlineVideo(
                     Icon(Icons.Filled.PlayArrow, contentDescription = "ניגון", tint = Color.White, modifier = Modifier.size(36.dp))
                 }
             }
-        } else if (!fullscreen) {
+        } else if (fullscreen) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(Color.Black),
+            )
+        } else {
             AndroidView(
                 factory = { viewContext -> PlayerView(viewContext).apply { useController = true } },
                 update = { it.player = player },
@@ -111,7 +171,10 @@ fun InlineVideo(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (player != null) fullscreen = true }, enabled = player != null && !failed) {
+            IconButton(
+                onClick = { player?.let { onFullscreen(playbackKey, it) } },
+                enabled = player != null && !failed,
+            ) {
                 Icon(Icons.Filled.Fullscreen, contentDescription = "מסך מלא")
             }
             IconButton(
@@ -130,10 +193,6 @@ fun InlineVideo(
                 Icon(Icons.Filled.Download, contentDescription = "הורדה")
             }
         }
-    }
-    val playing = player
-    if (fullscreen && playing != null) {
-        FullscreenVideo(player = playing, onDismiss = { fullscreen = false })
     }
 }
 

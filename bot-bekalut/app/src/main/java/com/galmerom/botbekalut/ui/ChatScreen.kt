@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.media3.exoplayer.ExoPlayer
 import com.galmerom.botbekalut.ScrollCommand
 import com.galmerom.botbekalut.UiState
 import com.galmerom.botbekalut.domain.Block
@@ -179,6 +181,11 @@ fun ChatPane(
     val current = bots.firstOrNull { it.id == activeId }
     var readingBotId by remember { mutableStateOf(activeId) }
     var playingVideo by remember { mutableStateOf<String?>(null) }
+    val videoPlayers = remember { InlinePlayers() }
+    var fullscreenSession by remember { mutableStateOf<Pair<String, ExoPlayer>?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { videoPlayers.releaseAll() }
+    }
     var pullReveal by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var sawStoredPull by remember { mutableStateOf(false) }
     LaunchedEffect(state.settings.pulledBefore) {
@@ -238,7 +245,20 @@ fun ChatPane(
                     onSaveSnippet = onSaveSnippet,
                     revealPullAt = pullReveal?.takeIf { it.first == bot.id }?.second ?: 0L,
                     playingVideo = playingVideo,
-                    onPlayVideo = { playingVideo = it },
+                    onPlayVideo = { key ->
+                        playingVideo = key
+                        if (videoPlayers.fullscreenKey != null && videoPlayers.fullscreenKey != key) {
+                            videoPlayers.fullscreenKey = null
+                            fullscreenSession = null
+                        }
+                        videoPlayers.releaseExcept(key)
+                    },
+                    videoPlayers = videoPlayers,
+                    fullscreenKey = fullscreenSession?.first,
+                    onFullscreen = { key, player ->
+                        videoPlayers.fullscreenKey = key
+                        fullscreenSession = key to player
+                    },
                     onReadingBot = if (pageIsSettled) { id ->
                         if (id != readingBotId) readingBotId = id
                     } else {
@@ -247,6 +267,16 @@ fun ChatPane(
                 )
             }
         }
+    }
+    fullscreenSession?.let { (key, player) ->
+        FullscreenVideo(
+            player = player,
+            onDismiss = {
+                videoPlayers.fullscreenKey = null
+                fullscreenSession = null
+                if (!videoPlayers.isComposed(key)) videoPlayers.release(key)
+            },
+        )
     }
 }
 
@@ -375,6 +405,9 @@ private fun BotMessageList(
     revealPullAt: Long,
     playingVideo: String?,
     onPlayVideo: (String) -> Unit,
+    videoPlayers: InlinePlayers,
+    fullscreenKey: String?,
+    onFullscreen: (String, ExoPlayer) -> Unit,
     onReadingBot: ((String) -> Unit)?,
 ) {
     val rows = remember(messages) { buildChatRows(messages) }
@@ -471,6 +504,9 @@ private fun BotMessageList(
                             onSaveSnippet = { text -> onSaveSnippet(row.message, text) },
                             playingVideo = playingVideo,
                             onPlayVideo = onPlayVideo,
+                            videoPlayers = videoPlayers,
+                            fullscreenKey = fullscreenKey,
+                            onFullscreen = onFullscreen,
                         )
                     }
                 }
@@ -503,6 +539,9 @@ private fun MessageBubble(
     onSaveSnippet: (String) -> Unit,
     playingVideo: String?,
     onPlayVideo: (String) -> Unit,
+    videoPlayers: InlinePlayers,
+    fullscreenKey: String?,
+    onFullscreen: (String, ExoPlayer) -> Unit,
 ) {
     val context = LocalContext.current
     val background by animateColorAsState(
@@ -598,11 +637,15 @@ private fun MessageBubble(
                                 } else {
                                     clip
                                 }
+                                val playbackKey = "${message.id}:${segment.index}"
                                 InlineVideo(
                                     video = playback,
-                                    playbackKey = "${message.id}:${segment.index}",
+                                    playbackKey = playbackKey,
                                     activeKey = playingVideo,
                                     onActivate = onPlayVideo,
+                                    players = videoPlayers,
+                                    fullscreen = fullscreenKey == playbackKey,
+                                    onFullscreen = onFullscreen,
                                 )
                             } else {
                                 if (poster != null && poster.url.isNotBlank()) {
