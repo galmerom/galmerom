@@ -61,7 +61,8 @@ fun InlineVideo(
     var fullscreen by remember(playbackKey) { mutableStateOf(false) }
     var thumbFailed by remember(video.thumbUrl) { mutableStateOf(false) }
     DisposableEffect(player) {
-        onDispose { player?.release() }
+        val p = player
+        onDispose { p?.release() }
     }
     LaunchedEffect(activeKey, player) {
         if (activeKey != playbackKey) player?.pause()
