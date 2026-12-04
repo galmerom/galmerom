@@ -515,7 +515,13 @@ private fun MessageBubble(
     val segments = remember(message.content, message.videos.size, message.images.size) {
         splitByVideoMarkers(message.content, message.videos.size, message.images.size)
     }
-    val usedImageIndexes = segments.mapNotNull { (it as? VideoSegment.Image)?.index }.toSet()
+    val usedImageIndexes = segments.flatMap { segment ->
+        when (segment) {
+            is VideoSegment.Image -> listOf(segment.index)
+            is VideoSegment.Video -> listOfNotNull(segment.posterImageIndex)
+            is VideoSegment.Text -> emptyList()
+        }
+    }.toSet()
     val selectionState = rememberSelectionState()
     val inlineImages = remember(message.content) {
         parseMarkdown(message.content).filterIsInstance<Block.Image>().map { it.url }.toSet()
@@ -585,14 +591,27 @@ private fun MessageBubble(
                         }
                         is VideoSegment.Video -> {
                             val clip = message.videos.getOrNull(segment.index) ?: return@forEach
+                            val poster = segment.posterImageIndex?.let { message.images.getOrNull(it) }
                             if (isDirectVideo(clip.url)) {
+                                val playback = if (poster != null && poster.url.isNotBlank() && clip.thumbUrl.isBlank()) {
+                                    clip.copy(thumbUrl = poster.url)
+                                } else {
+                                    clip
+                                }
                                 InlineVideo(
-                                    video = clip,
+                                    video = playback,
                                     playbackKey = "${message.id}:${segment.index}",
                                     activeKey = playingVideo,
                                     onActivate = onPlayVideo,
                                 )
                             } else {
+                                if (poster != null && poster.url.isNotBlank()) {
+                                    ChatImage(
+                                        url = poster.url,
+                                        alt = poster.alt,
+                                        onClick = { onImage(poster.alt, poster.url) },
+                                    )
+                                }
                                 val link = clip.pageUrl.ifBlank { clip.url }
                                 if (link.isNotBlank()) VideoPreview(link)
                             }

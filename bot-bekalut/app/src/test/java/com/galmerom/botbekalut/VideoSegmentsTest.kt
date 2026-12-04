@@ -86,6 +86,34 @@ class VideoSegmentsTest {
     }
 
     @Test
+    fun imageDirectlyBeforeVideoBecomesItsPoster() {
+        val content = "טקסט\n<!--IMG:1-->\n<!--VIDEO:1-->\nסוף"
+        val segments = splitByVideoMarkers(content, videoCount = 1, imageCount = 1)
+        assertEquals(
+            listOf(
+                VideoSegment.Text("טקסט"),
+                VideoSegment.Video(index = 0, posterImageIndex = 0),
+                VideoSegment.Text("סוף"),
+            ),
+            segments,
+        )
+    }
+
+    @Test
+    fun imageSeparatedFromVideoByTextStaysSeparate() {
+        val content = "<!--IMG:1-->\nבין\n<!--VIDEO:1-->"
+        val segments = splitByVideoMarkers(content, videoCount = 1, imageCount = 1)
+        assertEquals(
+            listOf(
+                VideoSegment.Image(0),
+                VideoSegment.Text("בין"),
+                VideoSegment.Video(0),
+            ),
+            segments,
+        )
+    }
+
+    @Test
     fun directUrlsAndDisplayNames() {
         assertTrue(isDirectVideo("https://cdn.example.com/a.mp4"))
         assertTrue(isDirectVideo("https://cdn.example.com/a.webm?x=1"))

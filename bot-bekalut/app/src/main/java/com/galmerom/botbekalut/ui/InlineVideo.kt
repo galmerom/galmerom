@@ -91,7 +91,7 @@ fun InlineVideo(
                         model = video.thumbUrl,
                         contentDescription = video.name.ifBlank { "סרטון" },
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.matchParentSize(),
                         onError = { thumbFailed = true },
                     )
                 }

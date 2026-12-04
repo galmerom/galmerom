@@ -2,8 +2,8 @@ package com.galmerom.botbekalut.domain
 
 sealed interface VideoSegment {
     data class Text(val markdown: String) : VideoSegment
-    /** Zero-based index into [ChatMessage.videos]. */
-    data class Video(val index: Int) : VideoSegment
+    /** Zero-based index into [ChatMessage.videos]. [posterImageIndex] is into [ChatMessage.images]. */
+    data class Video(val index: Int, val posterImageIndex: Int? = null) : VideoSegment
     /** Zero-based index into [ChatMessage.images]. */
     data class Image(val index: Int) : VideoSegment
 }
@@ -50,11 +50,37 @@ fun splitByVideoMarkers(content: String, videoCount: Int, imageCount: Int = 0): 
         }
     }
     flush()
+    val merged = mergePosterImages(out)
     for (index in 0 until videoCount) {
-        if (index !in usedVideos) out += VideoSegment.Video(index)
+        if (index !in usedVideos) merged += VideoSegment.Video(index)
     }
-    return out
+    return merged
 }
+
+/** An image on the line just before a video is that video's poster, not a separate picture. */
+private fun mergePosterImages(segments: List<VideoSegment>): MutableList<VideoSegment> {
+    val merged = mutableListOf<VideoSegment>()
+    var index = 0
+    while (index < segments.size) {
+        val segment = segments[index]
+        if (segment is VideoSegment.Image) {
+            var next = index + 1
+            while (next < segments.size && segments[next].isBlankText()) next++
+            val video = segments.getOrNull(next) as? VideoSegment.Video
+            if (video != null) {
+                merged += video.copy(posterImageIndex = segment.index)
+                index = next + 1
+                continue
+            }
+        }
+        merged += segment
+        index++
+    }
+    return merged
+}
+
+private fun VideoSegment.isBlankText(): Boolean =
+    this is VideoSegment.Text && markdown.isBlank()
 
 /** Marker lines removed so copy and «שמור» keep the visible text only. */
 fun stripVideoMarkers(content: String): String =
