@@ -1,0 +1,267 @@
+package com.galmerom.botbekalut.data
+
+import com.galmerom.botbekalut.domain.AppSettings
+import com.galmerom.botbekalut.domain.ChatImage
+import com.galmerom.botbekalut.domain.ChatMessage
+import com.galmerom.botbekalut.domain.DISPLAY_WINDOW_MS
+import com.galmerom.botbekalut.domain.MESSAGE_RETENTION_MS
+import com.galmerom.botbekalut.domain.PageEntry
+import com.galmerom.botbekalut.domain.SavedSnippet
+import com.galmerom.botbekalut.domain.ChatVideo
+import com.galmerom.botbekalut.domain.isDirectVideo
+import com.galmerom.botbekalut.domain.parseWeather
+import com.galmerom.botbekalut.domain.prepareMessages
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.Json
+import java.security.MessageDigest
+import java.util.Date
+
+sealed interface RefreshOutcome {
+    data class Success(
+        val messages: List<ChatMessage>,
+        val pages: List<PageEntry>,
+        val hiddenPageIds: Set<String>,
+    ) : RefreshOutcome
+
+    data object Denied : RefreshOutcome
+    data object Failed : RefreshOutcome
+}
+
+class FirestoreRepository {
+    private val db by lazy { FirebaseFirestore.getInstance() }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    suspend fun refresh(uid: String, now: Long): RefreshOutcome {
+        return try {
+            val cutoff = Timestamp(Date(now - DISPLAY_WINDOW_MS))
+            val messageSnap = db.collection("messages")
+                .whereGreaterThan("publishedAt", cutoff)
+                .orderBy("publishedAt", Query.Direction.ASCENDING)
+                .get()
+                .await()
+            val pageSnap = db.collection("pages").get().await()
+            val hiddenSnap = db.collection("users").document(uid).collection("hiddenPages").get().await()
+            RefreshOutcome.Success(
+                messages = prepareMessages(messageSnap.documents.mapNotNull { it.toMessage() }, now),
+                pages = pageSnap.documents.mapNotNull { it.toPage() },
+                hiddenPageIds = hiddenSnap.documents.map { it.id }.toSet(),
+            )
+        } catch (error: FirebaseFirestoreException) {
+            if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                RefreshOutcome.Denied
+            } else {
+                RefreshOutcome.Failed
+            }
+        } catch (_: Exception) {
+            RefreshOutcome.Failed
+        }
+    }
+
+    suspend fun loadSettings(uid: String): AppSettings? {
+        return try {
+            val snap = db.collection("users").document(uid).collection("settings").document("app").get().await()
+            val raw = snap.getString("json") ?: return null
+            json.decodeFromString<AppSettings>(raw).sanitized()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun saveSettings(uid: String, settings: AppSettings) {
+        db.collection("users").document(uid).collection("settings").document("app")
+            .set(
+                mapOf(
+                    "json" to json.encodeToString(settings),
+                    "updatedAt" to settings.updatedAt,
+                ),
+            )
+            .await()
+    }
+
+    suspend fun saveToken(uid: String, token: String) {
+        db.collection("users").document(uid).collection("fcmTokens").document(tokenDocId(token))
+            .set(
+                mapOf(
+                    "token" to token,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "platform" to "android",
+                ),
+            )
+            .await()
+    }
+
+    suspend fun deleteToken(uid: String, token: String) {
+        db.collection("users").document(uid).collection("fcmTokens").document(tokenDocId(token)).delete().await()
+    }
+
+    suspend fun hidePage(uid: String, canvasId: String) {
+        db.collection("users").document(uid).collection("hiddenPages").document(canvasId)
+            .set(
+                mapOf(
+                    "canvasId" to canvasId,
+                    "hiddenAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            .await()
+    }
+
+    suspend fun unhidePage(uid: String, canvasId: String) {
+        db.collection("users").document(uid).collection("hiddenPages").document(canvasId).delete().await()
+    }
+
+    /** One bot's messages back to [MESSAGE_RETENTION_MS]. Uses the existing botId + publishedAt index. */
+    suspend fun fetchBotRetention(botId: String, now: Long): List<ChatMessage> {
+        val cutoff = Timestamp(Date(now - MESSAGE_RETENTION_MS))
+        val snap = db.collection("messages")
+            .whereEqualTo("botId", botId)
+            .whereGreaterThan("publishedAt", cutoff)
+            .orderBy("publishedAt", Query.Direction.DESCENDING)
+            .get()
+            .await()
+        return prepareMessages(snap.documents.mapNotNull { it.toMessage() }, now, MESSAGE_RETENTION_MS)
+    }
+
+    suspend fun deleteSaved(id: String) {
+        if (id.isBlank()) return
+        db.collection("saved").document(id).delete().await()
+    }
+
+    suspend fun loadSaved(): List<SavedSnippet> {
+        val snap = db.collection("saved").get().await()
+        return snap.documents.mapNotNull { it.toSaved() }.sortedByDescending { it.savedAt }
+    }
+
+    suspend fun saveSnippet(
+        snippet: String,
+        botId: String,
+        botName: String,
+        publishedAt: Long,
+        messageId: String,
+        savedAt: Long = System.currentTimeMillis(),
+    ) {
+        val ref = db.collection("saved").document()
+        ref.set(
+            mapOf(
+                "snippet" to snippet,
+                "botId" to botId,
+                "botName" to botName,
+                "savedAt" to Timestamp(Date(savedAt)),
+                "publishedAt" to Timestamp(Date(publishedAt)),
+                "messageId" to messageId,
+            ),
+        ).await()
+    }
+}
+
+internal fun tokenDocId(token: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(token.toByteArray())
+    return digest.joinToString("") { "%02x".format(it) }.take(40)
+}
+
+private fun DocumentSnapshot.toMessage(): ChatMessage? {
+    val publishedAt = getTimestamp("publishedAt")?.toDate()?.time ?: return null
+    val botId = getString("botId").orEmpty()
+    if (botId.isBlank()) return null
+    return ChatMessage(
+        id = id,
+        botId = botId,
+        botName = getString("botName").orEmpty(),
+        botColor = getString("botColor"),
+        routineId = getString("routineId").orEmpty(),
+        routineName = getString("routineName").orEmpty(),
+        publishedAt = publishedAt,
+        content = getString("content").orEmpty(),
+        images = readImages(get("images")),
+        videos = readVideos(get("videos"), getString("video_url")),
+        sourceMessageId = getString("sourceMessageId"),
+        videoUrl = getString("video_url")?.takeIf { it.isNotBlank() },
+        publishAt = epochField("publish_at"),
+        groupId = getString("group_id")?.takeIf { it.isNotBlank() },
+        partIndex = intField("part_index"),
+        partCount = intField("part_count"),
+        weather = parseWeather(get("weather")),
+    )
+}
+
+private fun DocumentSnapshot.epochField(name: String): Long? {
+    getTimestamp(name)?.toDate()?.time?.let { return it }
+    return when (val value = get(name)) {
+        is Number -> value.toLong()
+        is String -> value.toLongOrNull()
+        else -> null
+    }
+}
+
+private fun DocumentSnapshot.intField(name: String): Int? {
+    return when (val value = get(name)) {
+        is Number -> value.toInt()
+        is String -> value.toIntOrNull()
+        else -> null
+    }
+}
+
+private fun DocumentSnapshot.toSaved(): SavedSnippet? {
+    val snippet = getString("snippet")?.takeIf { it.isNotBlank() } ?: return null
+    return SavedSnippet(
+        id = id,
+        snippet = snippet,
+        botId = getString("botId").orEmpty(),
+        botName = getString("botName").orEmpty(),
+        savedAt = epochField("savedAt") ?: 0L,
+        publishedAt = epochField("publishedAt") ?: 0L,
+        messageId = getString("messageId").orEmpty(),
+    )
+}
+
+private fun readVideos(raw: Any?, legacyUrl: String?): List<ChatVideo> {
+    val parsed = (raw as? List<*>).orEmpty().mapNotNull { item ->
+        val map = item as? Map<*, *> ?: return@mapNotNull null
+        val video = ChatVideo(
+            url = map.string("url"),
+            driveId = map.string("drive_id"),
+            pageUrl = map.string("page_url"),
+            thumbUrl = map.string("thumb_url"),
+            name = map.string("name"),
+        )
+        if (video.url.isBlank() && video.pageUrl.isBlank() && video.driveId.isBlank()) null else video
+    }
+    if (parsed.isNotEmpty()) return parsed
+    val legacy = legacyUrl?.takeIf { it.isNotBlank() && isDirectVideo(it) } ?: return emptyList()
+    return listOf(ChatVideo(url = legacy))
+}
+
+private fun Map<*, *>.string(key: String): String = this[key] as? String ?: ""
+
+private fun readImages(raw: Any?): List<ChatImage> {
+    val list = raw as? List<*> ?: return emptyList()
+    return list.mapNotNull { item ->
+        val map = item as? Map<*, *> ?: return@mapNotNull null
+        val url = map["url"] as? String ?: return@mapNotNull null
+        if (url.isBlank()) return@mapNotNull null
+        ChatImage(url = url, alt = map["alt"] as? String ?: "")
+    }
+}
+
+private fun DocumentSnapshot.toPage(): PageEntry? {
+    val canvasId = getString("canvasId")?.takeIf { it.isNotBlank() } ?: id
+    if (canvasId.isBlank()) return null
+    return PageEntry(
+        canvasId = canvasId,
+        title = getString("title").orEmpty(),
+        description = getString("description").orEmpty(),
+        url = getString("url").orEmpty(),
+        botId = getString("botId").orEmpty().ifBlank { "unknown" },
+        botName = getString("botName").orEmpty(),
+        createdAt = getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+        updatedAt = getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
+    )
+}
