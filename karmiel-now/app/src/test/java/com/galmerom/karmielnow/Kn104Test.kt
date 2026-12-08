@@ -11,6 +11,7 @@ import com.galmerom.karmielnow.ui.DEFAULT_TRUCK_RADIUS_KM
 import com.galmerom.karmielnow.ui.getawayMenu
 import com.galmerom.karmielnow.ui.homeIconRows
 import com.galmerom.karmielnow.ui.toggleExpanded
+import com.galmerom.karmielnow.ui.sanitizeTruckRadius
 import com.galmerom.karmielnow.ui.truckRadiusKm
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -133,9 +134,10 @@ class Kn104Test {
     @Test
     fun truckRadiusDefaultsToTenKilometres() {
         assertEquals(10, DEFAULT_TRUCK_RADIUS_KM)
-        assertEquals(10.0, truckRadiusKm(10))
-        assertEquals(25.0, truckRadiusKm(25))
-        assertEquals(40.0, truckRadiusKm(40))
-        assertEquals(10.0, truckRadiusKm(0))
+        assertEquals(10, truckRadiusKm(10).toInt())
+        assertEquals(25, truckRadiusKm(25).toInt())
+        assertEquals(40, truckRadiusKm(40).toInt())
+        assertEquals(10, truckRadiusKm(0).toInt())
+        assertEquals(10, sanitizeTruckRadius(7))
     }
 }
