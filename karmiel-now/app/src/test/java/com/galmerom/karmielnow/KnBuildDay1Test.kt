@@ -1,11 +1,21 @@
 package com.galmerom.karmielnow
 
+import com.galmerom.karmielnow.domain.Course
 import com.galmerom.karmielnow.domain.DealChain
+import com.galmerom.karmielnow.domain.Outing
 import com.galmerom.karmielnow.domain.EventItem
 import com.galmerom.karmielnow.domain.JERUSALEM
 import com.galmerom.karmielnow.domain.NEWS_TTL_MS
 import com.galmerom.karmielnow.domain.NewsItem
+import com.galmerom.karmielnow.domain.coursesForScreen
 import com.galmerom.karmielnow.domain.eventAnchor
+import com.galmerom.karmielnow.domain.filterFarmScreen
+import com.galmerom.karmielnow.domain.filterOutings
+import com.galmerom.karmielnow.domain.mergeAstronomy
+import com.galmerom.karmielnow.domain.newsForHome
+import com.galmerom.karmielnow.domain.parseAstronomy
+import com.galmerom.karmielnow.domain.sortRecommendedThenDistance
+import com.galmerom.karmielnow.domain.visibleOutings
 import com.galmerom.karmielnow.domain.eventBadgeCount
 import com.galmerom.karmielnow.domain.eventDateRange
 import com.galmerom.karmielnow.domain.eventDayTitle
@@ -103,5 +113,57 @@ class KnBuildDay1Test {
         val local = EventItem(id = "k", title = "כאן", startAt = now + 3_600_000, tier = 1, firstSeenAt = now)
         val krayot = EventItem(id = "q", title = "שם", startAt = now + 3_600_000, tier = 3, firstSeenAt = now)
         assertEquals(2, eventBadgeCount(listOf(local, krayot), openedAt = floor, installTime = 0L, now = now))
+    }
+
+    @Test
+    fun outingsSortFilterAndHide() {
+        val far = Outing(id = "far", name = "רחוק", category = "park", roadKm = 30.0)
+        val near = Outing(id = "near", name = "קרוב", category = "park", roadKm = 2.0)
+        val rec = Outing(id = "rec", name = "מומלץ", category = "park", roadKm = 40.0, recommendedNow = true, recommendedScore = 90)
+        assertEquals(listOf("rec", "near", "far"), sortRecommendedThenDistance(listOf(far, near, rec)).map { it.id })
+        val farm = Outing(id = "f", name = "משק", category = "farm")
+        val wine = Outing(id = "w", name = "יקב", category = "winery")
+        assertEquals(listOf("w"), filterFarmScreen(listOf(farm, wine), "winery").map { it.id })
+        assertEquals(listOf("f", "w"), filterFarmScreen(listOf(farm, wine), "").map { it.id })
+        assertEquals(listOf("f"), visibleOutings(listOf(farm, wine), setOf("w"), hiddenOnly = false).map { it.id })
+        assertEquals(listOf("w"), visibleOutings(listOf(farm, wine), setOf("w"), hiddenOnly = true).map { it.id })
+        val megiddo = Outing(id = "m", name = "תל מגידו", category = "museum")
+        assertEquals(listOf("m"), filterOutings(listOf(megiddo), "", "", "", "", "מגידו", 0L).map { it.id })
+    }
+
+    @Test
+    fun courseFilterCombinesCategoryDayTimeAndCity() {
+        val hit = Course(id = "a", name = "יוגה", category = "גוף-נפש", city = "כרמיאל", weekdays = listOf("sun"), timeOfDay = "evening")
+        val other = Course(id = "b", name = "ציור", category = "אמנות ויצירה", city = "משגב", weekdays = listOf("mon"), timeOfDay = "morning")
+        val mixed = hit.copy(id = "c", name = "יוגה נוער", mixed = true)
+        assertEquals(listOf("a"), coursesForScreen(listOf(hit, other, mixed), "גוף-נפש", "sun", "evening", "כרמיאל", "", false, 0L).map { it.id })
+        assertTrue(coursesForScreen(listOf(other), "גוף-נפש", "sun", "evening", "כרמיאל", "", true, 0L).isEmpty())
+    }
+
+    @Test
+    fun astronomyOutsideTheWindowIsHiddenAndInsideShowsOnce() {
+        val now = 1_700_000_000_000L
+        val future = parseAstronomy(
+            "future",
+            mapOf(
+                "title_he" to "ליקוי",
+                "show_from" to now + 86_400_000L,
+                "expire_at" to now + 10 * 86_400_000L,
+                "event_at" to now + 8 * 86_400_000L,
+                "text_he" to "יהיה ליקוי",
+            ),
+        )
+        val live = parseAstronomy(
+            "live",
+            mapOf(
+                "title_he" to "מטר",
+                "show_from" to now - 86_400_000L,
+                "expire_at" to now + 86_400_000L,
+                "event_at" to now,
+                "text_he" to "מטר מטאורים",
+            ),
+        )
+        val merged = mergeAstronomy(emptyList(), listOfNotNull(future, live, live))
+        assertEquals(listOf("live"), newsForHome(merged, now).map { it.id })
     }
 }

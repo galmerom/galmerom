@@ -27,7 +27,11 @@ import com.galmerom.karmielnow.domain.FEED_NEWS
 import com.galmerom.karmielnow.domain.FEED_RAIL
 import com.galmerom.karmielnow.domain.Film
 import com.galmerom.karmielnow.domain.MetaRow
+import com.galmerom.karmielnow.domain.Course
 import com.galmerom.karmielnow.domain.NewsItem
+import com.galmerom.karmielnow.domain.Outing
+import com.galmerom.karmielnow.domain.Protocol
+import com.galmerom.karmielnow.domain.mergeAstronomy
 import com.galmerom.karmielnow.domain.ScrollAnchor
 import com.galmerom.karmielnow.domain.WEB_CLIENT_ID
 import com.galmerom.karmielnow.domain.WeatherSnapshot
@@ -83,6 +87,14 @@ data class UiState(
     val placeSeen: List<Long?> = emptyList(),
     val truckSeen: List<Long?> = emptyList(),
     val dealSeen: List<Long?> = emptyList(),
+    val outings: Map<String, List<Outing>> = emptyMap(),
+    val trails: List<Outing>? = null,
+    val tours: List<Outing>? = null,
+    val courses: List<Course>? = null,
+    val protocols: List<Protocol>? = null,
+    val galHidden: Map<String, Set<String>> = emptyMap(),
+    val myHidden: Map<String, Set<String>> = emptyMap(),
+    val hideNote: String? = null,
 )
 
 class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
@@ -187,9 +199,37 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
                     refreshing = false,
                     signingIn = false,
                     banner = null,
+                    outings = emptyMap(),
+                    trails = null,
+                    tours = null,
+                    courses = null,
+                    protocols = null,
+                    galHidden = emptyMap(),
+                    myHidden = emptyMap(),
+                    hideNote = null,
                 )
             }
         }
+    }
+
+    fun hidePlace(screen: String, id: String, add: Boolean) {
+        val uid = (_state.value.gate as? Gate.Ready)?.uid ?: return
+        viewModelScope.launch {
+            val saved = runCatching { repo.changeHidden(uid, screen, id, add) }.getOrDefault(false)
+            if (!saved) {
+                _state.update { it.copy(hideNote = "לא הצלחתי לשמור את ההסתרה. נסה שוב כשיש חיבור.") }
+                return@launch
+            }
+            _state.update { current ->
+                val set = current.myHidden[screen].orEmpty()
+                val next = if (add) set + id else set - id
+                current.copy(myHidden = current.myHidden + (screen to next), hideNote = null)
+            }
+        }
+    }
+
+    fun clearHideNote() {
+        _state.update { it.copy(hideNote = null) }
     }
 
     fun refresh(userInitiated: Boolean) {
@@ -338,13 +378,16 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
         val bundle = runCatching { repo.load(uid) }.getOrElse {
             KnBundle(failed = true)
         }
+        val catalog = runCatching { repo.loadCatalog(uid) }.getOrNull()
         val air = runCatching { airRepo.load() }.getOrNull()
         var localCursors = emptyMap<String, Long>()
         var after = before
         _state.update { current ->
             localCursors = current.cursors
+            val baseNews = bundle.news ?: current.news.filter { it.kind != "astro" }
+            val astro = catalog?.astronomy ?: current.news.filter { it.kind == "astro" }
             val merged = current.copy(
-                news = bundle.news ?: current.news,
+                news = mergeAstronomy(baseNews, astro),
                 alerts = bundle.alerts ?: current.alerts,
                 events = bundle.events ?: current.events,
                 cinema = bundle.cinema ?: current.cinema,
@@ -354,6 +397,13 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
                 cursors = mergeCursors(current.cursors, bundle.cursors),
                 refreshing = false,
                 banner = bannerFor(bundle, current),
+                outings = mergeOutings(current.outings, catalog?.outings),
+                trails = catalog?.trails ?: current.trails,
+                tours = catalog?.tours ?: current.tours,
+                courses = catalog?.courses ?: current.courses,
+                protocols = catalog?.protocols ?: current.protocols,
+                galHidden = mergeHidden(current.galHidden, catalog?.galHidden),
+                myHidden = mergeHidden(current.myHidden, catalog?.myHidden),
             )
             after = fingerprint(merged)
             merged
@@ -464,6 +514,26 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
                 viewModelScope.launch { runCatching { repo.saveCursor(uid, feed, here, "") } }
             }
         }
+    }
+
+    private fun mergeOutings(
+        current: Map<String, List<Outing>>,
+        incoming: Map<String, List<Outing>?>?,
+    ): Map<String, List<Outing>> {
+        if (incoming == null) return current
+        val next = current.toMutableMap()
+        incoming.forEach { (key, value) -> if (value != null) next[key] = value }
+        return next
+    }
+
+    private fun mergeHidden(
+        current: Map<String, Set<String>>,
+        incoming: Map<String, Set<String>?>?,
+    ): Map<String, Set<String>> {
+        if (incoming == null) return current
+        val next = current.toMutableMap()
+        incoming.forEach { (key, value) -> if (value != null) next[key] = value }
+        return next
     }
 
     private fun fingerprint(state: UiState): String = buildString {

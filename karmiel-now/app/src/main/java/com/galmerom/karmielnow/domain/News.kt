@@ -34,6 +34,8 @@ data class NewsItem(
     val alertKindHe: String? = null,
     val area: String? = null,
     val until: Long? = null,
+    val showFrom: Long? = null,
+    val kind: String = "",
 )
 
 fun parseNews(id: String, raw: Map<String, Any?>): NewsItem? {
@@ -65,7 +67,31 @@ fun parseNews(id: String, raw: Map<String, Any?>): NewsItem? {
         alertKindHe = asString(raw["alert_kind_he"]),
         area = asString(raw["area"]),
         until = epochMillis(raw["until"]),
+        showFrom = epochMillis(raw["show_from"]),
+        kind = asString(raw["kind"]).orEmpty(),
     )
+}
+
+fun parseAstronomy(id: String, raw: Map<String, Any?>): NewsItem? {
+    val title = asString(raw["title_he"]) ?: return null
+    return NewsItem(
+        id = id,
+        title = title,
+        url = asString(raw["source_url"]).orEmpty(),
+        source = "שמיים",
+        publishedAt = epochMillis(raw["event_at"]) ?: 0L,
+        summary = asString(raw["text_he"]),
+        category = "general",
+        expireAt = epochMillis(raw["expire_at"]),
+        firstSeenAt = epochMillis(raw["first_seen_at"]),
+        showFrom = epochMillis(raw["show_from"]),
+        kind = "astro",
+    )
+}
+
+fun mergeAstronomy(news: List<NewsItem>, astro: List<NewsItem>): List<NewsItem> {
+    val seen = news.map { it.id }.toMutableSet()
+    return news + astro.filter { seen.add(it.id) }
 }
 
 fun newsDisplayTitle(item: NewsItem): String = when {
@@ -77,6 +103,8 @@ fun newsDisplayTitle(item: NewsItem): String = when {
 fun isRailNews(item: NewsItem): Boolean = item.sourceKind == "rail" || item.category == "rail"
 
 fun newsVisible(item: NewsItem, now: Long): Boolean {
+    val showFrom = item.showFrom
+    if (showFrom != null && now < showFrom) return false
     val expire = item.expireAt ?: (item.publishedAt + NEWS_TTL_MS)
     return expire >= now && item.title.isNotBlank()
 }

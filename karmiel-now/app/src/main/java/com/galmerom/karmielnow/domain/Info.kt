@@ -206,6 +206,164 @@ fun findStreet(waste: YardWaste, query: String): StreetHit? {
     return null
 }
 
+data class ShabbatDay(
+    val date: String = "",
+    val parasha: String = "",
+    val candlesAt: Long? = null,
+    val havdalahAt: Long? = null,
+)
+
+data class HolidayCard(
+    val title: String = "",
+    val date: String = "",
+    val candlesAt: Long? = null,
+    val havdalahAt: Long? = null,
+    val memo: String = "",
+)
+
+data class ShabbatDoc(
+    val shabbat: ShabbatDay = ShabbatDay(),
+    val holidays: List<HolidayCard> = emptyList(),
+    val location: String = "",
+)
+
+data class LibraryRow(val days: String = "", val open: String = "", val close: String = "")
+
+data class LibraryBranch(val name: String = "", val rows: List<LibraryRow> = emptyList())
+
+data class LibraryNotice(val title: String = "", val url: String = "", val date: String = "")
+
+data class LibraryDoc(
+    val branches: List<LibraryBranch> = emptyList(),
+    val note: String = "",
+    val notices: List<LibraryNotice> = emptyList(),
+    val address: String = "",
+)
+
+data class BloodDrive(
+    val date: String = "",
+    val from: String = "",
+    val to: String = "",
+    val location: String = "",
+    val address: String = "",
+    val wazeUrl: String = "",
+    val scheduleUrl: String = "",
+)
+
+data class BloodDoc(
+    val drives: List<BloodDrive> = emptyList(),
+    val phone: String = "",
+)
+
+data class Protocol(
+    val id: String = "",
+    val body: String = "",
+    val title: String = "",
+    val headline: String = "",
+    val bullets: List<String> = emptyList(),
+    val fileUrl: String = "",
+    val meetingAt: Long = 0L,
+    val expireAt: Long? = null,
+    val firstSeenAt: Long? = null,
+)
+
+fun parseShabbatDoc(raw: Map<String, Any?>?): ShabbatDoc? {
+    raw ?: return null
+    val day = raw["shabbat"] as? Map<*, *>
+    return ShabbatDoc(
+        shabbat = ShabbatDay(
+            date = asString(day?.get("date")).orEmpty(),
+            parasha = asString(day?.get("parasha_he")).orEmpty(),
+            candlesAt = epochMillis(day?.get("candles_at")),
+            havdalahAt = epochMillis(day?.get("havdalah_at")),
+        ),
+        holidays = asMapList(raw["holidays"]).map { row ->
+            HolidayCard(
+                title = asString(row["title_he"]).orEmpty(),
+                date = asString(row["date"]).orEmpty(),
+                candlesAt = epochMillis(row["candles_at"]),
+                havdalahAt = epochMillis(row["havdalah_at"]),
+                memo = asString(row["memo_he"]).orEmpty(),
+            )
+        },
+        location = asString(raw["location_he"]).orEmpty(),
+    )
+}
+
+fun parseLibraryDoc(raw: Map<String, Any?>?): LibraryDoc? {
+    raw ?: return null
+    return LibraryDoc(
+        branches = asMapList(raw["branches"]).map { branch ->
+            LibraryBranch(
+                name = asString(branch["name_he"]).orEmpty(),
+                rows = asMapList(branch["rows"]).map { row ->
+                    LibraryRow(
+                        days = asString(row["days_he"]).orEmpty(),
+                        open = asString(row["open"]).orEmpty(),
+                        close = asString(row["close"]).orEmpty(),
+                    )
+                },
+            )
+        },
+        note = asString(raw["note_he"]).orEmpty(),
+        notices = asMapList(raw["notices"]).map { row ->
+            LibraryNotice(
+                title = asString(row["title_he"]).orEmpty(),
+                url = asString(row["url"]).orEmpty(),
+                date = asString(row["date"]).orEmpty(),
+            )
+        },
+        address = asString(raw["address_he"]).orEmpty(),
+    )
+}
+
+fun parseBloodDoc(raw: Map<String, Any?>?): BloodDoc? {
+    raw ?: return null
+    return BloodDoc(
+        drives = asMapList(raw["drives"]).map { row ->
+            BloodDrive(
+                date = asString(row["date"]).orEmpty(),
+                from = asString(row["from"]).orEmpty(),
+                to = asString(row["to"]).orEmpty(),
+                location = asString(row["location_he"]).orEmpty(),
+                address = asString(row["address_he"]).orEmpty(),
+                wazeUrl = asString(row["waze_url"]).orEmpty(),
+                scheduleUrl = asString(row["schedule_url"]).orEmpty(),
+            )
+        },
+        phone = asString(raw["phone"]).orEmpty(),
+    )
+}
+
+fun parseProtocol(id: String, raw: Map<String, Any?>): Protocol? {
+    val title = asString(raw["title_line1"]) ?: asString(raw["title_raw"]) ?: return null
+    val summaryFile = asString(raw["summary_file"]).orEmpty()
+    val files = asStringList(raw["files"])
+    return Protocol(
+        id = id,
+        body = asString(raw["body"]).orEmpty(),
+        title = title,
+        headline = asString(raw["headline_line2"]).orEmpty(),
+        bullets = asStringList(raw["summary_bullets"]),
+        fileUrl = summaryFile.ifBlank { files.firstOrNull().orEmpty() },
+        meetingAt = epochMillis(raw["meeting_at"]) ?: 0L,
+        expireAt = epochMillis(raw["expire_at"]),
+        firstSeenAt = epochMillis(raw["first_seen_at"]),
+    )
+}
+
+fun protocolsForScreen(items: List<Protocol>, body: String, query: String, now: Long): List<Protocol> {
+    val needle = query.trim()
+    return items.filter { item ->
+        stillCurrent(item.expireAt, now) &&
+            (body.isEmpty() || item.body == body) &&
+            (needle.isEmpty() || protocolHaystack(item).contains(needle, ignoreCase = true))
+    }.sortedByDescending { it.meetingAt }
+}
+
+private fun protocolHaystack(item: Protocol): String =
+    (listOf(item.title, item.headline) + item.bullets).joinToString(" ")
+
 private fun streetWords(street: String, query: String): Boolean {
     val words = yardKey(street).split(" ").filter { it.isNotEmpty() }
     val needle = yardKey(query).split(" ").filter { it.isNotEmpty() }

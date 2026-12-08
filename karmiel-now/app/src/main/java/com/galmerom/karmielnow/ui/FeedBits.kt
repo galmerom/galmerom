@@ -6,10 +6,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +83,29 @@ fun NewSectionHeader() {
 @Composable
 fun NewSectionEnd() {
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
+}
+
+@Composable
+fun FilterMenu(label: String, selected: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
+    if (options.size <= 1) return
+    var open by remember(label) { mutableStateOf(false) }
+    val shown = options.firstOrNull { it.first == selected }?.second ?: options.first().second
+    Box(Modifier.fillMaxWidth()) {
+        TextButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("$label: $shown", maxLines = 1, softWrap = false)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (id, text) ->
+                DropdownMenuItem(
+                    text = { Text(text, maxLines = 1, softWrap = false) },
+                    onClick = {
+                        onPick(id)
+                        open = false
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable

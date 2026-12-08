@@ -76,7 +76,7 @@ private data class SignJson(
     @SerialName("seen_text") val seenText: String? = null,
 )
 
-internal fun parseSignJson(raw: String): SignJson? {
+private fun parseSignJson(raw: String): SignJson? {
     val trimmed = raw.trim()
     val body = Regex("```(?:json)?\\s*([\\s\\S]*?)```").find(trimmed)?.groupValues?.get(1)?.trim() ?: trimmed
     return runCatching { signJson.decodeFromString<SignJson>(body) }.getOrNull()

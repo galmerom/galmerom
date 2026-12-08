@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,12 +21,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LocalPharmacy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,7 +46,11 @@ import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.TeremPlace
 import com.galmerom.karmielnow.domain.YardWaste
 import com.galmerom.karmielnow.domain.alertsForFeed
+import com.galmerom.karmielnow.domain.Protocol
+import com.galmerom.karmielnow.domain.formatClock
 import com.galmerom.karmielnow.domain.formatDate
+import com.galmerom.karmielnow.domain.protocolsForScreen
+import com.galmerom.karmielnow.domain.splitNew
 import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.openStatusText
 import com.galmerom.karmielnow.domain.motzashServices
@@ -63,6 +71,10 @@ data class InfoState(
     val services: List<CityService> = emptyList(),
     val neighborhood: String = "",
     val street: String = "",
+    val ready: Boolean = false,
+    val shabbat: com.galmerom.karmielnow.domain.ShabbatDoc? = null,
+    val library: com.galmerom.karmielnow.domain.LibraryDoc? = null,
+    val blood: com.galmerom.karmielnow.domain.BloodDoc? = null,
 )
 
 class InfoViewModel(app: Application) : AndroidViewModel(app) {
@@ -84,6 +96,10 @@ class InfoViewModel(app: Application) : AndroidViewModel(app) {
                     services = repo.services() ?: it.services,
                     neighborhood = saved.yardNeighborhood,
                     street = saved.yardStreet,
+                    ready = true,
+                    shabbat = repo.shabbat(),
+                    library = repo.library(),
+                    blood = repo.blood(),
                 )
             }
         }
@@ -105,13 +121,17 @@ class InfoViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 @Composable
-fun InfoMenu(onPick: (String) -> Unit) {
+fun InfoMenu(protocolBadge: String? = null, onPick: (String) -> Unit) {
     SubMenuScreen(
         listOf(
             RoundIcon("פינוי גזם", R.drawable.kn_info_yard_waste) { onPick("yard") },
             RoundIcon("טרם", R.drawable.kn_info_terem) { onPick("terem") },
             RoundIcon("בתי מרקחת", R.drawable.kn_info_pharmacies) { onPick("pharmacies") },
             RoundIcon("וטרינר תורן", R.drawable.kn_info_vet) { onPick("vet") },
+            RoundIcon("שבת וחג", R.drawable.kn_info_shabbat) { onPick("shabbat") },
+            RoundIcon("ספרייה", R.drawable.kn_info_library) { onPick("library") },
+            RoundIcon("התרמת דם", R.drawable.kn_info_blood) { onPick("blood") },
+            RoundIcon("פרוטוקולים", R.drawable.kn_info_protocols, protocolBadge) { onPick("protocols") },
         ),
     )
 }
@@ -343,5 +363,171 @@ fun VetPage(now: Long, model: InfoViewModel = viewModel()) {
 private fun DialButton(phone: String) {
     val context = LocalContext.current
     TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) }) { Text(phone) }
+}
+
+@Composable
+fun ShabbatInfoPage(model: InfoViewModel = viewModel()) {
+    val state by model.state.collectAsState()
+    LaunchedEffect(Unit) { model.load() }
+    if (!state.ready) {
+        EmptyNote("טוען…")
+        return
+    }
+    val doc = state.shabbat
+    if (doc == null) {
+        EmptyNote("אין מידע כרגע")
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
+        item {
+            FeedCard(false, null) {
+                if (doc.location.isNotBlank()) Text(doc.location, style = MaterialTheme.typography.labelLarge)
+                if (doc.shabbat.parasha.isNotBlank()) Text(doc.shabbat.parasha, style = MaterialTheme.typography.titleMedium)
+                if (doc.shabbat.date.isNotBlank()) Text(doc.shabbat.date)
+                doc.shabbat.candlesAt?.let { Text("הדלקת נרות ${formatClock(it)}") }
+                doc.shabbat.havdalahAt?.let { Text("הבדלה ${formatClock(it)}") }
+            }
+        }
+        items(doc.holidays, key = { "${it.date}-${it.title}" }) { holiday ->
+            FeedCard(false, null) {
+                if (holiday.title.isNotBlank()) Text(holiday.title, style = MaterialTheme.typography.titleMedium)
+                if (holiday.date.isNotBlank()) Text(holiday.date)
+                holiday.candlesAt?.let { Text("הדלקת נרות ${formatClock(it)}") }
+                holiday.havdalahAt?.let { Text("הבדלה ${formatClock(it)}") }
+                if (holiday.memo.isNotBlank()) Text(holiday.memo)
+            }
+        }
+    }
+}
+
+@Composable
+fun LibraryInfoPage(model: InfoViewModel = viewModel()) {
+    val state by model.state.collectAsState()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { model.load() }
+    if (!state.ready) {
+        EmptyNote("טוען…")
+        return
+    }
+    val doc = state.library
+    if (doc == null) {
+        EmptyNote("אין מידע כרגע")
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
+        if (doc.address.isNotBlank()) item { Text(doc.address, style = MaterialTheme.typography.titleMedium) }
+        items(doc.branches, key = { it.name }) { branch ->
+            FeedCard(false, null) {
+                if (branch.name.isNotBlank()) Text(branch.name, style = MaterialTheme.typography.titleMedium)
+                branch.rows.forEach { row ->
+                    val hours = listOf(row.open, row.close).filter { it.isNotBlank() }.joinToString("–")
+                    val line = listOf(row.days, hours).filter { it.isNotBlank() }.joinToString(" ")
+                    if (line.isNotBlank()) Text(line)
+                }
+            }
+        }
+        if (doc.note.isNotBlank()) item { Text(doc.note, style = MaterialTheme.typography.bodyMedium) }
+        items(doc.notices, key = { it.title + it.date }) { notice ->
+            FeedCard(false, if (notice.url.isBlank()) null else ({ openHttp(context, notice.url) })) {
+                Text(notice.title, style = MaterialTheme.typography.titleMedium)
+                if (notice.date.isNotBlank()) Text(notice.date)
+            }
+        }
+    }
+}
+
+@Composable
+fun BloodInfoPage(model: InfoViewModel = viewModel()) {
+    val state by model.state.collectAsState()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { model.load() }
+    if (!state.ready) {
+        EmptyNote("טוען…")
+        return
+    }
+    val doc = state.blood
+    if (doc == null) {
+        EmptyNote("אין מידע כרגע")
+        return
+    }
+    if (doc.drives.isEmpty()) {
+        EmptyNote("אין התרמות בשבועיים הקרובים")
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
+        if (doc.phone.isNotBlank()) item { Text("טלפון לקביעת תור ${doc.phone}", style = MaterialTheme.typography.titleMedium) }
+        items(doc.drives, key = { it.date + it.location }) { drive ->
+            FeedCard(false, null) {
+                val whenLine = listOf(drive.date, listOf(drive.from, drive.to).filter { it.isNotBlank() }.joinToString("–"))
+                    .filter { it.isNotBlank() }.joinToString(" ")
+                if (whenLine.isNotBlank()) Text(whenLine, style = MaterialTheme.typography.titleMedium)
+                if (drive.location.isNotBlank()) Text(drive.location)
+                if (drive.address.isNotBlank()) Text(drive.address)
+                if (drive.wazeUrl.isNotBlank()) TextButton(onClick = { openHttp(context, drive.wazeUrl) }) { Text("Waze") }
+                if (drive.scheduleUrl.isNotBlank()) TextButton(onClick = { openHttp(context, drive.scheduleUrl) }) { Text("לקביעת תור") }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProtocolsPage(items: List<Protocol>?, refreshing: Boolean, dotFloor: Long) {
+    val context = LocalContext.current
+    var body by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var open by remember { mutableStateOf(setOf<String>()) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        val source = items
+        if (source == null) {
+            EmptyNote(if (refreshing) "טוען…" else "אין מידע כרגע")
+            return@Column
+        }
+        OutlinedTextField(
+            query,
+            { query = it },
+            label = { Text("חיפוש") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+        FilterMenu(
+            "גוף",
+            body,
+            listOf("" to "הכל", "council" to "מליאה", "committee" to "ועדות", "misgav" to "משגב"),
+        ) { body = it }
+        val now = System.currentTimeMillis()
+        val shown = protocolsForScreen(source, body, query, now)
+        if (shown.isEmpty()) EmptyNote(if (query.isNotBlank() || body.isNotBlank()) "לא נמצאו תוצאות" else "אין מידע כרגע")
+        val (freshRaw, rest) = splitNew(shown, { it.firstSeenAt }, dotFloor)
+        val fresh = freshRaw.sortedByDescending { it.firstSeenAt ?: 0L }
+        LazyColumn(Modifier.weight(1f)) {
+            if (fresh.isNotEmpty()) {
+                item(key = "new-header") { NewSectionHeader() }
+                items(fresh, key = { "new-${it.id}" }) { item ->
+                    ProtocolRow(item, true, item.id in open, { open = if (item.id in open) open - item.id else open + item.id }) {
+                        if (item.fileUrl.isNotBlank()) openHttp(context, item.fileUrl)
+                    }
+                }
+                item(key = "new-end") { NewSectionEnd() }
+            }
+            items(rest, key = { it.id }) { item ->
+                ProtocolRow(item, false, item.id in open, { open = if (item.id in open) open - item.id else open + item.id }) {
+                    if (item.fileUrl.isNotBlank()) openHttp(context, item.fileUrl)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProtocolRow(item: Protocol, isNew: Boolean, expanded: Boolean, onToggle: () -> Unit, onFile: () -> Unit) {
+    FeedCard(false, onToggle) {
+        if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        Text(item.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+        if (item.headline.isNotBlank()) Text(item.headline, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
+        if (expanded) {
+            item.bullets.forEach { bullet -> Text("• $bullet", modifier = Modifier.fillMaxWidth()) }
+            if (item.fileUrl.isNotBlank()) TextButton(onClick = onFile) { Text("לקובץ המקורי") }
+        }
+    }
 }
 

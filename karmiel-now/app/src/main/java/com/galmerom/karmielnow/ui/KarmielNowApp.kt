@@ -82,6 +82,14 @@ import kotlinx.coroutines.launch
 
 private fun screenTitle(id: String): String = when (id) {
     "home" -> "כרמיאל עכשיו"
+    "getaway" -> "לאן יוצאים"
+    "out-nature" -> "טיולים ושבילים"
+    "out-park" -> "שמורות וגנים לאומיים"
+    "out-attraction" -> "אטרקציות"
+    "out-museum" -> "מוזיאונים ומורשת"
+    "out-farm" -> "משקים ויקבים"
+    "out-tour" -> "סיורים מודרכים"
+    "courses" -> "חוגים"
     "weather" -> "מזג אוויר"
     "food" -> "מסעדות"
     "news" -> "חדשות"
@@ -90,7 +98,7 @@ private fun screenTitle(id: String): String = when (id) {
     "report" -> "דיווח לעירייה"
     "cinema" -> "קולנוע"
     "trucks" -> "פודטראקים"
-    "info", "info-yard", "info-terem", "info-pharmacies", "info-vet" -> "מידע"
+    "info", "info-yard", "info-terem", "info-pharmacies", "info-vet", "info-shabbat", "info-library", "info-blood", "info-protocols" -> "מידע"
     "shabbat", "shabbat-food", "shabbat-super", "shabbat-pharm", "shabbat-leisure" -> "פתוח בשבת"
     "medicines" -> "תרופות"
     "doctors" -> "חיפוש רופא"
@@ -230,6 +238,8 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
                             medRequest = medId,
                             docRequest = docId,
                             onOpen = { id -> stackRaw = (stack + id).joinToString(",") },
+                            onHide = viewModel::hidePlace,
+                            onClearNote = viewModel::clearHideNote,
                         )
                     }
                 }
@@ -248,6 +258,8 @@ private fun AppPage(
     medRequest: String?,
     docRequest: String?,
     onOpen: (String) -> Unit,
+    onHide: (String, String, Boolean) -> Unit,
+    onClearNote: () -> Unit,
 ) {
     val uid = (state.gate as Gate.Ready).uid
     val name = FirebaseAuth.getInstance().currentUser?.displayName.orEmpty().ifBlank { email }
@@ -277,6 +289,10 @@ private fun AppPage(
                     HomeIcon("תרופות", com.galmerom.karmielnow.R.drawable.kn_home_medicines) { onOpen("medicines") },
                     HomeIcon("חיפוש רופא", com.galmerom.karmielnow.R.drawable.kn_home_doctors) { onOpen("doctors") },
                 ),
+                listOf(
+                    HomeIcon("לאן יוצאים", com.galmerom.karmielnow.R.drawable.kn_home_getaway, com.galmerom.karmielnow.domain.badgeLabel(getawayBadge(state, install, now))) { onOpen("getaway") },
+                    HomeIcon("חוגים", com.galmerom.karmielnow.R.drawable.kn_home_courses, com.galmerom.karmielnow.domain.badgeLabel(courseBadge(state, install, now))) { onOpen("courses") },
+                ),
             ),
         )
         "weather" -> NowScreen(state, now, viewModelRefresh(state))
@@ -287,7 +303,23 @@ private fun AppPage(
         "report" -> Report106Screen()
         "cinema" -> CinemaScreen(state, now, floors["cinema"] ?: floor("cinema"))
         "trucks" -> TrucksScreen(email, now, state.refreshing, floors["trucks"] ?: floor("trucks"))
-        "info" -> InfoMenu { onOpen("info-$it") }
+        "info" -> InfoMenu(
+            protocolBadge = com.galmerom.karmielnow.domain.badgeLabel(
+                freshProtocols(state.protocols, floor("info-protocols"), now),
+            ),
+        ) { onOpen("info-$it") }
+        "info-shabbat" -> ShabbatInfoPage()
+        "info-library" -> LibraryInfoPage()
+        "info-blood" -> BloodInfoPage()
+        "info-protocols" -> ProtocolsPage(state.protocols, state.refreshing, floors["info-protocols"] ?: floor("info-protocols"))
+        "getaway" -> GetawayMenu(state, install, now) { onOpen(it) }
+        "out-nature" -> OutingsScreen("nature", joinLists(state.trails, state.outings["nature_report"]), state.refreshing, floors["out-nature"] ?: floor("out-nature"), emptySet(), emptySet(), state.hideNote, onHide, onClearNote)
+        "out-park" -> outingPage("park", state, floors["out-park"] ?: floor("out-park"), now, onHide, onClearNote)
+        "out-attraction" -> outingPage("attraction", state, floors["out-attraction"] ?: floor("out-attraction"), now, onHide, onClearNote)
+        "out-museum" -> outingPage("museum", state, floors["out-museum"] ?: floor("out-museum"), now, onHide, onClearNote)
+        "out-farm" -> outingPage("farm", state, floors["out-farm"] ?: floor("out-farm"), now, onHide, onClearNote)
+        "out-tour" -> OutingsScreen("tour", state.tours, state.refreshing, floors["out-tour"] ?: floor("out-tour"), emptySet(), emptySet(), state.hideNote, onHide, onClearNote)
+        "courses" -> CoursesScreen(state.courses, state.refreshing, floors["courses"] ?: floor("courses"))
         "info-yard" -> YardWastePage()
         "info-terem" -> TeremPage(now)
         "info-pharmacies" -> PharmacyPage(now)
@@ -394,6 +426,99 @@ private fun YnetPermissionRequest(enabled: Boolean) {
         if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }
+
+@Composable
+private fun GetawayMenu(
+    state: com.galmerom.karmielnow.UiState,
+    install: Long,
+    now: Long,
+    onOpen: (String) -> Unit,
+) {
+    fun floor(id: String) = com.galmerom.karmielnow.domain.badgeFloor(state.settings.openedAt[id] ?: 0L, install)
+    fun badge(kind: String): String? {
+        val (items, hidden) = outingBundle(state, kind)
+        return com.galmerom.karmielnow.domain.badgeLabel(freshOutings(items, hidden, floor(kind), now))
+    }
+    SubMenuScreen(
+        listOf(
+            RoundIcon("טיולים ושבילים", com.galmerom.karmielnow.R.drawable.kn_out_nature, badge("out-nature")) { onOpen("out-nature") },
+            RoundIcon("שמורות וגנים לאומיים", com.galmerom.karmielnow.R.drawable.kn_out_parks, badge("out-park")) { onOpen("out-park") },
+            RoundIcon("אטרקציות", com.galmerom.karmielnow.R.drawable.kn_out_attractions, badge("out-attraction")) { onOpen("out-attraction") },
+            RoundIcon("מוזיאונים ומורשת", com.galmerom.karmielnow.R.drawable.kn_out_museums, badge("out-museum")) { onOpen("out-museum") },
+            RoundIcon("משקים ויקבים", com.galmerom.karmielnow.R.drawable.kn_out_farms, badge("out-farm")) { onOpen("out-farm") },
+            RoundIcon("סיורים מודרכים", com.galmerom.karmielnow.R.drawable.kn_out_tours, badge("out-tour")) { onOpen("out-tour") },
+        ),
+    )
+}
+
+@Composable
+private fun outingPage(
+    kind: String,
+    state: com.galmerom.karmielnow.UiState,
+    dotFloor: Long,
+    now: Long,
+    onHide: (String, String, Boolean) -> Unit,
+    onClearNote: () -> Unit,
+) {
+    val (items, gal, mine) = outingSets(state, kind)
+    OutingsScreen(kind, items, state.refreshing, dotFloor, gal, mine, state.hideNote, onHide, onClearNote)
+}
+
+private fun getawayBadge(state: com.galmerom.karmielnow.UiState, install: Long, now: Long): Int {
+    val keys = listOf("out-nature", "out-park", "out-attraction", "out-museum", "out-farm", "out-tour")
+    return keys.sumOf { key ->
+        val floor = com.galmerom.karmielnow.domain.badgeFloor(state.settings.openedAt[key] ?: 0L, install)
+        val (items, hidden) = outingBundle(state, key)
+        freshOutings(items, hidden, floor, now)
+    }
+}
+
+private fun courseBadge(state: com.galmerom.karmielnow.UiState, install: Long, now: Long): Int {
+    val floor = com.galmerom.karmielnow.domain.badgeFloor(state.settings.openedAt["courses"] ?: 0L, install)
+    return state.courses.orEmpty().count { course ->
+        com.galmerom.karmielnow.domain.stillCurrent(course.expireAt, now) && (course.firstSeenAt ?: 0L) > floor
+    }
+}
+
+private fun freshProtocols(items: List<com.galmerom.karmielnow.domain.Protocol>?, floor: Long, now: Long): Int =
+    items.orEmpty().count { item ->
+        com.galmerom.karmielnow.domain.stillCurrent(item.expireAt, now) && (item.firstSeenAt ?: 0L) > floor
+    }
+
+private fun freshOutings(items: List<com.galmerom.karmielnow.domain.Outing>?, hidden: Set<String>, floor: Long, now: Long): Int =
+    items.orEmpty().count { item ->
+        com.galmerom.karmielnow.domain.stillCurrent(item.expireAt, now) &&
+            item.id !in hidden &&
+            (item.firstSeenAt ?: 0L) > floor
+    }
+
+private fun outingBundle(state: com.galmerom.karmielnow.UiState, key: String): Pair<List<com.galmerom.karmielnow.domain.Outing>?, Set<String>> {
+    val (items, gal, mine) = outingSets(state, key.removePrefix("out-").let { if (it == "nature") "nature" else if (it == "tour") "tour" else it })
+    return items to (gal + mine)
+}
+
+private fun outingSets(
+    state: com.galmerom.karmielnow.UiState,
+    kind: String,
+): Triple<List<com.galmerom.karmielnow.domain.Outing>?, Set<String>, Set<String>> = when (kind) {
+    "nature" -> Triple(joinLists(state.trails, state.outings["nature_report"]), emptySet(), emptySet())
+    "tour" -> Triple(state.tours, emptySet(), emptySet())
+    "farm" -> Triple(
+        joinLists(state.outings["farm"], state.outings["winery"]),
+        hiddenOf(state.galHidden, "farm", "winery"),
+        hiddenOf(state.myHidden, "farm", "winery"),
+    )
+    else -> Triple(state.outings[kind], state.galHidden[kind].orEmpty(), state.myHidden[kind].orEmpty())
+}
+
+private fun hiddenOf(map: Map<String, Set<String>>, vararg keys: String): Set<String> =
+    keys.flatMap { map[it].orEmpty() }.toSet()
+
+private fun joinLists(
+    first: List<com.galmerom.karmielnow.domain.Outing>?,
+    second: List<com.galmerom.karmielnow.domain.Outing>?,
+): List<com.galmerom.karmielnow.domain.Outing>? =
+    if (first == null && second == null) null else first.orEmpty() + second.orEmpty()
 
 private fun firebasePlaceholder(context: Context): Boolean {
     val id = context.resources.getIdentifier("google_api_key", "string", context.packageName)
