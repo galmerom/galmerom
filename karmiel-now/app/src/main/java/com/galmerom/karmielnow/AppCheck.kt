@@ -8,9 +8,13 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.AppCheckProviderFactory
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
 import java.io.File
 
 private const val APP_CHECK_TAG = "KN_APPCHECK"
+private const val UPLOAD_PREFS = "kn_appcheck"
+private const val UPLOADED_KEY = "debug_token_uploaded"
 
 /** Debug provider for debug and sideload builds. Play Integrity when the installer is Play. */
 fun installKnAppCheck(context: Context) {
@@ -46,17 +50,53 @@ private fun installDebugProvider(appCheck: FirebaseAppCheck): Boolean = runCatch
 }.getOrDefault(false)
 
 /**
- * Copies the debug secret the SDK already printed (tag DebugAppCheckProvider, CLI
- * `firebase appcheck:debugtokens:create`) into an app-private file. The secret is not logged again.
+ * Copies the debug secret into an app-private file and, once per install, into `kn_devices`.
+ * The secret is never logged.
  */
 private fun exportDebugSecret(context: Context) {
+    val secret = debugSecret(context) ?: return
+    val file = File(context.filesDir, "kn-appcheck-debug-token.txt")
+    if (!file.exists() || file.readText() != secret) file.writeText(secret)
+    uploadDebugSecret(context, secret)
+}
+
+private fun debugSecret(context: Context): String? {
     val key = FirebaseApp.getInstance().persistenceKey
     val prefs = context.getSharedPreferences(
         "com.google.firebase.appcheck.debug.store.$key",
         Context.MODE_PRIVATE,
     )
-    val secret = prefs.getString("com.google.firebase.appcheck.debug.DEBUG_SECRET", null) ?: return
-    val file = File(context.filesDir, "kn-appcheck-debug-token.txt")
-    if (!file.exists() || file.readText() != secret) file.writeText(secret)
-    Log.i(APP_CHECK_TAG, "debug token file ready")
+    val secret = prefs.getString("com.google.firebase.appcheck.debug.DEBUG_SECRET", null) ?: return null
+    return secret.takeIf { it.length in 30..64 }
 }
+
+private fun uploadDebugSecret(context: Context, token: String) {
+    val flags = context.getSharedPreferences(UPLOAD_PREFS, Context.MODE_PRIVATE)
+    if (flags.getBoolean(UPLOADED_KEY, false)) return
+    val version = appVersion(context).take(40)
+    val model = (Build.MODEL ?: "").take(80)
+    FirebaseFirestore.getInstance().collection("kn_devices").add(
+        mapOf(
+            "token" to token,
+            "app_version" to version,
+            "created_at" to FieldValue.serverTimestamp(),
+            "device_model" to model,
+        ),
+    ).addOnSuccessListener {
+        flags.edit().putBoolean(UPLOADED_KEY, true).apply()
+        Log.i(APP_CHECK_TAG, "token uploaded")
+    }
+}
+
+private fun appVersion(context: Context): String = runCatching {
+    val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.packageManager.getPackageInfo(
+            context.packageName,
+            android.content.pm.PackageManager.PackageInfoFlags.of(0),
+        )
+    } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(context.packageName, 0)
+    }
+    info.versionName.orEmpty()
+}.getOrDefault("")

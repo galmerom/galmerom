@@ -34,7 +34,11 @@ class SignRecognizer {
         }
         val jpeg = runCatching { jpegOf(context, uri) }.getOrNull()
             ?: return SignRead.Failed(SIGN_ERROR)
-        val raw = runCatching { ask(jpeg, chains) }.getOrNull() ?: return SignRead.Failed(SIGN_ERROR)
+        val raw = try {
+            ask(jpeg, chains)
+        } catch (error: Exception) {
+            return SignRead.Failed(if (error.isAppCheckPending()) APP_CHECK_PENDING else SIGN_ERROR)
+        }
         val parsed = parseSignJson(raw) ?: return SignRead.Failed(SIGN_ERROR)
         val chain = chainByListedName(parsed.chain, chains)
         if (chain != null) return SignRead.Matched(chain)
@@ -67,6 +71,20 @@ class SignRecognizer {
 }
 
 private const val SIGN_ERROR = "לא הצלחתי לזהות את השלט. בדוק את החיבור ונסה שוב, או כתוב את שם הרשת."
+private const val APP_CHECK_PENDING = "זיהוי שלטים עדיין לא הופעל במכשיר הזה — נסה שוב בעוד כמה דקות"
+
+private fun Throwable.isAppCheckPending(): Boolean {
+    var current: Throwable? = this
+    repeat(8) {
+        val item = current ?: return false
+        val text = "${item.javaClass.name} ${item.message.orEmpty()}".lowercase()
+        if ("app check" in text || "appcheck" in text || "app_check" in text || "attestation" in text) {
+            return true
+        }
+        current = item.cause
+    }
+    return false
+}
 
 private val signJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
