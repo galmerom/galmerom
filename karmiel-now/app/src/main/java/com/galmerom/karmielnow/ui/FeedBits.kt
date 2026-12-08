@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,6 +62,19 @@ fun MetaLine(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(bottom = 4.dp),
     )
+}
+
+@Composable
+fun NewSectionHeader() {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Text("חדש", style = MaterialTheme.typography.titleLarge)
+        HorizontalDivider(Modifier.padding(top = 4.dp))
+    }
+}
+
+@Composable
+fun NewSectionEnd() {
+    HorizontalDivider(Modifier.padding(vertical = 4.dp))
 }
 
 @Composable

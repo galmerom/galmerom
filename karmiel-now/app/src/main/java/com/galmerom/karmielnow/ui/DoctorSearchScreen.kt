@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -157,9 +160,20 @@ fun DoctorSearchScreen(
     var window by remember { mutableStateOf("month") }
     var customUntil by remember { mutableStateOf("") }
     var distance by remember { mutableStateOf("") }
+    var distanceMenu by remember { mutableStateOf(false) }
     var pref by remember { mutableStateOf("") }
     var showDate by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
+    fun clearSearch() {
+        specialty = ""
+        code = ""
+        doctor = ""
+        window = "month"
+        customUntil = ""
+        distance = ""
+        pref = ""
+        editing = true
+    }
     LaunchedEffect(openedRequest) { if (!openedRequest.isNullOrBlank()) model.open(openedRequest) }
     val today = LocalDate.now(JERUSALEM)
     val until = if (window == "date" && customUntil.isNotBlank()) customUntil else untilFor(window, today)
@@ -200,9 +214,24 @@ fun DoctorSearchScreen(
                 TextButton(onClick = { showDate = true }) { Text(if (window == "date") "✓ $customUntil" else "תאריך אחר…") }
             }
             Text("מרחק", style = MaterialTheme.typography.titleMedium)
-            Row {
-                DISTANCES.forEach { (id, label) ->
-                    TextButton(onClick = { distance = id }) { Text(if (distance == id) "✓ $label" else label) }
+            Box(Modifier.fillMaxWidth()) {
+                TextButton(onClick = { distanceMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        DISTANCES.firstOrNull { it.first == distance }?.second ?: "בחר מרחק",
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                DropdownMenu(expanded = distanceMenu, onDismissRequest = { distanceMenu = false }) {
+                    DISTANCES.forEach { (id, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label, maxLines = 1, softWrap = false) },
+                            onClick = {
+                                distance = id
+                                distanceMenu = false
+                            },
+                        )
+                    }
                 }
             }
             Text("סוג תור", style = MaterialTheme.typography.titleMedium)
@@ -228,6 +257,7 @@ fun DoctorSearchScreen(
             }
         }
         if (showResults) {
+            TextButton(onClick = { clearSearch() }) { Text("חיפוש חדש") }
             Text(
                 when {
                     snap.status == "failed" -> snap.errorHe ?: "הבוט לא זמין כרגע"
@@ -246,7 +276,7 @@ fun DoctorSearchScreen(
                 Text("מחוץ לרשימה (תור תוך יומיים)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
                 snap.exceptions.forEach { result -> DocResultCard(result) { openHttp(context, it) } }
             }
-            TextButton(onClick = { editing = true }) { Text("חיפוש חדש") }
+            TextButton(onClick = { clearSearch() }) { Text("חיפוש חדש") }
         }
     }
     if (showDate) {

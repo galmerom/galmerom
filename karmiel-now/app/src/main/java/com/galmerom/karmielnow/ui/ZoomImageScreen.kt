@@ -6,9 +6,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +50,32 @@ fun WidePicture(url: String?, fallback: Int, contentDescription: String, onClick
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
             contentScale = ContentScale.Crop,
         )
+    }
+}
+
+/** Poster at its own aspect ratio. Height is capped at twice the old 16:9 card image. */
+@Composable
+fun FitPoster(url: String?, fallback: Int, contentDescription: String, onClick: (() -> Unit)?) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val maxHeight = maxWidth * (9f / 8f)
+        if (!url.isNullOrBlank()) {
+            AsyncImage(
+                url,
+                contentDescription = contentDescription,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxHeight)
+                    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+                contentScale = ContentScale.Fit,
+            )
+        } else {
+            Image(
+                painterResource(fallback),
+                contentDescription = contentDescription,
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                contentScale = ContentScale.Fit,
+            )
+        }
     }
 }
 

@@ -97,7 +97,8 @@ fun eventVisible(item: EventItem, now: Long, showHidden: Boolean, tier: Int?): B
     if (item.hiddenDefault && !showHidden) return false
     if (tier != null && item.tier != tier) return false
     if (!eventInHistoryWindow(item, now)) return false
-    val expire = item.expireAt ?: (item.startAt + EVENT_GRACE_MS)
+    val fallback = maxOf(item.startAt + EVENT_GRACE_MS, item.endAt ?: 0L)
+    val expire = item.expireAt ?: fallback
     return expire >= now && item.title.isNotBlank()
 }
 
@@ -107,6 +108,41 @@ fun sortedEvents(items: List<EventItem>): List<EventItem> =
 
 fun eventsForFeed(items: List<EventItem>, now: Long, showHidden: Boolean, tier: Int?): List<EventItem> =
     sortedEvents(items.filter { eventVisible(it, now, showHidden, tier) })
+
+/** Merged regions, sorted by start time. Regions stay mixed. */
+fun eventsForFeed(items: List<EventItem>, now: Long, showHidden: Boolean, tiers: Set<Int>): List<EventItem> =
+    items.filter { eventVisible(it, now, showHidden, null) && it.tier in tiers }
+        .sortedWith(compareBy({ it.startAt }, { it.title }))
+
+fun toggleEventTier(selected: Set<Int>, tier: Int): Set<Int> {
+    val next = if (tier in selected) selected - tier else selected + tier
+    return if (next.isEmpty()) selected else next
+}
+
+fun eventSpansDays(startAt: Long, endAt: Long?, zone: java.time.ZoneId = JERUSALEM): Boolean {
+    if (startAt <= 0L || endAt == null || endAt <= 0L) return false
+    val start = java.time.Instant.ofEpochMilli(startAt).atZone(zone).toLocalDate()
+    val end = java.time.Instant.ofEpochMilli(endAt).atZone(zone).toLocalDate()
+    return start != end
+}
+
+fun eventDateRange(startAt: Long, endAt: Long?, zone: java.time.ZoneId = JERUSALEM): String? {
+    if (!eventSpansDays(startAt, endAt, zone)) return null
+    val format = java.time.format.DateTimeFormatter.ofPattern("d.M", java.util.Locale.US)
+    val start = java.time.Instant.ofEpochMilli(startAt).atZone(zone).format(format)
+    val end = java.time.Instant.ofEpochMilli(endAt!!).atZone(zone).format(format)
+    return "$start–$end"
+}
+
+/** Multi-day events that cover today are grouped under today. Others stay on their start day. */
+fun eventAnchor(item: EventItem, now: Long, zone: java.time.ZoneId = JERUSALEM): Long {
+    val end = item.endAt
+    if (!eventSpansDays(item.startAt, end, zone)) return item.startAt
+    val startDay = java.time.Instant.ofEpochMilli(item.startAt).atZone(zone).toLocalDate()
+    val endDay = java.time.Instant.ofEpochMilli(end!!).atZone(zone).toLocalDate()
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return if (!today.isBefore(startDay) && !today.isAfter(endDay)) now else item.startAt
+}
 
 fun eventTypeLabel(type: String): String = when (type) {
     "concert" -> "הופעה"

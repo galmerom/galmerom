@@ -72,8 +72,8 @@ import com.galmerom.karmielnow.domain.PLACEHOLDER_API_KEY
 import com.galmerom.karmielnow.domain.ThemeId
 import com.galmerom.karmielnow.domain.alertsForFeed
 import com.galmerom.karmielnow.domain.cinemaLists
-import com.galmerom.karmielnow.domain.eventsForFeed
 import com.galmerom.karmielnow.domain.filmTime
+import com.galmerom.karmielnow.domain.newsBadgeCount
 import com.galmerom.karmielnow.domain.newsForFeed
 import com.galmerom.karmielnow.domain.railForFeed
 import com.galmerom.karmielnow.domain.unreadCount
@@ -260,7 +260,7 @@ private fun AppPage(
                 listOf(
                     HomeIcon("מזג אוויר", weatherHomeIcon(com.galmerom.karmielnow.domain.homeWeatherIcon(card?.now?.code, card?.day?.rainPct, card?.day?.max, card?.day?.min))) { onOpen("weather") },
                     HomeIcon("מסעדות", com.galmerom.karmielnow.R.drawable.kn_home_restaurants, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.placeSeen, floor("food")))) { onOpen("food") },
-                    HomeIcon("חדשות", com.galmerom.karmielnow.R.drawable.kn_home_news, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.news.map { it.firstSeenAt }, floor("news")))) { onOpen("news") },
+                    HomeIcon("חדשות", com.galmerom.karmielnow.R.drawable.kn_home_news, com.galmerom.karmielnow.domain.badgeLabel(newsBadgeCount(state.news, state.settings.openedAt["news"] ?: 0L, install, now))) { onOpen("news") },
                 ),
                 listOf(
                     HomeIcon("אירועים", com.galmerom.karmielnow.R.drawable.kn_home_events, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.eventBadgeCount(state.events, state.settings.openedAt["events"] ?: 0L, install, now))) { onOpen("events") },
@@ -280,13 +280,13 @@ private fun AppPage(
             ),
         )
         "weather" -> NowScreen(state, now, viewModelRefresh(state))
-        "food" -> FoodScreen(uid, email, name, now, state.refreshing)
+        "food" -> FoodScreen(uid, email, name, now, state.refreshing, floors["food"] ?: floor("food"))
         "news" -> NewsScreen(state, now, floors["news"] ?: floor("news"))
         "events" -> EventsScreen(state, now, floors["events"] ?: floor("events"))
         "deals" -> DealsScreen(floors["deals"] ?: floor("deals"))
         "report" -> Report106Screen()
         "cinema" -> CinemaScreen(state, now, floors["cinema"] ?: floor("cinema"))
-        "trucks" -> TrucksScreen(email, now, state.refreshing)
+        "trucks" -> TrucksScreen(email, now, state.refreshing, floors["trucks"] ?: floor("trucks"))
         "info" -> InfoMenu { onOpen("info-$it") }
         "info-yard" -> YardWastePage()
         "info-terem" -> TeremPage(now)

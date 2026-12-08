@@ -33,8 +33,22 @@ fun medPrompt(name: String, requestId: String): String {
 fun eventBadgeCount(events: List<EventItem>, openedAt: Long, installTime: Long, now: Long): Int {
     val floor = badgeFloor(openedAt, installTime)
     return events.count { event ->
-        event.tier != 3 &&
-            eventVisible(event, now, showHidden = false, tier = null) &&
+        eventVisible(event, now, showHidden = false, tier = null) &&
             (event.firstSeenAt ?: 0L) > floor
     }
+}
+
+fun newsBadgeCount(items: List<NewsItem>, openedAt: Long, installTime: Long, now: Long): Int {
+    val floor = badgeFloor(openedAt, installTime)
+    return newsForHome(items, now).count { (it.firstSeenAt ?: 0L) > floor }
+}
+
+/** Items whose first-seen time is after [dotFloor], then the rest, original order kept inside each side. */
+fun <T> splitNew(items: List<T>, firstSeen: (T) -> Long?, dotFloor: Long): Pair<List<T>, List<T>> {
+    val fresh = ArrayList<T>()
+    val rest = ArrayList<T>()
+    items.forEach { item ->
+        if ((firstSeen(item) ?: 0L) > dotFloor) fresh.add(item) else rest.add(item)
+    }
+    return fresh to rest
 }

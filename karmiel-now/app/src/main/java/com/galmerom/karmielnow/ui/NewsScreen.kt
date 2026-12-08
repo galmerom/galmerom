@@ -46,6 +46,7 @@ import com.galmerom.karmielnow.domain.freshnessMillis
 import com.galmerom.karmielnow.domain.metaError
 import com.galmerom.karmielnow.domain.newsDisplayTitle
 import com.galmerom.karmielnow.domain.newsForHome
+import com.galmerom.karmielnow.domain.splitNew
 
 @Composable
 fun NewsScreen(state: UiState, now: Long, dotFloor: Long) {
@@ -65,12 +66,18 @@ fun NewsScreen(state: UiState, now: Long, dotFloor: Long) {
         MetaLine(freshnessLabel(freshnessMillis(state.meta, FEED_NEWS, items.map { it.publishedAt }), now))
         metaError(state.meta, FEED_NEWS)?.let { MetaLine("בעיה בעדכון: $it") }
         if (items.isEmpty()) EmptyNote("אין ידיעות להצגה.")
+        val (freshRaw, rest) = splitNew(items, { it.firstSeenAt }, dotFloor)
+        val fresh = freshRaw.sortedByDescending { it.firstSeenAt ?: 0L }
         LazyColumn(Modifier.weight(1f)) {
-            items(items, key = { it.id }) { item ->
-                NewsCard(item, (item.firstSeenAt ?: 0L) > dotFloor, { zoom = item.imageUrl }, { video = item }) {
-                    val link = item.sources.firstOrNull()?.url?.ifBlank { null } ?: item.url
-                    if (link.isNotBlank()) openHttp(context, link)
+            if (fresh.isNotEmpty()) {
+                item(key = "new-header") { NewSectionHeader() }
+                items(fresh, key = { "new-${it.id}" }) { item ->
+                    NewsCard(item, true, { openArticle(context, item) }, { video = item })
                 }
+                item(key = "new-end") { NewSectionEnd() }
+            }
+            items(rest, key = { it.id }) { item ->
+                NewsCard(item, false, { openArticle(context, item) }, { video = item })
             }
         }
     }
@@ -82,13 +89,16 @@ fun NewsScreen(state: UiState, now: Long, dotFloor: Long) {
     video?.let { item -> VideoDialog(item) { video = null } }
 }
 
+private fun openArticle(context: android.content.Context, item: NewsItem) {
+    if (item.url.isNotBlank()) openHttp(context, item.url)
+}
+
 @Composable
 private fun NewsCard(
     item: NewsItem,
     isNew: Boolean,
     onImage: () -> Unit,
     onVideo: () -> Unit,
-    onSource: () -> Unit,
 ) {
     FeedCard(highlighted = false, onClick = null) {
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
@@ -115,14 +125,21 @@ private fun NewsCard(
             item.area?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             item.until?.let { Text("עד ${com.galmerom.karmielnow.domain.formatClock(it)}", style = MaterialTheme.typography.bodyMedium) }
         }
-        Text(newsDisplayTitle(item), style = MaterialTheme.typography.titleMedium)
+        Text(
+            newsDisplayTitle(item),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.fillMaxWidth().clickable { onImage() },
+        )
+        item.summaryLine?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
+        }
         item.summary?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = if (item.category == "alerts") Int.MAX_VALUE else 4)
         }
         Text(formatFeedStamp(item.publishedAt), style = MaterialTheme.typography.labelLarge)
         val source = item.sources.firstOrNull()?.name?.ifBlank { null } ?: item.source
         if (source.isNotBlank()) {
-            TextButton(onClick = onSource) { Text(source) }
+            Text(source, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (item.sources.size >= 2) SourceLine(item.sources)
     }

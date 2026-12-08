@@ -59,9 +59,12 @@ fun keyMatches(haystack: String, key: String): Boolean {
     return " ${normKey(haystack)} ".contains(" $needle ")
 }
 
+fun chainMatchTexts(chain: DealChain): List<String> =
+    (chain.keys + listOf(chain.nameHe, chain.nameEn) + chain.aliases).filter { it.isNotBlank() }
+
 fun matchChain(text: String, chains: List<DealChain>): DealChain? {
     val hits = chains.mapNotNull { chain ->
-        val best = chain.keys.map { normKey(it) }.filter { it.isNotEmpty() && keyMatches(text, it) }
+        val best = chainMatchTexts(chain).map { normKey(it) }.filter { it.isNotEmpty() && keyMatches(text, it) }
             .maxByOrNull { it.length }
         best?.let { chain to it.length }
     }
@@ -76,10 +79,19 @@ fun suggestChains(query: String, chains: List<DealChain>): List<DealChain> {
     return chains.filter { chain ->
         (listOf(chain.nameHe, chain.nameEn) + chain.aliases).any { name ->
             val normalized = normKey(name)
-            normalized.startsWith(needle)
+            normalized.startsWith(needle) || normalized.split(' ').any { it.startsWith(needle) }
         }
     }
 }
+
+/** Exact `name_he` from a sign model, or the same name after norm_key. */
+fun chainByListedName(name: String?, chains: List<DealChain>): DealChain? {
+    val raw = name?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) } ?: return null
+    return chains.firstOrNull { it.nameHe == raw }
+        ?: chains.firstOrNull { normKey(it.nameHe) == normKey(raw) }
+}
+
+fun noBenefitMessage(seen: String): String = "אין לנו הטבות על ${seen.trim()}"
 
 fun parseDealsChunk(raw: Map<String, Any?>): List<DealChain> = asMapList(raw["chains"]).mapNotNull { row ->
     val name = asString(row["name_he"]) ?: return@mapNotNull null

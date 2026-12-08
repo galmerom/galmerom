@@ -28,6 +28,7 @@ import com.galmerom.karmielnow.data.TrucksRepository
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.Truck
 import com.galmerom.karmielnow.domain.asPlace
+import com.galmerom.karmielnow.domain.splitNew
 import com.galmerom.karmielnow.domain.menuIsProcessing
 import com.galmerom.karmielnow.domain.truckIsNew
 import com.galmerom.karmielnow.domain.trucksForScreen
@@ -111,6 +112,7 @@ fun TrucksScreen(
     email: String,
     now: Long,
     refreshTick: Boolean,
+    dotFloor: Long = 0L,
     viewModel: TrucksViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -173,12 +175,30 @@ fun TrucksScreen(
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.loading && shown.isEmpty()) EmptyNote("טוען…")
             if (!state.loading && shown.isEmpty()) EmptyNote("אין פודטראקים ברשימה.")
+            val (freshTrucks, restTrucks) = splitNew(shown, { it.firstSeen }, dotFloor)
+            val freshSorted = freshTrucks.sortedByDescending { it.firstSeen ?: 0L }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(shown, key = { it.id }) { item ->
+                if (freshSorted.isNotEmpty()) {
+                    item(key = "new-header") { NewSectionHeader() }
+                    items(freshSorted, key = { "new-${it.id}" }) { item ->
+                        TruckCard(
+                            truck = item,
+                            now = now,
+                            isNew = true,
+                            processing = menuIsProcessing(item.asPlace(), state.pendingPlaces),
+                            email = email,
+                            uploadProgress = state.uploadLabel,
+                            photos = viewModel,
+                            onClick = { selected = item.id },
+                        )
+                    }
+                    item(key = "new-end") { NewSectionEnd() }
+                }
+                items(restTrucks, key = { it.id }) { item ->
                     TruckCard(
                         truck = item,
                         now = now,
-                        isNew = state.openedBaseline?.let { truckIsNew(item.firstSeen, it) } == true,
+                        isNew = false,
                         processing = menuIsProcessing(item.asPlace(), state.pendingPlaces),
                         email = email,
                         uploadProgress = state.uploadLabel,

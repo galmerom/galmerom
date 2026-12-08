@@ -57,7 +57,7 @@ class T33LogicTest {
         val now = Instant.parse("2026-12-02T12:00:00Z").toEpochMilli()
         val local = EventItem(id = "k", title = "כאן", startAt = now + 3_600_000, tier = 1, firstSeenAt = 50)
         val krayot = EventItem(id = "q", title = "שם", startAt = now + 3_600_000, tier = 3, firstSeenAt = 50)
-        assertEquals(1, eventBadgeCount(listOf(local, krayot), openedAt = 0L, installTime = 10L, now = now))
+        assertEquals(2, eventBadgeCount(listOf(local, krayot), openedAt = 0L, installTime = 10L, now = now))
     }
 
     @Test

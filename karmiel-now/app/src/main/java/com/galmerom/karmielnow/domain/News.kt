@@ -19,6 +19,7 @@ data class NewsItem(
     val sourceKind: String = "",
     val publishedAt: Long = 0L,
     val summary: String? = null,
+    val summaryLine: String? = null,
     val category: String = "",
     val sources: List<SourceRef> = emptyList(),
     val expireAt: Long? = null,
@@ -47,6 +48,7 @@ fun parseNews(id: String, raw: Map<String, Any?>): NewsItem? {
         summary = asString(raw["summary"])?.let { text ->
             if (asString(raw["category"]) == "alerts") text.take(1500) else text.take(200)
         },
+        summaryLine = asString(raw["summary_line"]),
         category = asString(raw["category"]).orEmpty(),
         sources = asMapList(raw["sources"]).map { source ->
             SourceRef(name = asString(source["name"]).orEmpty(), url = asString(source["url"]).orEmpty())

@@ -37,6 +37,7 @@ import com.galmerom.karmielnow.domain.averagesOf
 import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.googleStarsLine
 import com.galmerom.karmielnow.domain.kindLabel
+import com.galmerom.karmielnow.domain.splitNew
 import com.galmerom.karmielnow.domain.menuIsProcessing
 import com.galmerom.karmielnow.domain.menuUpdatedLabel
 import com.galmerom.karmielnow.domain.openStatusText
@@ -189,6 +190,7 @@ fun FoodScreen(
     displayName: String,
     now: Long,
     refreshTick: Boolean,
+    dotFloor: Long = 0L,
     viewModel: FoodViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -273,6 +275,8 @@ fun FoodScreen(
             if (!state.loading && shown.isEmpty() && nameMatch == null) {
                 EmptyNote(if (openOnly) "אין מקומות פתוחים עכשיו." else "אין מקומות להצגה.")
             }
+            val (freshPlaces, restPlaces) = splitNew(shown, { it.firstSeenAt }, dotFloor)
+            val freshSorted = freshPlaces.sortedByDescending { it.firstSeenAt ?: 0L }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val matchedPlace = nameMatch
                 if (matchedPlace != null) {
@@ -288,7 +292,27 @@ fun FoodScreen(
                         }
                     }
                 }
-                items(shown, key = { it.id }) { item ->
+                if (freshSorted.isNotEmpty()) {
+                    item(key = "new-header") { NewSectionHeader() }
+                    items(freshSorted, key = { "new-${it.id}" }) { item ->
+                        PlaceRow(
+                            item,
+                            family[item.id],
+                            now,
+                            menuIsProcessing(item, state.pendingPlaces),
+                            email,
+                            state.uploadLabel,
+                            viewModel,
+                            dishes = if (needle.isEmpty()) emptyList() else matchingDishes(item, needle),
+                            reviewCount = state.reviews.count { it.placeId == item.id && it.target != "dish" } +
+                                state.ratings.count { it.placeId == item.id },
+                            onReviews = { sheetFor = item.id },
+                            onWrite = { ratingFor = item.id; editDish = "" },
+                        ) { selected = item.id }
+                    }
+                    item(key = "new-end") { NewSectionEnd() }
+                }
+                items(restPlaces, key = { it.id }) { item ->
                     PlaceRow(
                         item,
                         family[item.id],

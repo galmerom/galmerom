@@ -26,13 +26,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.UiState
 import com.galmerom.karmielnow.domain.EventItem
+import com.galmerom.karmielnow.domain.eventAnchor
+import com.galmerom.karmielnow.domain.eventDateRange
 import com.galmerom.karmielnow.domain.eventDayTitle
 import com.galmerom.karmielnow.domain.eventFallbackDrawable
 import com.galmerom.karmielnow.domain.eventInQuickRange
 import com.galmerom.karmielnow.domain.eventShareText
 import com.galmerom.karmielnow.domain.eventTypeLabel
 import com.galmerom.karmielnow.domain.eventVisible
+import com.galmerom.karmielnow.domain.eventsForFeed
 import com.galmerom.karmielnow.domain.formatEventWhen
+import com.galmerom.karmielnow.domain.splitNew
+import com.galmerom.karmielnow.domain.toggleEventTier
 
 private val RANGES = listOf("all" to "הכל", "week" to "השבוע", "weekend" to "סוף שבוע", "month" to "החודש")
 private val TYPES = listOf("" to "הכל", "concert" to "הופעות", "theater" to "תיאטרון", "lecture" to "הרצאות", "festival" to "פסטיבלים")
@@ -40,25 +45,32 @@ private val TYPES = listOf("" to "הכל", "concert" to "הופעות", "theater
 @Composable
 fun EventsScreen(state: UiState, now: Long, dotFloor: Long) {
     val context = LocalContext.current
-    var tier by remember { mutableStateOf(1) }
+    var tiers by remember { mutableStateOf(setOf(1)) }
     var range by remember { mutableStateOf("all") }
     var type by remember { mutableStateOf("") }
     var hidden by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var zoom by remember { mutableStateOf<String?>(null) }
-    val items = state.events.filter { event ->
-        eventVisible(event, now, hidden, tier) &&
+    val pool = state.events.filter { event ->
+        eventVisible(event, now, hidden, null) &&
             eventInQuickRange(event, now, range) &&
             (type.isEmpty() || event.type == type)
-    }.sortedBy { it.startAt }
-    val groups = items.groupBy { eventDayTitle(it.startAt, now) }
+    }
+    val fresh = splitNew(pool, { it.firstSeenAt }, dotFloor).first.sortedByDescending { it.firstSeenAt ?: 0L }
+    val freshIds = fresh.map { it.id }.toSet()
+    val feed = eventsForFeed(pool.filter { it.id !in freshIds }, now, hidden, tiers)
+        .sortedBy { eventAnchor(it, now) }
+    val groups = feed.groupBy { eventDayTitle(eventAnchor(it, now), now) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             listOf(1 to "כרמיאל ומשגב", 2 to "האזור", 3 to "קריות").forEach { (id, label) ->
-                val fresh = state.events.any {
+                val on = id in tiers
+                val freshDot = state.events.any {
                     it.tier == id && eventVisible(it, now, false, id) && (it.firstSeenAt ?: 0L) > dotFloor
                 }
-                TextButton(onClick = { tier = id }) { Text(if (tier == id) "✓ $label" else label + if (fresh) " •" else "") }
+                TextButton(onClick = { tiers = toggleEventTier(tiers, id) }) {
+                    Text(if (on) "✓ $label" else label + if (freshDot) " •" else "")
+                }
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -68,11 +80,24 @@ fun EventsScreen(state: UiState, now: Long, dotFloor: Long) {
             TYPES.forEach { (id, label) -> TextButton(onClick = { type = id }) { Text(if (type == id) "✓ $label" else label) } }
         }
         TextButton(onClick = { hidden = !hidden }) { Text(if (hidden) "✓ גלריות וניו אייג׳" else "גלריות וניו אייג׳") }
+        if (pool.isEmpty()) EmptyNote("אין אירועים להצגה.")
+        else if (fresh.isEmpty() && feed.isEmpty()) EmptyNote("אין אירועים באזורים שנבחרו.")
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            if (fresh.isNotEmpty()) {
+                item(key = "new-header") { NewSectionHeader() }
+                items(fresh, key = { "new-${it.id}" }) { item ->
+                    EventCard(item, tiers != setOf(1), expanded.contains(item.id), true, {
+                        expanded = if (item.id in expanded) expanded - item.id else expanded + item.id
+                    }, { item.imageUrl?.let { zoom = it } }) {
+                        shareText(context, eventShareText(item))
+                    }
+                }
+                item(key = "new-end") { NewSectionEnd() }
+            }
             groups.forEach { (day, rows) ->
                 stickyHeader { Text(day, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 6.dp)) }
                 items(rows, key = { it.id }) { item ->
-                    EventCard(item, tier != 1, expanded.contains(item.id), (item.firstSeenAt ?: 0L) > dotFloor, {
+                    EventCard(item, tiers != setOf(1), expanded.contains(item.id), false, {
                         expanded = if (item.id in expanded) expanded - item.id else expanded + item.id
                     }, { item.imageUrl?.let { zoom = it } }) {
                         shareText(context, eventShareText(item))
@@ -100,12 +125,19 @@ private fun EventCard(
 ) {
     val context = LocalContext.current
     FeedCard(false, null) {
-        WidePicture(item.imageUrl, eventFallbackDrawable(item.type), item.title, if (item.imageUrl.isNullOrBlank()) null else onPoster)
+        FitPoster(item.imageUrl, eventFallbackDrawable(item.type), item.title, if (item.imageUrl.isNullOrBlank()) null else onPoster)
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-        Row(Modifier.fillMaxWidth()) {
-            Text(formatEventWhen(item.startAt), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(end = 8.dp))
-            Text(item.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        }
+        Text(
+            eventDateRange(item.startAt, item.endAt) ?: formatEventWhen(item.startAt),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            item.title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 2,
+        )
         val town = item.town.takeIf { it.isNotBlank() && !item.venue.contains(it) }.orEmpty()
         val place = listOf(item.venue, town.ifBlank { if (showCity) item.city else "" }).filter { it.isNotBlank() }.joinToString(" · ")
         if (place.isNotBlank()) Text(place, style = MaterialTheme.typography.bodyMedium)

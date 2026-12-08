@@ -1,9 +1,7 @@
 package com.galmerom.karmielnow.ui
 
 import android.app.Application
-import android.graphics.BitmapFactory
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,21 +39,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.galmerom.karmielnow.data.AppConfigRepository
 import com.galmerom.karmielnow.data.DealCard
 import com.galmerom.karmielnow.data.DealsRepository
+import com.galmerom.karmielnow.data.SignRead
+import com.galmerom.karmielnow.data.SignRecognizer
 import com.galmerom.karmielnow.domain.DealChain
 import com.galmerom.karmielnow.domain.checkCardPassword
 import com.galmerom.karmielnow.domain.DealsCatalog
-import com.galmerom.karmielnow.domain.matchChain
 import com.galmerom.karmielnow.domain.suggestChains
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.googlecode.tesseract.android.TessBaseAPI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -81,32 +75,42 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
     var query by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf<DealChain?>(null) }
     var hint by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
+    val recognizer = remember { SignRecognizer() }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
     LaunchedEffect(Unit) { model.load() }
-    fun applyText(text: String) {
-        val hit = matchChain(text, catalog.chains)
-        if (hit == null) {
-            hint = "לא זיהיתי את הרשת מהתמונה — כתוב את השם"
-            chosen = null
-        } else {
+    fun applyPhoto(uri: Uri) {
+        if (busy) return
+        scope.launch {
+            busy = true
             hint = null
-            chosen = hit
+            val outcome = withContext(Dispatchers.IO) { recognizer.recognize(context, uri, catalog.chains) }
+            busy = false
+            when (outcome) {
+                is SignRead.Matched -> {
+                    chosen = outcome.chain
+                    hint = null
+                    query = outcome.chain.nameHe
+                }
+                is SignRead.Unknown -> {
+                    chosen = null
+                    hint = outcome.message
+                }
+                is SignRead.Failed -> {
+                    chosen = null
+                    hint = outcome.message
+                }
+            }
         }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = cameraUri
-        if (ok && uri != null) {
-            scope.launch {
-                val text = withContext(Dispatchers.IO) { readSign(context, uri) }
-                context.cacheDir.resolve("deals").deleteRecursively()
-                applyText(text)
-            }
-        }
+        if (ok && uri != null) applyPhoto(uri)
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { applyText(withContext(Dispatchers.IO) { readSign(context, uri) }) }
+        if (uri != null) applyPhoto(uri)
     }
     val suggestions = if (chosen == null && query.isNotBlank()) suggestChains(query, catalog.chains) else emptyList()
     var cards by remember { mutableStateOf(emptyList<DealCard>()) }
@@ -143,6 +147,7 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
         TextButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
             Text("בחירה מהגלריה")
         }
+        if (busy) Text("מזהה את השלט…", style = MaterialTheme.typography.bodyLarge)
         OutlinedTextField(
             query,
             { query = it; chosen = null; hint = null },
@@ -228,36 +233,5 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
             }
         }
         Text("עוד אין נתונים על MAX וישראכרט", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
-private fun readSign(context: android.content.Context, uri: Uri): String {
-    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return ""
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return ""
-    val latin = runCatching {
-        val image = InputImage.fromBitmap(bitmap, 0)
-        kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(image).await().text
-        }
-    }.getOrDefault("")
-    val hebrew = runCatching { tesseractText(context, bitmap) }.getOrDefault("")
-    bitmap.recycle()
-    return "$latin $hebrew"
-}
-
-private fun tesseractText(context: android.content.Context, bitmap: android.graphics.Bitmap): String {
-    val root = File(context.filesDir, "tesseract")
-    val dir = File(root, "tessdata").apply { mkdirs() }
-    listOf("heb.traineddata", "eng.traineddata").forEach { name ->
-        val out = File(dir, name)
-        if (!out.exists()) context.assets.open("tessdata/$name").use { input -> out.outputStream().use { input.copyTo(it) } }
-    }
-    val api = TessBaseAPI()
-    return try {
-        if (!api.init(root.absolutePath, "heb+eng")) return ""
-        api.setImage(bitmap)
-        api.utF8Text.orEmpty()
-    } finally {
-        api.recycle()
     }
 }
