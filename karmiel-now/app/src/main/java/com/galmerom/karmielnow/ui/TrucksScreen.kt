@@ -1,0 +1,236 @@
+package com.galmerom.karmielnow.ui
+
+import android.app.Application
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.galmerom.karmielnow.data.MenuUploadRepository
+import com.galmerom.karmielnow.data.SettingsStore
+import com.galmerom.karmielnow.data.TrucksRepository
+import com.galmerom.karmielnow.domain.Place
+import com.galmerom.karmielnow.domain.Truck
+import com.galmerom.karmielnow.domain.asPlace
+import com.galmerom.karmielnow.domain.splitNew
+import com.galmerom.karmielnow.domain.menuIsProcessing
+import com.galmerom.karmielnow.domain.truckIsNew
+import com.galmerom.karmielnow.domain.trucksForScreen
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class TrucksState(
+    val trucks: List<Truck> = emptyList(),
+    val loading: Boolean = true,
+    val error: String? = null,
+    val pendingPlaces: Set<String> = emptySet(),
+    val uploadLabel: String? = null,
+    val openedBaseline: Long? = null,
+    val radiusKm: Int = DEFAULT_TRUCK_RADIUS_KM,
+)
+
+class TrucksViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
+    private val trucksRepo = TrucksRepository()
+    private val menuRepo = MenuUploadRepository()
+    private val settings = SettingsStore(app)
+    private val photoCache = mutableMapOf<String, ByteArray>()
+    private val _state = MutableStateFlow(TrucksState())
+    val state = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val saved = sanitizeTruckRadius(settings.settings.first().truckRadiusKm)
+            _state.update { it.copy(radiusKm = saved) }
+        }
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true, error = null) }
+            val trucks = trucksRepo.load()
+            val pending = menuRepo.pendingPlaceIds()
+            _state.update {
+                it.copy(
+                    trucks = trucks ?: it.trucks,
+                    pendingPlaces = pending ?: it.pendingPlaces,
+                    loading = false,
+                    error = if (trucks == null && it.trucks.isEmpty()) "לא הצלחתי לטעון פודטראקים." else null,
+                )
+            }
+        }
+    }
+
+    fun setRadius(km: Int) {
+        val safe = sanitizeTruckRadius(km)
+        _state.update { it.copy(radiusKm = safe) }
+        viewModelScope.launch { settings.update { it.copy(truckRadiusKm = safe) } }
+    }
+
+    /** Snapshot the previous open time, then store now for the next visit. */
+    fun noteOpened() {
+        viewModelScope.launch {
+            val previous = settings.settings.first().trucksOpenedAt
+            _state.update { it.copy(openedBaseline = previous) }
+            settings.update { it.copy(trucksOpenedAt = System.currentTimeMillis()) }
+        }
+    }
+
+    override fun uploadMenu(place: Place, email: String, images: List<ByteArray>, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            _state.update { it.copy(uploadLabel = "מכין ${images.size} תמונות…") }
+            val saved = runCatching {
+                menuRepo.upload(place.id, place.name, email, images, target = "truck") { done, total ->
+                    _state.update { it.copy(uploadLabel = "מעלה $done מתוך $total") }
+                }
+            }.isSuccess
+            _state.update {
+                it.copy(
+                    uploadLabel = null,
+                    pendingPlaces = if (saved) it.pendingPlaces + place.id else it.pendingPlaces,
+                    error = if (saved) null else "ההעלאה נכשלה.",
+                )
+            }
+            onDone(saved)
+        }
+    }
+
+    override suspend fun menuPhoto(id: String): ByteArray? {
+        photoCache[id]?.let { return it }
+        val bytes = menuRepo.imageBytes(id) ?: return null
+        photoCache[id] = bytes
+        return bytes
+    }
+}
+
+@Composable
+fun TrucksScreen(
+    email: String,
+    now: Long,
+    refreshTick: Boolean,
+    dotFloor: Long = 0L,
+    viewModel: TrucksViewModel = viewModel(),
+) {
+    val state by viewModel.state.collectAsState()
+    var selected by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) { viewModel.noteOpened() }
+    LaunchedEffect(refreshTick) {
+        if (!refreshTick) viewModel.refresh()
+    }
+    var kind by rememberSaveable { mutableStateOf("all") }
+    var openOnly by rememberSaveable { mutableStateOf(false) }
+    var map by rememberSaveable { mutableStateOf(false) }
+    val radiusKm = state.radiusKm
+    val shown = trucksForScreen(
+        state.trucks,
+        now,
+        kind = if (kind == "all") null else kind,
+        openOnly = openOnly,
+        maxKm = truckRadiusKm(radiusKm),
+    )
+    val truck = shown.firstOrNull { it.id == selected }
+        ?: state.trucks.firstOrNull { it.id == selected && selected.isNotEmpty() }
+    if (truck != null) {
+        BackHandler { selected = "" }
+        TruckDetail(
+            truck = truck,
+            now = now,
+            isNew = state.openedBaseline?.let { truckIsNew(truck.firstSeen, it) } == true,
+            email = email,
+            pendingPlaces = state.pendingPlaces,
+            uploadProgress = state.uploadLabel,
+            photos = viewModel,
+            onBack = { selected = "" },
+        )
+    } else if (map) {
+        BackHandler { map = false }
+        TrucksMapScreen(
+            shown.filter { it.lat != null && it.lng != null },
+            onPick = { selected = it; map = false },
+            onBack = { map = false },
+        )
+    } else {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text("פודטראקים", style = MaterialTheme.typography.titleLarge)
+            FilterBar {
+                FilterMenu(
+                    "סוג",
+                    kind,
+                    listOf("all" to "הכל", "food_truck" to "פודטראקים", "coffee_cart" to "עגלות קפה"),
+                ) { kind = it }
+                FilterChipToggle("פתוח עכשיו", openOnly) { openOnly = !openOnly }
+                FilterMenu(
+                    "מרחק",
+                    radiusKm.toString(),
+                    listOf("10" to "10 ק״מ", "25" to "25 ק״מ", "40" to "40 ק״מ"),
+                ) { picked -> viewModel.setRadius(picked.toIntOrNull() ?: DEFAULT_TRUCK_RADIUS_KM) }
+                androidx.compose.material3.TextButton(onClick = { map = true }) {
+                    androidx.compose.material3.Text("מפה")
+                }
+            }
+            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (state.loading && shown.isEmpty()) EmptyNote("טוען…")
+            if (!state.loading && shown.isEmpty()) EmptyNote("אין פודטראקים ברשימה.")
+            val (freshTrucks, restTrucks) = splitNew(shown, { it.firstSeen }, dotFloor)
+            val freshSorted = freshTrucks.sortedByDescending { it.firstSeen ?: 0L }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (freshSorted.isNotEmpty()) {
+                    item(key = "new-header") { NewSectionHeader() }
+                    items(freshSorted, key = { "new-${it.id}" }) { item ->
+                        TruckCard(
+                            truck = item,
+                            now = now,
+                            isNew = true,
+                            processing = menuIsProcessing(item.asPlace(), state.pendingPlaces),
+                            email = email,
+                            uploadProgress = state.uploadLabel,
+                            photos = viewModel,
+                            onClick = { selected = item.id },
+                        )
+                    }
+                    item(key = "new-end") { NewSectionEnd() }
+                }
+                items(restTrucks, key = { it.id }) { item ->
+                    TruckCard(
+                        truck = item,
+                        now = now,
+                        isNew = false,
+                        processing = menuIsProcessing(item.asPlace(), state.pendingPlaces),
+                        email = email,
+                        uploadProgress = state.uploadLabel,
+                        photos = viewModel,
+                        onClick = { selected = item.id },
+                    )
+                }
+            }
+        }
+    }
+}
+
+const val DEFAULT_TRUCK_RADIUS_KM = 10
+
+fun sanitizeTruckRadius(selected: Int): Int = when (selected) {
+    25, 40 -> selected
+    else -> DEFAULT_TRUCK_RADIUS_KM
+}
+
+/** 10, 25 or 40 km. Anything else falls back to the default of 10. */
+fun truckRadiusKm(selected: Int): Double = sanitizeTruckRadius(selected).toDouble()
