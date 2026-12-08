@@ -45,6 +45,7 @@ data class TrucksState(
     val pendingPlaces: Set<String> = emptySet(),
     val uploadLabel: String? = null,
     val openedBaseline: Long? = null,
+    val radiusKm: Int = DEFAULT_TRUCK_RADIUS_KM,
 )
 
 class TrucksViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
@@ -54,6 +55,13 @@ class TrucksViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore 
     private val photoCache = mutableMapOf<String, ByteArray>()
     private val _state = MutableStateFlow(TrucksState())
     val state = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val saved = sanitizeTruckRadius(settings.settings.first().truckRadiusKm)
+            _state.update { it.copy(radiusKm = saved) }
+        }
+    }
 
     fun refresh() {
         viewModelScope.launch {
@@ -69,6 +77,12 @@ class TrucksViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore 
                 )
             }
         }
+    }
+
+    fun setRadius(km: Int) {
+        val safe = sanitizeTruckRadius(km)
+        _state.update { it.copy(radiusKm = safe) }
+        viewModelScope.launch { settings.update { it.copy(truckRadiusKm = safe) } }
     }
 
     /** Snapshot the previous open time, then store now for the next visit. */
@@ -123,14 +137,14 @@ fun TrucksScreen(
     }
     var kind by rememberSaveable { mutableStateOf("all") }
     var openOnly by rememberSaveable { mutableStateOf(false) }
-    var near by rememberSaveable { mutableStateOf(true) }
     var map by rememberSaveable { mutableStateOf(false) }
+    val radiusKm = state.radiusKm
     val shown = trucksForScreen(
         state.trucks,
         now,
         kind = if (kind == "all") null else kind,
         openOnly = openOnly,
-        maxKm = if (near) 25.0 else 40.0,
+        maxKm = truckRadiusKm(radiusKm),
     )
     val truck = shown.firstOrNull { it.id == selected }
         ?: state.trucks.firstOrNull { it.id == selected && selected.isNotEmpty() }
@@ -156,21 +170,21 @@ fun TrucksScreen(
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("פודטראקים", style = MaterialTheme.typography.titleLarge)
-            androidx.compose.foundation.layout.Row {
-                listOf("all" to "הכל", "food_truck" to "פודטראקים", "coffee_cart" to "עגלות קפה").forEach { (id, label) ->
-                    androidx.compose.material3.TextButton(onClick = { kind = id }) {
-                        androidx.compose.material3.Text(if (kind == id) "✓ $label" else label)
-                    }
+            FilterBar {
+                FilterMenu(
+                    "סוג",
+                    kind,
+                    listOf("all" to "הכל", "food_truck" to "פודטראקים", "coffee_cart" to "עגלות קפה"),
+                ) { kind = it }
+                FilterChipToggle("פתוח עכשיו", openOnly) { openOnly = !openOnly }
+                FilterMenu(
+                    "מרחק",
+                    radiusKm.toString(),
+                    listOf("10" to "10 ק״מ", "25" to "25 ק״מ", "40" to "40 ק״מ"),
+                ) { picked -> viewModel.setRadius(picked.toIntOrNull() ?: DEFAULT_TRUCK_RADIUS_KM) }
+                androidx.compose.material3.TextButton(onClick = { map = true }) {
+                    androidx.compose.material3.Text("מפה")
                 }
-            }
-            androidx.compose.material3.TextButton(onClick = { openOnly = !openOnly }) {
-                androidx.compose.material3.Text(if (openOnly) "✓ פתוח עכשיו" else "פתוח עכשיו")
-            }
-            androidx.compose.material3.TextButton(onClick = { near = !near }) {
-                androidx.compose.material3.Text(if (near) "עד 25 ק״מ" else "הצג עד 40 ק״מ")
-            }
-            androidx.compose.material3.TextButton(onClick = { map = true }) {
-                androidx.compose.material3.Text("מפה")
             }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.loading && shown.isEmpty()) EmptyNote("טוען…")
@@ -210,3 +224,13 @@ fun TrucksScreen(
         }
     }
 }
+
+const val DEFAULT_TRUCK_RADIUS_KM = 10
+
+fun sanitizeTruckRadius(selected: Int): Int = when (selected) {
+    25, 40 -> selected
+    else -> DEFAULT_TRUCK_RADIUS_KM
+}
+
+/** 10, 25 or 40 km. Anything else falls back to the default of 10. */
+fun truckRadiusKm(selected: Int): Double = sanitizeTruckRadius(selected).toDouble()

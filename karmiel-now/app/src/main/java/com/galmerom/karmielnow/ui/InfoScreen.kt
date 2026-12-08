@@ -489,11 +489,13 @@ fun ProtocolsPage(items: List<Protocol>?, refreshing: Boolean, dotFloor: Long) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
-        FilterMenu(
-            "גוף",
-            body,
-            listOf("" to "הכל", "council" to "מליאה", "committee" to "ועדות", "misgav" to "משגב"),
-        ) { body = it }
+        FilterBar {
+            FilterMenu(
+                "גוף",
+                body,
+                listOf("" to "הכל", "council" to "מליאה", "committee" to "ועדות", "misgav" to "משגב"),
+            ) { body = it }
+        }
         val now = System.currentTimeMillis()
         val shown = protocolsForScreen(source, body, query, now)
         if (shown.isEmpty()) EmptyNote(if (query.isNotBlank() || body.isNotBlank()) "לא נמצאו תוצאות" else "אין מידע כרגע")

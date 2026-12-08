@@ -268,32 +268,27 @@ private fun AppPage(
     val card = state.liveWeather?.card ?: state.weather?.card
     when (screen) {
         "home" -> HomeScreen(
-            rows = listOf(
-                listOf(
-                    HomeIcon("מזג אוויר", weatherHomeIcon(com.galmerom.karmielnow.domain.homeWeatherIcon(card?.now?.code, card?.day?.rainPct, card?.day?.max, card?.day?.min))) { onOpen("weather") },
-                    HomeIcon("מסעדות", com.galmerom.karmielnow.R.drawable.kn_home_restaurants, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.placeSeen, floor("food")))) { onOpen("food") },
-                    HomeIcon("חדשות", com.galmerom.karmielnow.R.drawable.kn_home_news, com.galmerom.karmielnow.domain.badgeLabel(newsBadgeCount(state.news, state.settings.openedAt["news"] ?: 0L, install, now))) { onOpen("news") },
-                ),
-                listOf(
-                    HomeIcon("אירועים", com.galmerom.karmielnow.R.drawable.kn_home_events, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.eventBadgeCount(state.events, state.settings.openedAt["events"] ?: 0L, install, now))) { onOpen("events") },
-                    HomeIcon("מבצעים", com.galmerom.karmielnow.R.drawable.kn_home_deals, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.dealSeen, floor("deals")))) { onOpen("deals") },
-                    HomeIcon("דיווח לעירייה", com.galmerom.karmielnow.R.drawable.kn_home_report106) { onOpen("report") },
-                ),
-                listOf(
-                    HomeIcon("קולנוע", com.galmerom.karmielnow.R.drawable.kn_home_cinema, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.cinemaBadgeCount(state.cinema, state.settings.openedAt["cinema"] ?: 0L, install))) { onOpen("cinema") },
-                    HomeIcon("פודטראקים", com.galmerom.karmielnow.R.drawable.kn_home_foodtrucks, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.truckSeen, floor("trucks")))) { onOpen("trucks") },
-                    HomeIcon("מידע", com.galmerom.karmielnow.R.drawable.kn_home_info) { onOpen("info") },
-                ),
-                listOf(
-                    HomeIcon("פתוח בשבת", com.galmerom.karmielnow.R.drawable.kn_home_shabbat) { onOpen("shabbat") },
-                    HomeIcon("תרופות", com.galmerom.karmielnow.R.drawable.kn_home_medicines) { onOpen("medicines") },
-                    HomeIcon("חיפוש רופא", com.galmerom.karmielnow.R.drawable.kn_home_doctors) { onOpen("doctors") },
-                ),
-                listOf(
-                    HomeIcon("לאן יוצאים", com.galmerom.karmielnow.R.drawable.kn_home_getaway, com.galmerom.karmielnow.domain.badgeLabel(getawayBadge(state, install, now))) { onOpen("getaway") },
-                    HomeIcon("חוגים", com.galmerom.karmielnow.R.drawable.kn_home_courses, com.galmerom.karmielnow.domain.badgeLabel(courseBadge(state, install, now))) { onOpen("courses") },
-                ),
-            ),
+            rows = homeIconRows().map { row ->
+                row.map { entry ->
+                    val open = { onOpen(entry.screen) }
+                    when (entry.screen) {
+                        "weather" -> HomeIcon(entry.label, weatherHomeIcon(com.galmerom.karmielnow.domain.homeWeatherIcon(card?.now?.code, card?.day?.rainPct, card?.day?.max, card?.day?.min)), onClick = open)
+                        "food" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_restaurants, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.placeSeen, floor("food"))), onClick = open)
+                        "news" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_news, com.galmerom.karmielnow.domain.badgeLabel(newsBadgeCount(state.news, state.settings.openedAt["news"] ?: 0L, install, now)), onClick = open)
+                        "events" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_events, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.eventBadgeCount(state.events, state.settings.openedAt["events"] ?: 0L, install, now)), onClick = open)
+                        "deals" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_deals, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.dealSeen, floor("deals"))), onClick = open)
+                        "getaway" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_getaway, com.galmerom.karmielnow.domain.badgeLabel(getawayBadge(state, install, now)), onClick = open)
+                        "cinema" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_cinema, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.cinemaBadgeCount(state.cinema, state.settings.openedAt["cinema"] ?: 0L, install)), onClick = open)
+                        "trucks" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_foodtrucks, com.galmerom.karmielnow.domain.badgeLabel(com.galmerom.karmielnow.domain.countNewer(state.truckSeen, floor("trucks"))), onClick = open)
+                        "report" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_report106, onClick = open)
+                        "info" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_info, onClick = open)
+                        "shabbat" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_shabbat, onClick = open)
+                        "medicines" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_medicines, onClick = open)
+                        "doctors" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_doctors, onClick = open)
+                        else -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_info, onClick = open)
+                    }
+                }
+            },
         )
         "weather" -> NowScreen(state, now, viewModelRefresh(state))
         "food" -> FoodScreen(uid, email, name, now, state.refreshing, floors["food"] ?: floor("food"))
@@ -435,20 +430,29 @@ private fun GetawayMenu(
     onOpen: (String) -> Unit,
 ) {
     fun floor(id: String) = com.galmerom.karmielnow.domain.badgeFloor(state.settings.openedAt[id] ?: 0L, install)
-    fun badge(kind: String): String? {
-        val (items, hidden) = outingBundle(state, kind)
-        return com.galmerom.karmielnow.domain.badgeLabel(freshOutings(items, hidden, floor(kind), now))
+    fun badge(kind: String): String? = when (kind) {
+        "courses" -> com.galmerom.karmielnow.domain.badgeLabel(courseBadge(state, install, now))
+        else -> {
+            val (items, hidden) = outingBundle(state, kind)
+            com.galmerom.karmielnow.domain.badgeLabel(freshOutings(items, hidden, floor(kind), now))
+        }
     }
     SubMenuScreen(
-        listOf(
-            RoundIcon("טיולים ושבילים", com.galmerom.karmielnow.R.drawable.kn_out_nature, badge("out-nature")) { onOpen("out-nature") },
-            RoundIcon("שמורות וגנים לאומיים", com.galmerom.karmielnow.R.drawable.kn_out_parks, badge("out-park")) { onOpen("out-park") },
-            RoundIcon("אטרקציות", com.galmerom.karmielnow.R.drawable.kn_out_attractions, badge("out-attraction")) { onOpen("out-attraction") },
-            RoundIcon("מוזיאונים ומורשת", com.galmerom.karmielnow.R.drawable.kn_out_museums, badge("out-museum")) { onOpen("out-museum") },
-            RoundIcon("משקים ויקבים", com.galmerom.karmielnow.R.drawable.kn_out_farms, badge("out-farm")) { onOpen("out-farm") },
-            RoundIcon("סיורים מודרכים", com.galmerom.karmielnow.R.drawable.kn_out_tours, badge("out-tour")) { onOpen("out-tour") },
-        ),
+        getawayMenu().map { entry ->
+            RoundIcon(entry.label, getawayIcon(entry.screen), badge(entry.screen)) { onOpen(entry.screen) }
+        },
     )
+}
+
+private fun getawayIcon(screen: String): Int = when (screen) {
+    "out-nature" -> com.galmerom.karmielnow.R.drawable.kn_out_nature
+    "out-park" -> com.galmerom.karmielnow.R.drawable.kn_out_parks
+    "out-attraction" -> com.galmerom.karmielnow.R.drawable.kn_out_attractions
+    "out-museum" -> com.galmerom.karmielnow.R.drawable.kn_out_museums
+    "out-farm" -> com.galmerom.karmielnow.R.drawable.kn_out_farms
+    "out-tour" -> com.galmerom.karmielnow.R.drawable.kn_out_tours
+    "courses" -> com.galmerom.karmielnow.R.drawable.kn_home_courses
+    else -> com.galmerom.karmielnow.R.drawable.kn_home_getaway
 }
 
 @Composable
@@ -464,14 +468,16 @@ private fun outingPage(
     OutingsScreen(kind, items, state.refreshing, dotFloor, gal, mine, state.hideNote, onHide, onClearNote)
 }
 
-private fun getawayBadge(state: com.galmerom.karmielnow.UiState, install: Long, now: Long): Int {
-    val keys = listOf("out-nature", "out-park", "out-attraction", "out-museum", "out-farm", "out-tour")
-    return keys.sumOf { key ->
-        val floor = com.galmerom.karmielnow.domain.badgeFloor(state.settings.openedAt[key] ?: 0L, install)
-        val (items, hidden) = outingBundle(state, key)
-        freshOutings(items, hidden, floor, now)
+private fun getawayBadge(state: com.galmerom.karmielnow.UiState, install: Long, now: Long): Int =
+    getawayMenu().sumOf { entry ->
+        if (entry.screen == "courses") {
+            courseBadge(state, install, now)
+        } else {
+            val floor = com.galmerom.karmielnow.domain.badgeFloor(state.settings.openedAt[entry.screen] ?: 0L, install)
+            val (items, hidden) = outingBundle(state, entry.screen)
+            freshOutings(items, hidden, floor, now)
+        }
     }
-}
 
 private fun courseBadge(state: com.galmerom.karmielnow.UiState, install: Long, now: Long): Int {
     val floor = com.galmerom.karmielnow.domain.badgeFloor(state.settings.openedAt["courses"] ?: 0L, install)

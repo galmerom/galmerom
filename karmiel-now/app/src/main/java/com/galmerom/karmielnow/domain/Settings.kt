@@ -17,6 +17,7 @@ data class AppSettings(
     val updatedAt: Long = 0L,
     val ynetAlerts: Boolean = true,
     val trucksOpenedAt: Long = 0L,
+    val truckRadiusKm: Int = 10,
     val themeMigrated: Boolean = false,
     val installTime: Long = 0L,
     val openedAt: Map<String, Long> = emptyMap(),

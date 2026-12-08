@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,7 +78,7 @@ fun OutingsScreen(
         val item = source?.firstOrNull { it.id == selected }
         if (item != null) {
             BackHandler { selected = "" }
-            OutingDetail(item, expanded.contains(item.id), { expanded = expanded + item.id }, { zoom = it }) { selected = "" }
+            OutingDetail(item, expanded.contains(item.id), { expanded = toggleExpanded(expanded, item.id) }, { zoom = it }) { selected = "" }
             zoom?.let { ZoomImageScreen(url = it) { zoom = null } }
             return
         }
@@ -94,25 +95,35 @@ fun OutingsScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
-        if (kind == "farm") FilterMenu("משקים ויקבים", farmMode, FARM_MODE) { farmMode = it }
-        if (kind == "tour") {
-            val regions = listOf("" to "הכל") + source.map { it.region }.filter { it.isNotBlank() }.distinct().sorted().map { it to it }
-            FilterMenu("אזור", region, regions) { region = it }
-        } else {
-            val types = listOf("" to "הכל") + source.map { it.type to it.typeLabel.ifBlank { it.type } }
-                .filter { it.first.isNotBlank() }.distinct().sortedBy { it.second }
-            FilterMenu("סוג", type, types) { type = it }
-            if (source.any { it.band.isNotBlank() }) FilterMenu("מרחק", band, BANDS) { band = it }
-            if (kind == "attraction" && source.any { it.indoorOutdoor.isNotBlank() }) {
-                FilterMenu("מקורה או בשטח", indoor, INDOOR) { indoor = it }
+        FilterBar {
+            if (kind == "farm") FilterMenu("משקים ויקבים", farmMode, FARM_MODE) { farmMode = it }
+            if (kind == "tour") {
+                val regions = listOf("" to "הכל") + source.map { it.region }.filter { it.isNotBlank() }.distinct().sorted().map { it to it }
+                FilterMenu("אזור", region, regions) { region = it }
+            } else {
+                val types = listOf("" to "הכל") + source.map { it.type to it.typeLabel.ifBlank { it.type } }
+                    .filter { it.first.isNotBlank() }.distinct().sortedBy { it.second }
+                FilterMenu("סוג", type, types) { type = it }
+                if (source.any { it.band.isNotBlank() }) FilterMenu("מרחק", band, BANDS) { band = it }
+                if (kind == "attraction" && source.any { it.indoorOutdoor.isNotBlank() }) {
+                    FilterMenu("מקורה או בשטח", indoor, INDOOR) { indoor = it }
+                }
+                if (kind == "attraction" && source.any { it.openSaturday != null }) {
+                    FilterMenu("שבת", shabbat, SHABBAT) { shabbat = it }
+                }
             }
-            if (kind == "attraction" && source.any { it.openSaturday != null }) {
-                FilterMenu("שבת", shabbat, SHABBAT) { shabbat = it }
-            }
-        }
-        if (canHide) {
-            TextButton(onClick = { hiddenOnly = !hiddenOnly }) {
-                Text(if (hiddenOnly) "מוסתרים בלבד" else "תצוגה רגילה")
+            if (canHide) {
+                TextButton(
+                    onClick = { hiddenOnly = !hiddenOnly },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        if (hiddenOnly) "מוסתרים בלבד" else "תצוגה רגילה",
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
         }
         val note = localNote ?: hideNote
@@ -141,18 +152,21 @@ fun OutingsScreen(
                 items(fresh, key = { "new-${it.id}" }) { item ->
                     OutingCard(kind, item, true, expanded.contains(item.id), canHide, hiddenOnly, galHidden, {
                         toggleHide(item, hiddenOnly, galHidden, onHide) { localNote = it }
-                    }, { selected = item.id }) { expanded = expanded + item.id }
+                    }, { selected = item.id }) { expanded = toggleExpanded(expanded, item.id) }
                 }
                 item(key = "new-end") { NewSectionEnd() }
             }
             items(rest, key = { it.id }) { item ->
                 OutingCard(kind, item, false, expanded.contains(item.id), canHide, hiddenOnly, galHidden, {
                     toggleHide(item, hiddenOnly, galHidden, onHide) { localNote = it }
-                }, { selected = item.id }) { expanded = expanded + item.id }
+                }, { selected = item.id }) { expanded = toggleExpanded(expanded, item.id) }
             }
         }
     }
 }
+
+fun toggleExpanded(open: Set<String>, id: String): Set<String> =
+    if (id in open) open - id else open + id
 
 private fun toggleHide(
     item: Outing,

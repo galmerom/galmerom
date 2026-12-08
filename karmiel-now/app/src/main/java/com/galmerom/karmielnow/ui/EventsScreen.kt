@@ -3,15 +3,12 @@
 package com.galmerom.karmielnow.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,24 +59,19 @@ fun EventsScreen(state: UiState, now: Long, dotFloor: Long) {
         .sortedBy { eventAnchor(it, now) }
     val groups = feed.groupBy { eventDayTitle(eventAnchor(it, now), now) }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
+        FilterBar {
             listOf(1 to "כרמיאל ומשגב", 2 to "האזור", 3 to "קריות").forEach { (id, label) ->
                 val on = id in tiers
                 val freshDot = state.events.any {
                     it.tier == id && eventVisible(it, now, false, id) && (it.firstSeenAt ?: 0L) > dotFloor
                 }
-                TextButton(onClick = { tiers = toggleEventTier(tiers, id) }) {
-                    Text(if (on) "✓ $label" else label + if (freshDot) " •" else "")
-                }
+                val caption = if (freshDot && !on) "$label •" else label
+                FilterChipToggle(caption, on) { tiers = toggleEventTier(tiers, id) }
             }
+            FilterMenu("טווח", range, RANGES) { range = it }
+            FilterMenu("סוג", type, TYPES) { type = it }
+            FilterChipToggle("גלריות וניו אייג׳", hidden) { hidden = !hidden }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            RANGES.forEach { (id, label) -> TextButton(onClick = { range = id }) { Text(if (range == id) "✓ $label" else label) } }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TYPES.forEach { (id, label) -> TextButton(onClick = { type = id }) { Text(if (type == id) "✓ $label" else label) } }
-        }
-        TextButton(onClick = { hidden = !hidden }) { Text(if (hidden) "✓ גלריות וניו אייג׳" else "גלריות וניו אייג׳") }
         if (pool.isEmpty()) EmptyNote("אין אירועים להצגה.")
         else if (fresh.isEmpty() && feed.isEmpty()) EmptyNote("אין אירועים באזורים שנבחרו.")
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {

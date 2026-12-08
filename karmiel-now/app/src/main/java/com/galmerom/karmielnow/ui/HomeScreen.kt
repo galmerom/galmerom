@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -31,6 +32,44 @@ import com.galmerom.karmielnow.R
 import com.galmerom.karmielnow.domain.HomeWeatherIcon
 import com.galmerom.karmielnow.ui.theme.BadgeRed
 
+data class MenuEntry(val screen: String, val label: String)
+
+/** Home grid. First label of each row is the start (right) side in RTL. */
+fun homeIconRows(): List<List<MenuEntry>> = listOf(
+    listOf(
+        MenuEntry("weather", "מזג אוויר"),
+        MenuEntry("food", "מסעדות"),
+        MenuEntry("news", "חדשות"),
+    ),
+    listOf(
+        MenuEntry("events", "אירועים"),
+        MenuEntry("deals", "מבצעים"),
+        MenuEntry("getaway", "לאן יוצאים"),
+    ),
+    listOf(
+        MenuEntry("cinema", "קולנוע"),
+        MenuEntry("trucks", "פודטראקים"),
+        MenuEntry("report", "דיווח לעירייה"),
+    ),
+    listOf(
+        MenuEntry("info", "מידע"),
+        MenuEntry("medicines", "תרופות"),
+        MenuEntry("doctors", "חיפוש רופא"),
+    ),
+    listOf(MenuEntry("shabbat", "פתוח בשבת")),
+)
+
+/** «לאן יוצאים». חוגים is only here, as the seventh icon. */
+fun getawayMenu(): List<MenuEntry> = listOf(
+    MenuEntry("out-nature", "טיולים ושבילים"),
+    MenuEntry("out-park", "שמורות וגנים לאומיים"),
+    MenuEntry("out-attraction", "אטרקציות"),
+    MenuEntry("out-museum", "מוזיאונים ומורשת"),
+    MenuEntry("out-farm", "משקים ויקבים"),
+    MenuEntry("out-tour", "סיורים מודרכים"),
+    MenuEntry("courses", "חוגים"),
+)
+
 data class HomeIcon(
     val label: String,
     val icon: Int,
@@ -48,10 +87,13 @@ fun HomeScreen(rows: List<List<HomeIcon>>) {
         rows.forEach { row ->
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                horizontalArrangement = if (row.size < 3) Arrangement.Center else Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.Start,
             ) {
                 row.forEach { icon ->
                     HomeCell(icon, Modifier.weight(1f))
+                }
+                repeat((3 - row.size).coerceAtLeast(0)) {
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }

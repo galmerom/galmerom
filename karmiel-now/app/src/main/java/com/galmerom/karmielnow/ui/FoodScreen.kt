@@ -2,7 +2,6 @@ package com.galmerom.karmielnow.ui
 
 import android.app.Application
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -249,14 +247,15 @@ fun FoodScreen(
                 label = { Text("חיפוש מנה או שם") },
                 singleLine = true,
             )
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                TextButton(onClick = { bars = !bars }) { Text(if (bars) "✓ הצג ברים" else "הצג ברים") }
-                TextButton(onClick = { openOnly = !openOnly }) { Text(if (openOnly) "✓ פתוח עכשיו" else "פתוח עכשיו") }
-                TextButton(onClick = { onlineOnly = !onlineOnly }) { Text(if (onlineOnly) "✓ יש הזמנה אונליין" else "יש הזמנה אונליין") }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                TextButton(onClick = { googleSort = true }) { Text(if (googleSort) "✓ דירוג גוגל" else "דירוג גוגל") }
-                TextButton(onClick = { googleSort = false }) { Text(if (!googleSort) "✓ הדירוג שלנו" else "הדירוג שלנו") }
+            FilterBar {
+                FilterChipToggle("הצג ברים", bars) { bars = !bars }
+                FilterChipToggle("פתוח עכשיו", openOnly) { openOnly = !openOnly }
+                FilterChipToggle("יש הזמנה אונליין", onlineOnly) { onlineOnly = !onlineOnly }
+                FilterMenu(
+                    "מיון",
+                    if (googleSort) "google" else "ours",
+                    listOf("google" to "דירוג גוגל", "ours" to "הדירוג שלנו"),
+                ) { googleSort = it == "google" }
             }
             Text(
                 when {

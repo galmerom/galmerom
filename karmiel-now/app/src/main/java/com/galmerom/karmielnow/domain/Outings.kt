@@ -40,6 +40,13 @@ data class Outing(
     val dateRange: String = "",
     val expireAt: Long? = null,
     val firstSeenAt: Long? = null,
+    val dates: List<TourSlot> = emptyList(),
+)
+
+/** One occurrence of a guided tour. `time` is blank when the hour was not sent. */
+data class TourSlot(
+    val at: Long,
+    val time: String = "",
 )
 
 fun stillCurrent(expireAt: Long?, now: Long): Boolean = expireAt == null || expireAt >= now
@@ -93,6 +100,8 @@ fun parseTrail(id: String, raw: Map<String, Any?>): Outing? {
 
 fun parseTour(id: String, raw: Map<String, Any?>): Outing? {
     val title = asString(raw["title"]) ?: return null
+    val dates = parseTourDateList(raw["dates"])
+    val start = epochMillis(raw["start_at"]) ?: dates.minOfOrNull { it.at } ?: 0L
     return Outing(
         id = id,
         name = title,
@@ -104,8 +113,9 @@ fun parseTour(id: String, raw: Map<String, Any?>): Outing? {
         phone = asString(raw["phone"]).orEmpty(),
         description = asString(raw["description"]).orEmpty(),
         longDesc = asString(raw["long_desc"]).orEmpty(),
+        imageUrl = asString(raw["image_url"]).orEmpty(),
         url = asString(raw["registration_url"]) ?: asString(raw["url"]).orEmpty(),
-        startAt = epochMillis(raw["start_at"]) ?: 0L,
+        startAt = if (dates.isNotEmpty()) dates.minOf { it.at } else start,
         venue = asString(raw["venue"]).orEmpty(),
         guide = asString(raw["guide_he"]).orEmpty(),
         full = asBool(raw["full"]) == true,
@@ -114,6 +124,96 @@ fun parseTour(id: String, raw: Map<String, Any?>): Outing? {
         dateRange = asString(raw["date_range_he"]).orEmpty(),
         expireAt = epochMillis(raw["expire_at"]),
         firstSeenAt = epochMillis(raw["first_seen_at"]),
+        dates = dates,
+    )
+}
+
+fun parseTourDateList(value: Any?): List<TourSlot> =
+    asMapList(value).mapNotNull { raw ->
+        val date = asString(raw["date"]) ?: return@mapNotNull null
+        val time = asString(raw["time"]).orEmpty()
+        val at = tourSlotAt(date, time) ?: return@mapNotNull null
+        TourSlot(at = at, time = time)
+    }.sortedBy { it.at }
+
+fun tourSlotAt(date: String, time: String): Long? {
+    val day = try {
+        java.time.LocalDate.parse(date)
+    } catch (_: RuntimeException) {
+        return null
+    }
+    val clock = if (time.isBlank()) {
+        java.time.LocalTime.MIDNIGHT
+    } else {
+        try {
+            java.time.LocalTime.parse(time)
+        } catch (_: RuntimeException) {
+            return null
+        }
+    }
+    return day.atTime(clock).atZone(JERUSALEM).toInstant().toEpochMilli()
+}
+
+/** Explicit `dates`, or the single top-level start when that list is absent. */
+fun tourSlots(item: Outing): List<TourSlot> = when {
+    item.dates.isNotEmpty() -> item.dates
+    item.startAt > 0L -> listOf(TourSlot(item.startAt, if (item.timeKnown == false) "" else formatClock(item.startAt)))
+    else -> emptyList()
+}
+
+fun tourDayUpcoming(at: Long, now: Long): Boolean {
+    if (at <= 0L) return true
+    val day = java.time.Instant.ofEpochMilli(at).atZone(JERUSALEM).toLocalDate()
+    val today = java.time.Instant.ofEpochMilli(now).atZone(JERUSALEM).toLocalDate()
+    return !day.isBefore(today)
+}
+
+/** Same title and venue become one card. Dates from every copy are kept. */
+fun mergeDuplicateTours(items: List<Outing>): List<Outing> {
+    val seen = linkedMapOf<String, Outing>()
+    val order = mutableListOf<String>()
+    for (item in items) {
+        val key = if (item.category == "tour") {
+            item.name.trim() + "\u0000" + item.venue.trim()
+        } else {
+            "id:" + item.id
+        }
+        val prev = seen[key]
+        if (prev == null) {
+            seen[key] = item
+            order += key
+        } else if (item.category == "tour") {
+            seen[key] = combineTours(prev, item)
+        }
+    }
+    return order.map { seen.getValue(it) }
+}
+
+private fun combineTours(a: Outing, b: Outing): Outing {
+    val dates = (tourSlots(a) + tourSlots(b)).distinctBy { it.at to it.time }.sortedBy { it.at }
+    return a.copy(
+        dates = dates,
+        startAt = dates.firstOrNull()?.at ?: a.startAt,
+        imageUrl = a.imageUrl.ifBlank { b.imageUrl },
+        description = a.description.ifBlank { b.description },
+        longDesc = a.longDesc.ifBlank { b.longDesc },
+        url = a.url.ifBlank { b.url },
+        phone = a.phone.ifBlank { b.phone },
+        price = a.price.ifBlank { b.price },
+        guide = a.guide.ifBlank { b.guide },
+        region = a.region.ifBlank { b.region },
+        town = a.town.ifBlank { b.town },
+        address = a.address.ifBlank { b.address },
+        wazeUrl = a.wazeUrl.ifBlank { b.wazeUrl },
+        dateRange = a.dateRange.ifBlank { b.dateRange },
+        full = a.full || b.full,
+        timeKnown = if (dates.any { it.time.isNotBlank() }) true else a.timeKnown ?: b.timeKnown,
+        firstSeenAt = listOfNotNull(a.firstSeenAt, b.firstSeenAt).maxOrNull(),
+        expireAt = run {
+            val left = a.expireAt
+            val right = b.expireAt
+            if (left == null || right == null) null else maxOf(left, right)
+        },
     )
 }
 
@@ -181,17 +281,43 @@ fun filterOutings(
 
 fun toursForScreen(items: List<Outing>, region: String, query: String, now: Long): List<Outing> {
     val needle = query.trim()
-    return items.filter { item ->
+    return mergeDuplicateTours(items).mapNotNull { item ->
+        val known = tourSlots(item)
+        val upcoming = known.filter { tourDayUpcoming(it.at, now) }
+        when {
+            known.isNotEmpty() && upcoming.isEmpty() -> null
+            upcoming.isEmpty() -> item
+            else -> item.copy(dates = upcoming, startAt = upcoming.minOf { it.at })
+        }
+    }.filter { item ->
         stillCurrent(item.expireAt, now) &&
             (region.isEmpty() || item.region == region) &&
             (needle.isEmpty() || item.name.contains(needle, ignoreCase = true))
-    }.sortedBy { it.startAt }
+    }.sortedWith(compareBy<Outing> { if (it.startAt > 0L) it.startAt else Long.MAX_VALUE }.thenBy { it.name })
 }
 
 fun countFresh(items: List<Outing>, floor: Long): Int =
     items.count { (it.firstSeenAt ?: 0L) > floor }
 
+private val TOUR_DAY = mapOf(
+    java.time.DayOfWeek.SUNDAY to "א׳",
+    java.time.DayOfWeek.MONDAY to "ב׳",
+    java.time.DayOfWeek.TUESDAY to "ג׳",
+    java.time.DayOfWeek.WEDNESDAY to "ד׳",
+    java.time.DayOfWeek.THURSDAY to "ה׳",
+    java.time.DayOfWeek.FRIDAY to "ו׳",
+    java.time.DayOfWeek.SATURDAY to "ש׳",
+)
+
+fun formatTourSlot(slot: TourSlot): String {
+    val moment = java.time.Instant.ofEpochMilli(slot.at).atZone(JERUSALEM)
+    val day = TOUR_DAY[moment.dayOfWeek].orEmpty()
+    val date = moment.format(java.time.format.DateTimeFormatter.ofPattern("d.M", java.util.Locale.US))
+    return if (slot.time.isBlank()) "$day $date" else "$day $date ${slot.time}"
+}
+
 fun tourWhenLabel(item: Outing): String {
+    if (item.dates.size > 1) return item.dates.joinToString(" · ") { formatTourSlot(it) }
     if (item.startAt <= 0L) return item.dateRange
     if (item.timeKnown == false) {
         if (item.dateRange.isNotBlank()) return item.dateRange

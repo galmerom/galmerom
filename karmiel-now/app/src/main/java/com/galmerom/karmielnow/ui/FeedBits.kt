@@ -2,11 +2,17 @@ package com.galmerom.karmielnow.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -85,14 +91,26 @@ fun NewSectionEnd() {
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
 }
 
+private val ChipPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+
+/** One horizontal row of small filter chips. Scrolls when the row is wider than the screen. */
+@Composable
+fun FilterBar(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
 @Composable
 fun FilterMenu(label: String, selected: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
     if (options.size <= 1) return
     var open by remember(label) { mutableStateOf(false) }
     val shown = options.firstOrNull { it.first == selected }?.second ?: options.first().second
-    Box(Modifier.fillMaxWidth()) {
-        TextButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("$label: $shown", maxLines = 1, softWrap = false)
+    Box {
+        TextButton(onClick = { open = true }, contentPadding = ChipPadding) {
+            Text("$label: $shown", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (id, text) ->
@@ -105,6 +123,18 @@ fun FilterMenu(label: String, selected: String, options: List<Pair<String, Strin
                 )
             }
         }
+    }
+}
+
+@Composable
+fun FilterChipToggle(label: String, on: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, contentPadding = ChipPadding) {
+        Text(
+            if (on) "$label ✓" else label,
+            maxLines = 1,
+            softWrap = false,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 

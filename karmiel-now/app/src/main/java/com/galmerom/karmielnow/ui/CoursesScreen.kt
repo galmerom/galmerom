@@ -58,12 +58,12 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
         val categories = listOf("" to "הכל") + source.map { it.category }.filter { it.isNotBlank() }.distinct().sorted().map { it to it }
-        FilterMenu("סוג חוג", category, categories) { category = it }
-        FilterMenu("יום", day, DAYS) { day = it }
-        FilterMenu("בוקר או ערב", time, TIMES) { time = it }
-        FilterMenu("מקום", city, CITIES) { city = it }
-        TextButton(onClick = { mixed = !mixed }) {
-            Text(if (mixed) "הצג גם קבוצות מעורבות עם נוער ✓" else "הצג גם קבוצות מעורבות עם נוער")
+        FilterBar {
+            FilterMenu("סוג חוג", category, categories) { category = it }
+            FilterMenu("יום", day, DAYS) { day = it }
+            FilterMenu("בוקר או ערב", time, TIMES) { time = it }
+            FilterMenu("מקום", city, CITIES) { city = it }
+            FilterChipToggle("הצג גם קבוצות מעורבות עם נוער", mixed) { mixed = !mixed }
         }
         val now = System.currentTimeMillis()
         val shown = coursesForScreen(source, category, day, time, city, query, mixed, now)
