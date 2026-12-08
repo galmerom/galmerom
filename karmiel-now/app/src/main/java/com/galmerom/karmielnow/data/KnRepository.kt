@@ -14,7 +14,6 @@ import com.galmerom.karmielnow.domain.parseNews
 import com.galmerom.karmielnow.domain.YnetArticle
 import com.galmerom.karmielnow.domain.parseWeatherSnapshot
 import com.galmerom.karmielnow.domain.Course
-import com.galmerom.karmielnow.domain.NewsItem
 import com.galmerom.karmielnow.domain.Outing
 import com.galmerom.karmielnow.domain.Protocol
 import com.galmerom.karmielnow.domain.parseAstronomy
