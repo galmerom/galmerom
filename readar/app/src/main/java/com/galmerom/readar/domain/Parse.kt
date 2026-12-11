@@ -125,3 +125,109 @@ fun preferGenre(fromSpeech: String, fromLookup: String): String {
     if (fromSpeech.any { it in '\u0590'..'\u05FF' }) return fromSpeech
     return fromLookup.ifBlank { fromSpeech }
 }
+
+@Serializable
+private data class CloudPayload(
+    val transcript: String = "",
+    val title: String = "",
+    val author: String = "",
+    val recommender: String = "",
+    val genre: String = "",
+    val weight: Int = 0,
+    val recipient: String = "",
+    val notes: String = "",
+    val confidence: Double = 1.0,
+    val books: List<CloudBookPayload> = emptyList(),
+)
+
+@Serializable
+private data class CloudBookPayload(
+    val title: String = "",
+    val author: String = "",
+    val recommender: String = "",
+    val genre: String = "",
+    val weight: Int = 0,
+    val recipient: String = "",
+    val notes: String = "",
+)
+
+data class CloudAnalysis(
+    val transcript: String,
+    val books: ParseOutcome,
+)
+
+fun parseCloudAnalysis(raw: String): CloudAnalysis {
+    val payload = try {
+        json.decodeFromString<CloudPayload>(extractJson(raw))
+    } catch (_: Exception) {
+        return CloudAnalysis("", ParseOutcome.Invalid("תשובת התמלול לא הייתה תקינה"))
+    }
+    val rows = payload.books.ifEmpty {
+        if (payload.title.isBlank()) {
+            emptyList()
+        } else {
+            listOf(
+                CloudBookPayload(
+                    title = payload.title,
+                    author = payload.author,
+                    recommender = payload.recommender,
+                    genre = payload.genre,
+                    weight = payload.weight,
+                    recipient = payload.recipient,
+                    notes = payload.notes,
+                ),
+            )
+        }
+    }
+    if (rows.isEmpty()) {
+        return CloudAnalysis(payload.transcript.trim(), ParseOutcome.Invalid("לא זוהה ספר בתמלול"))
+    }
+    val speech = if (rows.size == 1) iconsFromSpeech(payload.transcript) else null
+    val confident = payload.confidence >= 0.5
+    val books = rows.map { row ->
+        val title = row.title.trim()
+        val icons = when {
+            row.weight in 1..5 -> row.weight
+            speech != null -> speech
+            else -> 3
+        }
+        ParsedRecommendation(
+            titles = listOf(title).filter { it.isNotBlank() },
+            authors = listOf(row.author.trim()).filter { it.isNotBlank() },
+            genre = row.genre.trim(),
+            bookIcons = icons,
+            fromWhom = row.recommender.trim(),
+            recipientName = row.recipient.trim().ifBlank { SELF_NAME },
+            link = null,
+            confident = confident && title.isNotBlank(),
+        )
+    }
+    return CloudAnalysis(payload.transcript.trim(), ParseOutcome.Ok(books))
+}
+
+fun normalizeCoverUrl(raw: String?): String? {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isBlank() || trimmed.equals("null", ignoreCase = true)) return null
+    var url = trimmed.replace(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+    url = url.replace("&edge=curl", "")
+    url = url.replace("?edge=curl&", "?").replace("?edge=curl", "")
+    url = url.replace("zoom=1", "zoom=2")
+    if ((url.contains("books.google.") || url.contains("books.googleusercontent.")) && !url.contains("zoom=")) {
+        url += if ('?' in url) "&zoom=2" else "?zoom=2"
+    }
+    return url.replace("?&", "?").trimEnd('?', '&')
+}
+
+fun googleBooksQueryVariants(title: String, author: String): List<String> {
+    val book = title.trim()
+    val person = author.trim()
+    return buildList {
+        if (book.isNotBlank() && person.isNotBlank()) add("intitle:$book inauthor:$person")
+        if (book.isNotBlank()) add("intitle:$book")
+        val plain = listOf(book, person).filter { it.isNotBlank() }.joinToString(" ")
+        if (plain.isNotBlank()) add(plain)
+    }.distinct()
+}
+
+fun openLibraryCoverUrl(coverId: Int): String? =
+    if (coverId > 0) "https://covers.openlibrary.org/b/id/$coverId-M.jpg" else null

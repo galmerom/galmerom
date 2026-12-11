@@ -6,12 +6,18 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
@@ -101,7 +107,10 @@ fun ReadarRoot(vm: ReadarViewModel, askMic: Boolean) {
             ModalNavigationDrawer(
                 drawerState = drawerState,
                 drawerContent = {
-                    ModalDrawerSheet {
+                    ModalDrawerSheet(
+                        windowInsets = WindowInsets.safeDrawing,
+                        drawerContainerColor = MaterialTheme.colorScheme.surface,
+                    ) {
                         Text("Readar", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.headlineSmall)
                         DrawerItem("בית") { vm.go(Screen.Home); scope.launch { drawerState.close() } }
                         DrawerItem("ארכיון") { vm.openArchive(); scope.launch { drawerState.close() } }
@@ -115,7 +124,14 @@ fun ReadarRoot(vm: ReadarViewModel, askMic: Boolean) {
                     }
                 },
             ) {
-                Column(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .imePadding(),
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
                             Icon(Icons.Filled.Menu, contentDescription = "תפריט")

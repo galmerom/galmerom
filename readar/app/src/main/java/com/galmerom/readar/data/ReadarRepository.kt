@@ -26,7 +26,6 @@ import com.galmerom.readar.domain.draftsFromParse
 import com.galmerom.readar.domain.findMergeTarget
 import com.galmerom.readar.domain.formatScore
 import com.galmerom.readar.domain.normalizeTitle
-import com.galmerom.readar.domain.parseRecommendationJson
 import com.galmerom.readar.domain.radarGroups
 import com.galmerom.readar.domain.unionNames
 import com.galmerom.readar.record.AppNotifications
@@ -410,15 +409,18 @@ class ReadarRepository(
         var current = row
         val file = File(current.path)
         var transcript = current.transcript?.trim().orEmpty()
-        if (transcript.isBlank()) {
+        val analysis = if (transcript.isBlank()) {
             if (!file.isFile) error("קובץ ההקלטה לא נמצא")
-            transcript = gemini.transcribe(file).trim()
-            if (transcript.isBlank()) transcript = "לא זוהה דיבור בהקלטה."
-            current = current.copy(transcript = transcript)
-            dao.upsertPending(current)
+            gemini.analyzeAudio(file)
+        } else {
+            gemini.analyzeText(transcript)
         }
-        val identified = runCatching { gemini.identifyBooks(transcript) }.getOrDefault("")
-        val outcome = parseRecommendationJson(identified, transcript)
+        if (transcript.isBlank()) {
+            transcript = analysis.transcript.ifBlank { "לא זוהה דיבור בהקלטה." }
+        }
+        current = current.copy(transcript = transcript)
+        dao.upsertPending(current)
+        val outcome = analysis.books
         val drafts = draftsFromParse(outcome, transcript, current.path)
         val remote = if (file.isFile) runCatching { uploadAudio(uid, current.id, file) }.getOrNull() else null
         drafts.forEach { draft -> saveDraft(draft, remote, recipientOverride = null, knownCover = null, knownVolume = null) }

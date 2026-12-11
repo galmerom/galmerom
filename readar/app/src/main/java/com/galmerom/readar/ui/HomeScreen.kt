@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -52,16 +53,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.galmerom.readar.domain.BookGroup
@@ -72,6 +79,7 @@ import com.galmerom.readar.domain.activeGroups
 import com.galmerom.readar.domain.buildGroups
 import com.galmerom.readar.domain.displayAuthor
 import com.galmerom.readar.domain.displayTitle
+import com.galmerom.readar.domain.genreColor
 import com.galmerom.readar.domain.fitScale
 import com.galmerom.readar.domain.isNewGroup
 import com.galmerom.readar.domain.layoutBubbles
@@ -171,13 +179,16 @@ private fun Radar(
     val scale = remember { mutableFloatStateOf(1f) }
     val pan = remember { mutableStateOf(Offset.Zero) }
     var fitted by remember(slots) { mutableStateOf(false) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(slots) {
+            .clipToBounds()
+            .pointerInput(slots, rtl) {
                 detectTransformGestures { _, delta, zoom, _ ->
-                    scale.floatValue = (scale.floatValue * zoom).coerceIn(0.25f, 6f)
-                    pan.value += delta
+                    scale.floatValue = (scale.floatValue * zoom).coerceIn(0.35f, 6f)
+                    val dx = if (rtl) -delta.x else delta.x
+                    pan.value += Offset(dx, delta.y)
                 }
             }
             .pointerInput(slots) {
@@ -217,67 +228,122 @@ private fun Radar(
                 val group = byId[slot.id] ?: return@forEach
                 val left = centerX + pan.value.x + (slot.cx - slot.radius) * scale.floatValue
                 val top = centerY + pan.value.y + (slot.cy - slot.radius) * scale.floatValue
-                val diameter = (slot.radius * 2f * scale.floatValue)
-                Column(
-                    Modifier
-                        .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
-                        .width(with(density) { diameter.toDp() }),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    val model = coverModel(group.book)
-                    Box(
-                        Modifier
-                            .size(with(density) { diameter.toDp() })
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surface),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (model == null) {
-                            GenreCover(
-                                group.book.displayTitle(),
-                                group.book.displayAuthor(),
-                                group.book.genre,
-                                Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            coil3.compose.AsyncImage(
-                                model = model,
-                                contentDescription = group.book.displayTitle(),
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                            )
-                        }
-                    }
-                    Text(
-                        group.book.displayTitle(),
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        scoreLabel(group.score),
-                        color = MaterialTheme.colorScheme.secondary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                    )
-                }
+                val diameter = slot.radius * 2f * scale.floatValue
+                ScoreBubble(
+                    group = group,
+                    diameterPx = diameter,
+                    modifier = Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) },
+                )
             }
         }
         IconButton(
             onClick = onToggle,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 8.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp)
+                .shadow(6.dp, CircleShape)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface),
+                .background(Color.White),
         ) {
             Icon(
                 if (open) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
                 contentDescription = if (open) "פתיחת הפיד" else "חזרה לרדאר",
             )
         }
+    }
+}
+
+@Composable
+private fun ScoreBubble(group: BookGroup, diameterPx: Float, modifier: Modifier) {
+    val density = LocalDensity.current
+    val diameter = with(density) { diameterPx.toDp() }
+    val titleSize = with(density) { (diameterPx * 0.12f).coerceIn(13f, 32f).toSp() }
+    val scoreSize = with(density) { (diameterPx * 0.075f).coerceIn(11f, 20f).toSp() }
+    val base = Color(genreColor(group.book.genre))
+    val light = lerp(base, Color.White, 0.46f)
+    val deep = lerp(base, Color(0xFF2A2118), 0.34f)
+    val model = coverModel(group.book)
+    Box(
+        modifier
+            .width(diameter)
+            .shadow(14.dp, CircleShape, clip = false)
+            .size(diameter)
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(light, base, deep),
+                    center = Offset(diameterPx * 0.32f, diameterPx * 0.28f),
+                    radius = diameterPx * 0.85f,
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (model != null) {
+            coil3.compose.AsyncImage(
+                model = model,
+                contentDescription = group.book.displayTitle(),
+                modifier = Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Color(0xF21A1A1A))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        group.book.displayTitle(),
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = titleSize,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        scoreLabel(group.score),
+                        color = Color(0xFFFFE08A),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = scoreSize,
+                        maxLines = 1,
+                    )
+                }
+            }
+        } else {
+            Column(
+                Modifier.padding(horizontal = diameter * 0.1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    group.book.displayTitle(),
+                    color = Color(0xFF1A1A1A),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = titleSize,
+                    lineHeight = titleSize * 1.15f,
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    scoreLabel(group.score),
+                    color = Color(0xFF3A2A1C),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = scoreSize,
+                    maxLines = 1,
+                )
+            }
+        }
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(start = diameter * 0.16f, top = diameter * 0.12f)
+                .size(diameter * 0.22f)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.38f)),
+        )
     }
 }
 

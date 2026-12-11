@@ -19,9 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Surface
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -43,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
@@ -476,6 +481,10 @@ private fun ChoiceDialog(recId: String, state: HomeState, vm: ReadarViewModel) {
     val book = state.books.find { it.id == rec?.bookId }
     AlertDialog(
         onDismissRequest = { vm.dismissChoice(recId) },
+        containerColor = DialogSurface,
+        titleContentColor = DialogInk,
+        textContentColor = DialogInk,
+        tonalElevation = 0.dp,
         title = { Text(alreadyReadLabel(book?.rating)) },
         text = { Text("${book?.displayTitle().orEmpty()}\nלצרף את ההמלצה לארכיון, או להחזיר את הספר לפיד?") },
         confirmButton = { TextButton(onClick = { vm.chooseArchive(recId, returnToFeed = false) }) { Text("צרף לארכיון") } },
@@ -550,6 +559,10 @@ private fun ConfirmDialog(title: String, body: String, onYes: () -> Unit) {
     val vmDismiss = LocalDismiss.current
     AlertDialog(
         onDismissRequest = vmDismiss,
+        containerColor = DialogSurface,
+        titleContentColor = DialogInk,
+        textContentColor = DialogInk,
+        tonalElevation = 0.dp,
         title = { Text(title) },
         text = { Text(body) },
         confirmButton = { TextButton(onClick = onYes) { Text("מחיקה") } },
@@ -557,18 +570,33 @@ private fun ConfirmDialog(title: String, body: String, onYes: () -> Unit) {
     )
 }
 
+private val DialogSurface = Color(0xFFFFFFFF)
+private val DialogInk = Color(0xFF1A1A1A)
+private val dialogProperties = DialogProperties(decorFitsSystemWindows = true, usePlatformDefaultWidth = true)
+
 private val LocalDismiss = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
 
 @Composable
 private fun FormDialog(title: String, content: @Composable () -> Unit) {
     val dismiss = LocalDismiss.current
-    Dialog(onDismissRequest = dismiss) {
-        Card {
+    Dialog(onDismissRequest = dismiss, properties = dialogProperties) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+            shape = RoundedCornerShape(20.dp),
+            color = DialogSurface,
+            contentColor = DialogInk,
+            tonalElevation = 0.dp,
+            shadowElevation = 16.dp,
+        ) {
             Column(
                 Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(title, style = MaterialTheme.typography.titleLarge)
+                Text(title, style = MaterialTheme.typography.titleLarge, color = DialogInk)
                 content()
             }
         }
@@ -577,8 +605,19 @@ private fun FormDialog(title: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun ZoomDialog(title: String, model: Any, onClose: () -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color(0xFFF6F0E6)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(DialogSurface)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .clickable(onClick = onClose),
+            contentAlignment = Alignment.Center,
+        ) {
             AsyncImage(
                 model = model,
                 contentDescription = title,

@@ -170,14 +170,22 @@ data class ThemeOption(
 
 object Themes {
     val options = listOf(
-        ThemeOption("navy", "לילה", 0xFF182F3D, 0xFFF6F0E6, 0xFFFFFBF5, 0xFFC4843A),
-        ThemeOption("cream", "קרם", 0xFF8C5A2B, 0xFFFFF8F0, 0xFFFFFCF7, 0xFFC4843C),
-        ThemeOption("teal", "טורקיז", 0xFF1F6F78, 0xFFF3F7F6, 0xFFF8FCFB, 0xFFD4A054),
-        ThemeOption("forest", "יער", 0xFF2F5D45, 0xFFF4F6F1, 0xFFFBFCF8, 0xFFC4A15A),
-        ThemeOption("rose", "ורד", 0xFF8E4A4A, 0xFFFBF4F2, 0xFFFFF9F8, 0xFFC9894A),
+        ThemeOption("classic", "ספרייה קלאסית", 0xFF1E3A5F, 0xFFFAF6EE, 0xFFFFFFFF, 0xFFC88A2E),
+        ThemeOption("forest", "יער מרווה", 0xFF1B5E4A, 0xFFF2F7F4, 0xFFFFFFFF, 0xFFC96A4B),
+        ThemeOption("sea", "תכלת ים", 0xFF0D5C9F, 0xFFF0F6FC, 0xFFFFFFFF, 0xFF00897B),
+        ThemeOption("plum", "שזיף ולילך", 0xFF5E2B7A, 0xFFF8F4FC, 0xFFFFFFFF, 0xFFC24B76),
+        ThemeOption("sunset", "שקיעה חמה", 0xFFB84A27, 0xFFFDF5EF, 0xFFFFFFFF, 0xFF5C3A21),
     )
 
-    fun byId(id: String): ThemeOption = options.firstOrNull { it.id == id } ?: options.first()
+    fun byId(id: String): ThemeOption {
+        val mapped = when (id) {
+            "navy", "cream" -> "classic"
+            "teal" -> "sea"
+            "rose" -> "plum"
+            else -> id
+        }
+        return options.firstOrNull { it.id == mapped } ?: options.first()
+    }
 }
 
 fun genreColor(genre: String): Long {
@@ -209,46 +217,67 @@ fun layoutBubbles(items: List<Pair<String, Double>>): List<BubbleSlot> {
     val scores = ordered.map { it.second.coerceAtLeast(0.0) }
     val min = scores.min()
     val max = scores.max()
+    val base = when (ordered.size) {
+        1 -> 240f
+        in 2..3 -> 190f
+        in 4..8 -> 156f
+        else -> 108f
+    }
     val radii = scores.map { score ->
-        val t = if (max == min) 0.55f else ((score - min) / (max - min)).toFloat()
-        48f + t * 70f
+        val t = if (max == min) 0.82f else ((score - min) / (max - min)).toFloat()
+        base * (0.62f + 0.38f * t)
     }
     val placed = mutableListOf<BubbleSlot>()
     val golden = 2.39996323f
+    val gap = if (ordered.size <= 8) 28f else 18f
     ordered.forEachIndexed { index, (id, _) ->
         val radius = radii[index]
         if (index == 0) {
             placed += BubbleSlot(id, 0f, 0f, radius)
             return@forEachIndexed
         }
-        var distance = radii[0] + radius + 18f
+        var distance = radii[0] + radius + gap
         var guard = 0
-        while (guard++ < 120) {
+        while (guard++ < 200) {
             val theta = index * golden
             val cx = kotlin.math.cos(theta) * distance
             val cy = kotlin.math.sin(theta) * distance
             val clear = placed.all { other ->
                 val dx = cx - other.cx
                 val dy = cy - other.cy
-                val need = radius + other.radius + 14f
+                val need = radius + other.radius + gap
                 dx * dx + dy * dy >= need * need
             }
             if (clear) {
                 placed += BubbleSlot(id, cx, cy, radius)
                 return@forEachIndexed
             }
-            distance += 16f
+            distance += gap
         }
         placed += BubbleSlot(id, distance, 0f, radius)
     }
     return placed
 }
 
+fun bubblesOverlap(slots: List<BubbleSlot>): Boolean {
+    for (left in slots.indices) {
+        for (right in left + 1 until slots.size) {
+            val a = slots[left]
+            val b = slots[right]
+            val dx = a.cx - b.cx
+            val dy = a.cy - b.cy
+            val need = a.radius + b.radius
+            if (dx * dx + dy * dy < need * need - 0.5f) return true
+        }
+    }
+    return false
+}
+
 fun fitScale(slots: List<BubbleSlot>, width: Float, height: Float): Float {
     if (slots.isEmpty() || width <= 0f || height <= 0f) return 1f
-    val maxX = slots.maxOf { kotlin.math.abs(it.cx) + it.radius + 8f }
-    val maxY = slots.maxOf { kotlin.math.abs(it.cy) + it.radius + 56f }
+    val maxX = slots.maxOf { kotlin.math.abs(it.cx) + it.radius + 6f }
+    val maxY = slots.maxOf { kotlin.math.abs(it.cy) + it.radius + 6f }
     val sx = (width * 0.92f) / (maxX * 2f)
-    val sy = (height * 0.84f) / (maxY * 2f)
-    return minOf(sx, sy).coerceIn(0.2f, 2.2f)
+    val sy = (height * 0.88f) / (maxY * 2f)
+    return minOf(sx, sy).coerceIn(0.35f, 6f)
 }

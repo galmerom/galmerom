@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -115,11 +118,20 @@ private fun ConfirmDialog(path: String, app: ReadarApp, onClose: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0x66000000))
+            .background(Color(0xCC000000))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xFFFFFFFF),
+            contentColor = Color(0xFF1A1A1A),
+            tonalElevation = 0.dp,
+            shadowElevation = 16.dp,
+        ) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("אישור הקלטה", style = MaterialTheme.typography.titleLarge)
                 when (val current = phase) {

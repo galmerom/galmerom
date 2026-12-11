@@ -6,32 +6,41 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.galmerom.readar.domain.ThemeOption
 
+private val Ink = Color(0xFF1A1A1A)
+
+private fun mix(base: Color, tint: Color, amount: Float): Color = Color(
+    red = base.red * (1f - amount) + tint.red * amount,
+    green = base.green * (1f - amount) + tint.green * amount,
+    blue = base.blue * (1f - amount) + tint.blue * amount,
+    alpha = 1f,
+)
+
 @Composable
 fun ReadarTheme(option: ThemeOption, content: @Composable () -> Unit) {
-    val accent = Color(option.accent)
-    val background = Color(option.background)
-    val surface = Color(option.surface)
-    val highlight = Color(option.highlight)
+    val accent = Color(option.accent).copy(alpha = 1f)
+    val background = Color(option.background).copy(alpha = 1f)
+    val surface = Color(option.surface).copy(alpha = 1f)
+    val highlight = Color(option.highlight).copy(alpha = 1f)
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = accent,
             onPrimary = Color.White,
-            primaryContainer = highlight.copy(alpha = 0.28f),
+            primaryContainer = mix(surface, highlight, 0.28f),
             onPrimaryContainer = accent,
             secondary = highlight,
-            onSecondary = Color(0xFF2A2118),
+            onSecondary = Color.White,
             background = background,
-            onBackground = Color(0xFF1C1916),
+            onBackground = Ink,
             surface = surface,
-            onSurface = Color(0xFF1C1916),
-            surfaceVariant = background,
-            onSurfaceVariant = Color(0xFF4A433C),
+            onSurface = Ink,
+            surfaceVariant = mix(surface, background, 0.45f),
+            onSurfaceVariant = Color(0xFF3A3A3A),
             surfaceContainerLowest = surface,
-            surfaceContainerLow = background,
-            surfaceContainer = background,
-            surfaceContainerHigh = highlight.copy(alpha = 0.12f),
-            surfaceContainerHighest = highlight.copy(alpha = 0.2f),
-            outline = accent.copy(alpha = 0.35f),
+            surfaceContainerLow = mix(surface, background, 0.35f),
+            surfaceContainer = mix(surface, background, 0.55f),
+            surfaceContainerHigh = mix(surface, highlight, 0.14f),
+            surfaceContainerHighest = mix(surface, accent, 0.08f),
+            outline = mix(surface, accent, 0.45f),
             error = Color(0xFF9C3B2E),
             onError = Color.White,
         ),

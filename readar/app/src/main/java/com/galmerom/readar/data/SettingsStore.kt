@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.map
 private val Context.store by preferencesDataStore("readar-settings")
 
 data class AppSettings(
-    val themeId: String = "navy",
+    val themeId: String = "classic",
     val fontScale: Float = 1f,
     val weights: Weights = Weights(),
     val lastFeedOpen: Long = 0L,
@@ -33,7 +33,7 @@ class SettingsStore(private val context: Context) {
 
     val flow: Flow<AppSettings> = context.store.data.map { prefs ->
         AppSettings(
-            themeId = prefs[themeKey] ?: "navy",
+            themeId = prefs[themeKey] ?: "classic",
             fontScale = FontScale.clamp(prefs[fontKey] ?: 1f),
             weights = decodeWeights(prefs[weightsKey]),
             lastFeedOpen = prefs[feedKey] ?: 0L,

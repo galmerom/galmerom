@@ -1,6 +1,9 @@
 package com.galmerom.readar.data
 
+import com.galmerom.readar.domain.googleBooksQueryVariants
+import com.galmerom.readar.domain.normalizeCoverUrl
 import com.galmerom.readar.domain.normalizeTitle
+import com.galmerom.readar.domain.openLibraryCoverUrl
 import com.galmerom.readar.domain.preferGenre
 import com.galmerom.readar.domain.titleHintFromLink
 import java.net.HttpURLConnection
@@ -21,17 +24,32 @@ class BookLookup {
     fun search(query: String): List<BookHit> {
         val trimmed = query.trim()
         if (trimmed.length < 2) return emptyList()
-        val google = runCatching { googleBooks(trimmed) }.getOrDefault(emptyList())
-        if (google.isNotEmpty()) return google
-        return runCatching { openLibrary(trimmed) }.getOrDefault(emptyList())
+        for (variant in googleBooksQueryVariants(trimmed, "")) {
+            val hits = runCatching { googleBooks(variant) }.getOrDefault(emptyList())
+            if (hits.isNotEmpty()) return hits
+        }
+        return runCatching { openLibrary(trimmed, "") }.getOrDefault(emptyList())
     }
 
     fun enrich(title: String, author: String, spokenGenre: String): BookHit? {
-        val query = listOf(title, author).filter { it.isNotBlank() }.joinToString(" ")
-        val hit = search(query).firstOrNull() ?: return null
+        var fallback: BookHit? = null
+        for (variant in googleBooksQueryVariants(title, author)) {
+            val hits = runCatching { googleBooks(variant) }.getOrDefault(emptyList())
+            if (fallback == null) fallback = hits.firstOrNull()
+            val covered = hits.firstOrNull { !it.coverUrl.isNullOrBlank() }
+            if (covered != null) return decorate(covered, title, spokenGenre)
+        }
+        val library = runCatching { openLibrary(title, author) }.getOrDefault(emptyList())
+        val covered = library.firstOrNull { !it.coverUrl.isNullOrBlank() }
+        return decorate(covered ?: library.firstOrNull() ?: fallback ?: return null, title, spokenGenre)
+    }
+
+    private fun decorate(hit: BookHit, spokenTitle: String, spokenGenre: String): BookHit {
         val extras = buildList {
             addAll(hit.extraTitles)
-            if (normalizeTitle(title).isNotBlank() && normalizeTitle(title) != normalizeTitle(hit.title)) add(title)
+            if (normalizeTitle(spokenTitle).isNotBlank() && normalizeTitle(spokenTitle) != normalizeTitle(hit.title)) {
+                add(spokenTitle)
+            }
         }
         return hit.copy(genre = preferGenre(spokenGenre, hit.genre), extraTitles = extras)
     }
@@ -60,9 +78,7 @@ class BookLookup {
                     categories.optString(0).substringAfterLast("/").trim()
                 }
                 val images = info.optJSONObject("imageLinks")
-                val cover = https(images?.optString("thumbnail").orEmpty().ifBlank {
-                    images?.optString("smallThumbnail").orEmpty()
-                })
+                val cover = bestCover(images)
                 val subtitle = info.optString("subtitle").trim()
                 add(
                     BookHit(
@@ -78,9 +94,15 @@ class BookLookup {
         }
     }
 
-    private fun openLibrary(query: String): List<BookHit> {
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val body = get("https://openlibrary.org/search.json?q=$encoded&limit=5")
+    private fun openLibrary(title: String, author: String): List<BookHit> {
+        val titleQuery = URLEncoder.encode(title.ifBlank { author }, "UTF-8")
+        val authorQuery = URLEncoder.encode(author, "UTF-8")
+        val url = if (author.isBlank()) {
+            "https://openlibrary.org/search.json?title=$titleQuery&limit=5"
+        } else {
+            "https://openlibrary.org/search.json?title=$titleQuery&author=$authorQuery&limit=5"
+        }
+        val body = get(url)
         val docs = JSONObject(body).optJSONArray("docs") ?: return emptyList()
         return buildList {
             for (index in 0 until docs.length()) {
@@ -91,9 +113,7 @@ class BookLookup {
                 val author = if (authors == null || authors.length() == 0) "" else authors.optString(0)
                 val subjects = doc.optJSONArray("subject")
                 val genre = if (subjects == null || subjects.length() == 0) "" else subjects.optString(0)
-                val cover = doc.optInt("cover_i", 0).takeIf { it > 0 }?.let {
-                    "https://covers.openlibrary.org/b/id/$it-L.jpg"
-                }
+                val cover = openLibraryCoverUrl(doc.optInt("cover_i", 0))
                 add(
                     BookHit(
                         title = title,
@@ -125,7 +145,7 @@ class BookLookup {
             instanceFollowRedirects = true
             connectTimeout = 8_000
             readTimeout = 8_000
-            setRequestProperty("User-Agent", "Readar/1.0 (com.galmerom.readar)")
+            setRequestProperty("User-Agent", "Readar/1.0.1 (com.galmerom.readar)")
             setRequestProperty("Accept", "application/json,text/html;q=0.8")
         }
         try {
@@ -139,9 +159,9 @@ class BookLookup {
         }
     }
 
-    private fun https(url: String): String? {
-        val trimmed = url.trim()
-        if (trimmed.isBlank()) return null
-        return trimmed.replace("http://", "https://").replace("&edge=curl", "").replace("zoom=1", "zoom=2")
+    private fun bestCover(images: JSONObject?): String? {
+        if (images == null) return null
+        val keys = listOf("extraLarge", "large", "medium", "thumbnail", "small", "smallThumbnail")
+        return keys.firstNotNullOfOrNull { key -> normalizeCoverUrl(images.optString(key)) }
     }
 }

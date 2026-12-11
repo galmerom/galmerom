@@ -5,6 +5,8 @@ import androidx.room.Room
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import java.io.File
+import okhttp3.OkHttpClient
 import com.galmerom.readar.data.BookLookup
 import com.galmerom.readar.data.GeminiGateway
 import com.galmerom.readar.data.ReadarRepository
@@ -43,6 +45,20 @@ class ReadarApp : Application(), SingletonImageLoader.Factory {
         SyncKick.kick(this)
     }
 
-    override fun newImageLoader(context: coil3.PlatformContext): ImageLoader =
-        ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory()) }.build()
+    override fun newImageLoader(context: coil3.PlatformContext): ImageLoader {
+        val cacheDir = File(cacheDir, "coil-http").apply { mkdirs() }
+        val http = OkHttpClient.Builder()
+            .cache(okhttp3.Cache(cacheDir, 50L * 1024L * 1024L))
+            .addInterceptor { chain ->
+                chain.proceed(
+                    chain.request().newBuilder()
+                        .header("User-Agent", "Readar/1.0.1 (com.galmerom.readar)")
+                        .build(),
+                )
+            }
+            .build()
+        return ImageLoader.Builder(context)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
+            .build()
+    }
 }

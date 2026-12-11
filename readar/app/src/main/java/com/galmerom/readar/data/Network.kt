@@ -12,6 +12,9 @@ fun Context.isOnline(): Boolean {
 }
 
 fun hebrewError(error: Throwable?, fallback: String): String {
+    generateSequence(error) { it.cause }.forEach { cause ->
+        if (cause is TranscriptionException) return cause.message ?: fallback
+    }
     val message = generateSequence(error) { it.cause }.joinToString(" ") { it.message.orEmpty() }
     return when {
         message.contains("PERMISSION_DENIED", ignoreCase = true) ->
