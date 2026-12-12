@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +27,8 @@ import com.galmerom.karmielnow.data.TrucksRepository
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.Truck
 import com.galmerom.karmielnow.domain.asPlace
+import com.galmerom.karmielnow.domain.applyHeartsOnly
+import com.galmerom.karmielnow.domain.applyOnlyNew
 import com.galmerom.karmielnow.domain.splitNew
 import com.galmerom.karmielnow.domain.menuIsProcessing
 import com.galmerom.karmielnow.domain.truckIsNew
@@ -137,15 +138,19 @@ fun TrucksScreen(
     }
     var kind by rememberSaveable { mutableStateOf("all") }
     var openOnly by rememberSaveable { mutableStateOf(false) }
+    var onlyNew by rememberSaveable { mutableStateOf(false) }
+    var heartsOnly by rememberSaveable { mutableStateOf(false) }
     var map by rememberSaveable { mutableStateOf(false) }
+    val hearts = rememberFeedHearts("trucks")
     val radiusKm = state.radiusKm
-    val shown = trucksForScreen(
+    val listed = trucksForScreen(
         state.trucks,
         now,
         kind = if (kind == "all") null else kind,
         openOnly = openOnly,
         maxKm = truckRadiusKm(radiusKm),
     )
+    val shown = applyHeartsOnly(applyOnlyNew(listed, onlyNew, { it.firstSeen }, dotFloor), heartsOnly, hearts.ids) { it.id }
     val truck = shown.firstOrNull { it.id == selected }
         ?: state.trucks.firstOrNull { it.id == selected && selected.isNotEmpty() }
     if (truck != null) {
@@ -177,6 +182,8 @@ fun TrucksScreen(
                     listOf("all" to "הכל", "food_truck" to "פודטראקים", "coffee_cart" to "עגלות קפה"),
                 ) { kind = it }
                 FilterChipToggle("פתוח עכשיו", openOnly) { openOnly = !openOnly }
+                FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
+                FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
                 FilterMenu(
                     "מרחק",
                     radiusKm.toString(),
@@ -188,10 +195,19 @@ fun TrucksScreen(
             }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.loading && shown.isEmpty()) EmptyNote("טוען…")
-            if (!state.loading && shown.isEmpty()) EmptyNote("אין פודטראקים ברשימה.")
+            if (!state.loading && shown.isEmpty()) {
+                EmptyNote(
+                    when {
+                        heartsOnly -> "אין לבבות בסינון הזה."
+                        onlyNew -> "אין פודטראקים חדשים."
+                        else -> "אין פודטראקים ברשימה."
+                    },
+                )
+            }
+            hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             val (freshTrucks, restTrucks) = splitNew(shown, { it.firstSeen }, dotFloor)
             val freshSorted = freshTrucks.sortedByDescending { it.firstSeen ?: 0L }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ScrollableFeed(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (freshSorted.isNotEmpty()) {
                     item(key = "new-header") { NewSectionHeader() }
                     items(freshSorted, key = { "new-${it.id}" }) { item ->
@@ -203,6 +219,8 @@ fun TrucksScreen(
                             email = email,
                             uploadProgress = state.uploadLabel,
                             photos = viewModel,
+                            hearted = item.id in hearts.ids,
+                            onHeart = { hearts.toggle(item.id) },
                             onClick = { selected = item.id },
                         )
                     }
@@ -217,6 +235,8 @@ fun TrucksScreen(
                         email = email,
                         uploadProgress = state.uploadLabel,
                         photos = viewModel,
+                        hearted = item.id in hearts.ids,
+                        onHeart = { hearts.toggle(item.id) },
                         onClick = { selected = item.id },
                     )
                 }

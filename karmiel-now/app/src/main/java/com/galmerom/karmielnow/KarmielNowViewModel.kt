@@ -271,6 +271,13 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
         syncYnetTopic(enabled)
     }
 
+    fun rememberNewEvents(freshIds: Set<String>, liveIds: Set<String>) {
+        val current = _state.value.settings.seenNewEventIds.toSet()
+        val next = (current + freshIds).intersect(liveIds)
+        if (next == current) return
+        updateSettings { it.copy(seenNewEventIds = next.sorted()) }
+    }
+
     fun markOpened(screen: String): Long {
         val settings = _state.value.settings
         val previous = maxOf(settings.openedAt[screen] ?: 0L, settings.installTime)

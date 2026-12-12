@@ -56,7 +56,10 @@ fun homeIconRows(): List<List<MenuEntry>> = listOf(
         MenuEntry("medicines", "תרופות"),
         MenuEntry("doctors", "חיפוש רופא"),
     ),
-    listOf(MenuEntry("shabbat", "פתוח בשבת")),
+    listOf(
+        MenuEntry("shabbat", "פתוח בשבת"),
+        MenuEntry("info-protocols", "פרוטוקולים"),
+    ),
 )
 
 /** «לאן יוצאים». חוגים is only here, as the seventh icon. */

@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -159,6 +161,7 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
         if (card != null) {
             AlertDialog(
                 onDismissRequest = { ask = null },
+                containerColor = androidx.compose.ui.graphics.Color.White,
                 title = { Text(card.labelHe.ifBlank { "כרטיס" }) },
                 text = {
                     Column {
@@ -195,6 +198,7 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
         cardMessage?.let { text ->
             AlertDialog(
                 onDismissRequest = { cardMessage = null },
+                containerColor = androidx.compose.ui.graphics.Color.White,
                 title = { Text("כרטיס") },
                 text = { Text(text) },
                 confirmButton = { TextButton(onClick = { cardMessage = null }) { Text("סגור") } },
@@ -202,21 +206,23 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
         }
         val chain = chosen
         if (chain != null) {
-            Text(chain.nameHe, style = MaterialTheme.typography.headlineSmall)
-            TextButton(onClick = { chosen = null }) { Text("זו לא הרשת, תקן") }
-            if (chain.benefits.isEmpty()) Text("לא מצאתי הטבה ידועה ברשת הזאת")
-            chain.benefits.groupBy { it.clubHe.ifBlank { it.club } }.forEach { (club, rows) ->
-                Text(club, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                rows.forEach { benefit ->
-                    val bits = listOfNotNull(
-                        benefit.formHe.ifBlank { null },
-                        benefit.discountPct?.let { "עד ${it.toInt()}%" },
-                        benefit.limits,
-                        benefit.onlineHe,
-                        benefit.validUntil,
-                    )
-                    Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
-                    benefit.url?.let { url -> TextButton(onClick = { openHttp(context, url) }) { Text("לפרטים") } }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                Text(chain.nameHe, style = MaterialTheme.typography.headlineSmall)
+                TextButton(onClick = { chosen = null }) { Text("זו לא הרשת, תקן") }
+                if (chain.benefits.isEmpty()) Text("לא מצאתי הטבה ידועה ברשת הזאת")
+                chain.benefits.groupBy { it.clubHe.ifBlank { it.club } }.forEach { (club, rows) ->
+                    Text(club, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                    rows.forEach { benefit ->
+                        val bits = listOfNotNull(
+                            benefit.formHe.ifBlank { null },
+                            benefit.discountPct?.let { "עד ${it.toInt()}%" },
+                            benefit.limits,
+                            benefit.onlineHe,
+                            benefit.validUntil,
+                        )
+                        Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
+                        benefit.url?.let { url -> TextButton(onClick = { openHttp(context, url) }) { Text("לפרטים") } }
+                    }
                 }
             }
         } else {

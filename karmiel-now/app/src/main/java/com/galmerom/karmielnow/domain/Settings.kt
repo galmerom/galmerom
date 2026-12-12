@@ -25,6 +25,7 @@ data class AppSettings(
     val yardStreet: String = "",
     val medRequestId: String = "",
     val docRequestId: String = "",
+    val seenNewEventIds: List<String> = emptyList(),
 ) {
     fun sanitized(): AppSettings = copy(
         themeId = ThemeId.fromId(themeId).id,

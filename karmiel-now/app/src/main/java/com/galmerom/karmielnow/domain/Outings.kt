@@ -279,7 +279,7 @@ fun filterOutings(
     }
 }
 
-fun toursForScreen(items: List<Outing>, region: String, query: String, now: Long): List<Outing> {
+fun toursForScreen(items: List<Outing>, region: String, query: String, now: Long, hideFull: Boolean = false): List<Outing> {
     val needle = query.trim()
     return mergeDuplicateTours(items).mapNotNull { item ->
         val known = tourSlots(item)
@@ -291,10 +291,67 @@ fun toursForScreen(items: List<Outing>, region: String, query: String, now: Long
         }
     }.filter { item ->
         stillCurrent(item.expireAt, now) &&
+            (!hideFull || !item.full) &&
             (region.isEmpty() || item.region == region) &&
             (needle.isEmpty() || item.name.contains(needle, ignoreCase = true))
     }.sortedWith(compareBy<Outing> { if (it.startAt > 0L) it.startAt else Long.MAX_VALUE }.thenBy { it.name })
 }
+
+private val MOTOR_WORDS = listOf("רייזר", "ג'יפ", "ג׳יפ", "גיפ", "טרקטורון", "razor", "jeep", "atv", "utv", "quad")
+private val MIXED_WORDS = listOf(
+    "קארטינג", "פיינטבול", "אטרקצ", "באגי", "סירה", "שייט", "אופני", "סוס",
+    "סנפלינג", "זיפ", "חבל", "לייזר", "בריכה", "קאנו", "קיאק",
+)
+
+/**
+ * Pure razors, jeeps, and ATVs. Flying ATVs, paramotors, and mixed complexes stay visible.
+ */
+private fun foldFinalLetters(text: String): String = buildString {
+    text.forEach { ch ->
+        append(
+            when (ch) {
+                'ך' -> 'כ'
+                'ם' -> 'מ'
+                'ן' -> 'נ'
+                'ף' -> 'פ'
+                'ץ' -> 'צ'
+                else -> ch
+            },
+        )
+    }
+}
+
+fun isPureMotorizedAttraction(typeLabel: String): Boolean {
+    val raw = typeLabel.trim()
+    if (raw.isEmpty()) return false
+    val folded = foldFinalLetters(raw.lowercase())
+        .replace(foldFinalLetters("טרקטורון מעופף"), " ")
+        .replace(foldFinalLetters("פראמוטור"), " ")
+        .replace("paramotor", " ")
+        .replace("paratrike", " ")
+    if (MOTOR_WORDS.none { folded.contains(foldFinalLetters(it)) }) return false
+    if (MIXED_WORDS.any { folded.contains(foldFinalLetters(it)) }) return false
+    if (folded.contains("+") || folded.contains("/")) return false
+    return true
+}
+
+fun hidePureMotorized(items: List<Outing>, hide: Boolean): List<Outing> =
+    if (!hide) items else items.filter { !isPureMotorizedAttraction(it.typeLabel) }
+
+fun tourMoments(item: Outing): List<Long> {
+    val slots = tourSlots(item).map { it.at }.filter { it > 0L }
+    return if (slots.isNotEmpty()) slots else listOf(item.startAt).filter { it > 0L }
+}
+
+fun tourInDateRange(item: Outing, from: Long?, to: Long?): Boolean {
+    if (from == null && to == null) return true
+    val moments = tourMoments(item)
+    if (moments.isEmpty()) return false
+    return moments.any { dayInRange(it, from, to) }
+}
+
+fun filterByDateRange(items: List<Outing>, from: Long?, to: Long?): List<Outing> =
+    if (from == null && to == null) items else items.filter { tourInDateRange(it, from, to) }
 
 fun countFresh(items: List<Outing>, floor: Long): Int =
     items.count { (it.firstSeenAt ?: 0L) > floor }

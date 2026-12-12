@@ -9,14 +9,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.galmerom.karmielnow.data.DealsRepository
 import com.galmerom.karmielnow.data.MenuUploadRepository
 import com.galmerom.karmielnow.data.PlacesRepository
 import com.galmerom.karmielnow.data.RatingsRepository
@@ -67,12 +69,14 @@ data class FoodState(
     val pendingPlaces: Set<String> = emptySet(),
     val uploadLabel: String? = null,
     val reviews: List<com.galmerom.karmielnow.domain.Review> = emptyList(),
+    val deals: List<com.galmerom.karmielnow.domain.DealChain> = emptyList(),
 )
 
 class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
     private val placesRepo = PlacesRepository()
     private val ratingsRepo = RatingsRepository()
     private val reviewsRepo = com.galmerom.karmielnow.data.ReviewsRepository()
+    private val dealsRepo = DealsRepository()
     private val menuRepo = MenuUploadRepository()
     private val photoCache = mutableMapOf<String, ByteArray>()
     private val _state = MutableStateFlow(FoodState(loading = true))
@@ -84,12 +88,14 @@ class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
             val places = placesRepo.load()
             val ratings = ratingsRepo.load()
             val reviews = reviewsRepo.load()
+            val deals = dealsRepo.load()
             val pending = menuRepo.pendingPlaceIds()
             _state.update {
                 it.copy(
                     places = places ?: it.places,
                     ratings = ratings ?: it.ratings,
                     reviews = reviews ?: it.reviews,
+                    deals = deals?.chains ?: it.deals,
                     pendingPlaces = pending ?: it.pendingPlaces,
                     loading = false,
                     error = if (places == null && ratings == null && it.places.isEmpty()) "לא הצלחתי לטעון מקומות." else null,
@@ -155,10 +161,21 @@ class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
         return bytes
     }
 
+    fun clearError() {
+        _state.update { it.copy(error = null) }
+    }
+
     fun saveReview(review: com.galmerom.karmielnow.domain.Review, images: List<ByteArray>, remove: List<Int>, isNew: Boolean) {
+        _state.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
-            runCatching { reviewsRepo.save(review, images, remove, isNew) }
-            refresh()
+            val failed = try {
+                reviewsRepo.save(review, images, remove, isNew)
+                null
+            } catch (_: Exception) {
+                "שמירת הביקורת נכשלה. נסו שוב."
+            }
+            _state.update { it.copy(saving = false, error = failed) }
+            if (failed == null) refresh()
         }
     }
 
@@ -200,8 +217,14 @@ fun FoodScreen(
     var selected by rememberSaveable { mutableStateOf("") }
     var ratingFor by rememberSaveable { mutableStateOf("") }
     var googleSort by rememberSaveable { mutableStateOf(true) }
+    var dealsOnly by rememberSaveable { mutableStateOf(false) }
+    var onlyNew by rememberSaveable { mutableStateOf(false) }
+    var heartsOnly by rememberSaveable { mutableStateOf(false) }
     var sheetFor by rememberSaveable { mutableStateOf("") }
     var editDish by rememberSaveable { mutableStateOf("") }
+    var saveRequested by rememberSaveable { mutableStateOf(false) }
+    var dealFor by remember { mutableStateOf(emptyList<com.galmerom.karmielnow.domain.DealChain>()) }
+    val hearts = rememberFeedHearts("food")
     androidx.compose.runtime.LaunchedEffect(refreshTick) {
         if (!refreshTick) viewModel.refresh()
     }
@@ -216,11 +239,17 @@ fun FoodScreen(
     val needle = query.trim()
     val nameMatch = if (needle.isEmpty()) null else bestPlaceNameMatch(base, needle)
     val searched = if (needle.isEmpty()) base else base.filter { matchingDishes(it, needle).isNotEmpty() }
-    val shown = if (googleSort) {
+    val ranked = if (googleSort) {
         sortByGoogle(searched, openFirst = !openOnly, now = now)
     } else {
         sortByFamily(searched, family, openFirst = !openOnly, now = now)
     }
+    val withDeals = if (!dealsOnly) ranked else ranked.filter { com.galmerom.karmielnow.domain.chainsForPlace(it, state.deals).isNotEmpty() }
+    val shown = com.galmerom.karmielnow.domain.applyHeartsOnly(
+        com.galmerom.karmielnow.domain.applyOnlyNew(withDeals, onlyNew, { it.firstSeenAt }, dotFloor),
+        heartsOnly,
+        hearts.ids,
+    ) { it.id }
     val place = state.places.firstOrNull { it.id == selected && selected.isNotEmpty() }
     if (place != null) {
         androidx.activity.compose.BackHandler { selected = "" }
@@ -237,6 +266,10 @@ fun FoodScreen(
             viewModel = viewModel,
             reviews = state.reviews.filter { it.placeId == place.id },
             onDish = { dish -> editDish = dish; ratingFor = place.id },
+            onReviews = { sheetFor = place.id },
+            saving = state.saving,
+            dealChains = com.galmerom.karmielnow.domain.chainsForPlace(place, state.deals),
+            onDeals = { dealFor = com.galmerom.karmielnow.domain.chainsForPlace(place, state.deals) },
         )
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -251,6 +284,9 @@ fun FoodScreen(
                 FilterChipToggle("הצג ברים", bars) { bars = !bars }
                 FilterChipToggle("פתוח עכשיו", openOnly) { openOnly = !openOnly }
                 FilterChipToggle("יש הזמנה אונליין", onlineOnly) { onlineOnly = !onlineOnly }
+                FilterChipToggle("עם הטבות", dealsOnly) { dealsOnly = !dealsOnly }
+                FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
+                FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
                 FilterMenu(
                     "מיון",
                     if (googleSort) "google" else "ours",
@@ -271,12 +307,21 @@ fun FoodScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (!state.loading && shown.isEmpty() && nameMatch == null) {
-                EmptyNote(if (openOnly) "אין מקומות פתוחים עכשיו." else "אין מקומות להצגה.")
+                EmptyNote(
+                    when {
+                        heartsOnly -> "אין לבבות בסינון הזה."
+                        onlyNew -> "אין מקומות חדשים."
+                        dealsOnly -> "אין מסעדות עם הטבות."
+                        openOnly -> "אין מקומות פתוחים עכשיו."
+                        else -> "אין מקומות להצגה."
+                    },
+                )
             }
             val (freshPlaces, restPlaces) = splitNew(shown, { it.firstSeenAt }, dotFloor)
             val freshSorted = freshPlaces.sortedByDescending { it.firstSeenAt ?: 0L }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ScrollableFeed(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val matchedPlace = nameMatch
                 if (matchedPlace != null) {
                     item(key = "name-match") {
@@ -307,6 +352,10 @@ fun FoodScreen(
                                 state.ratings.count { it.placeId == item.id },
                             onReviews = { sheetFor = item.id },
                             onWrite = { ratingFor = item.id; editDish = "" },
+                            hearted = item.id in hearts.ids,
+                            onHeart = { hearts.toggle(item.id) },
+                            dealChains = com.galmerom.karmielnow.domain.chainsForPlace(item, state.deals),
+                            onDeals = { dealFor = com.galmerom.karmielnow.domain.chainsForPlace(item, state.deals) },
                         ) { selected = item.id }
                     }
                     item(key = "new-end") { NewSectionEnd() }
@@ -325,8 +374,24 @@ fun FoodScreen(
                             state.ratings.count { it.placeId == item.id },
                         onReviews = { sheetFor = item.id },
                         onWrite = { ratingFor = item.id; editDish = "" },
+                        hearted = item.id in hearts.ids,
+                        onHeart = { hearts.toggle(item.id) },
+                        dealChains = com.galmerom.karmielnow.domain.chainsForPlace(item, state.deals),
+                        onDeals = { dealFor = com.galmerom.karmielnow.domain.chainsForPlace(item, state.deals) },
                     ) { selected = item.id }
                 }
+            }
+        }
+    }
+    LaunchedEffect(ratingFor) {
+        if (ratingFor.isNotEmpty()) viewModel.clearError()
+    }
+    LaunchedEffect(state.saving, state.error, saveRequested) {
+        if (saveRequested && !state.saving) {
+            saveRequested = false
+            if (state.error == null) {
+                ratingFor = ""
+                editDish = ""
             }
         }
     }
@@ -337,13 +402,20 @@ fun FoodScreen(
             presetDish = editDish,
             authorUid = uid,
             authorName = com.galmerom.karmielnow.domain.reviewAuthorName(displayName, email),
-            onDismiss = { ratingFor = "" },
-            onSave = { review, images ->
-                viewModel.saveReview(review, images, emptyList(), true)
+            saving = state.saving,
+            externalError = state.error,
+            onDismiss = {
                 ratingFor = ""
+                saveRequested = false
+                viewModel.clearError()
+            },
+            onSave = { review, images ->
+                saveRequested = true
+                viewModel.saveReview(review, images, emptyList(), true)
             },
         )
     }
+    if (dealFor.isNotEmpty()) DealBenefitsDialog(dealFor) { dealFor = emptyList() }
     val sheetPlace = state.places.firstOrNull { it.id == sheetFor }
     if (sheetPlace != null) {
         ReviewsSheet(
@@ -372,10 +444,20 @@ fun PlaceRow(
     reviewCount: Int = 0,
     onReviews: () -> Unit = {},
     onWrite: () -> Unit = {},
+    hearted: Boolean = false,
+    onHeart: () -> Unit = {},
+    dealChains: List<com.galmerom.karmielnow.domain.DealChain> = emptyList(),
+    onDeals: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     FeedCard(highlighted = false, onClick = onClick) {
-        Text(place.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(place.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            HeartToggle(hearted, onHeart)
+            if (dealChains.isNotEmpty()) {
+                TextButton(onClick = onDeals) { Text("הטבות") }
+            }
+        }
         if (place.town.isNotBlank()) {
             Text(place.town, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }

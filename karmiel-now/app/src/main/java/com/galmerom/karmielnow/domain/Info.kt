@@ -262,6 +262,7 @@ data class Protocol(
     val headline: String = "",
     val bullets: List<String> = emptyList(),
     val fileUrl: String = "",
+    val transcriptUrl: String = "",
     val meetingAt: Long = 0L,
     val expireAt: Long? = null,
     val firstSeenAt: Long? = null,
@@ -346,12 +347,22 @@ fun parseProtocol(id: String, raw: Map<String, Any?>): Protocol? {
         headline = asString(raw["headline_line2"]).orEmpty(),
         bullets = asStringList(raw["summary_bullets"]),
         fileUrl = summaryFile.ifBlank { files.firstOrNull().orEmpty() },
+        transcriptUrl = asString(raw["transcript_url"]).orEmpty(),
         meetingAt = epochMillis(raw["meeting_at"]) ?: 0L,
         expireAt = epochMillis(raw["expire_at"]),
         firstSeenAt = epochMillis(raw["first_seen_at"]),
     )
 }
 
+/** Short protocol first, full transcript second. A lone file is always the short protocol. */
+fun protocolLinks(item: Protocol): List<Pair<String, String>> {
+    val links = mutableListOf<Pair<String, String>>()
+    if (item.fileUrl.isNotBlank()) links += "לפרוטוקול הקצר" to item.fileUrl
+    if (item.transcriptUrl.isNotBlank()) links += "לתמלול המלא" to item.transcriptUrl
+    return links
+}
+
+/** One list, newest meeting first. There is no separate "חדש" section. */
 fun protocolsForScreen(items: List<Protocol>, body: String, query: String, now: Long): List<Protocol> {
     val needle = query.trim()
     return items.filter { item ->

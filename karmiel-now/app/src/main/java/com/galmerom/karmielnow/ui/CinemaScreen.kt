@@ -33,6 +33,7 @@ import com.galmerom.karmielnow.UiState
 import com.galmerom.karmielnow.domain.FilmCard
 import com.galmerom.karmielnow.domain.cinemaLabel
 import com.galmerom.karmielnow.domain.formatEventWhen
+import com.galmerom.karmielnow.domain.applyHeartsOnly
 import com.galmerom.karmielnow.domain.groupFilms
 import com.galmerom.karmielnow.domain.splitFilmSections
 import com.galmerom.karmielnow.domain.screeningFlags
@@ -42,9 +43,12 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
     var todayOnly by remember { mutableStateOf(true) }
     var byFilm by remember { mutableStateOf(true) }
     var outside by remember { mutableStateOf(false) }
+    var showKids by remember { mutableStateOf(false) }
+    var heartsOnly by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
-    val cards = groupFilms(state.cinema, now, todayOnly, outside)
+    val hearts = rememberFeedHearts("cinema")
+    val cards = applyHeartsOnly(groupFilms(state.cinema, now, todayOnly, outside), heartsOnly, hearts.ids) { it.filmKey }
     val (regular, special, kids) = splitFilmSections(cards)
     val listState = rememberLazyListState()
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
@@ -52,7 +56,10 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
             TextButton(onClick = { todayOnly = !todayOnly }) { Text(if (todayOnly) "היום" else "השבוע") }
             TextButton(onClick = { byFilm = !byFilm }) { Text(if (byFilm) "לפי סרט" else "לפי יום") }
             TextButton(onClick = { outside = !outside }) { Text(if (outside) "✓ מחוץ לכרמיאל" else "סרטים מחוץ לכרמיאל") }
+            FilterChipToggle("סרטי ילדים", showKids) { showKids = !showKids }
+            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
         }
+        hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Box(Modifier.weight(1f)) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             items(regular, key = { it.filmKey }) { card ->
@@ -65,6 +72,8 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
                     onSynopsis = {
                         expanded = if (card.filmKey in expanded) expanded - card.filmKey else expanded + card.filmKey
                     },
+                    hearted = card.filmKey in hearts.ids,
+                    onHeart = { hearts.toggle(card.filmKey) },
                 ) { card.posterUrl?.let { zoom = it } }
             }
             if (special.isNotEmpty()) {
@@ -81,12 +90,14 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
                     onSynopsis = {
                         expanded = if (rowKey in expanded) expanded - rowKey else expanded + rowKey
                     },
+                    hearted = card.filmKey in hearts.ids,
+                    onHeart = { hearts.toggle(card.filmKey) },
                 ) { card.posterUrl?.let { zoom = it } }
             }
-            if (kids.isNotEmpty()) {
+            if (showKids && kids.isNotEmpty()) {
                 item { Text("סרטי ילדים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 8.dp)) }
             }
-            items(kids, key = { "k:${it.filmKey}" }) { card ->
+            if (showKids) items(kids, key = { "k:${it.filmKey}" }) { card ->
                 val rowKey = "k:${card.filmKey}"
                 FilmRow(
                     card,
@@ -97,6 +108,8 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
                     onSynopsis = {
                         expanded = if (rowKey in expanded) expanded - rowKey else expanded + rowKey
                     },
+                    hearted = card.filmKey in hearts.ids,
+                    onHeart = { hearts.toggle(card.filmKey) },
                 ) { card.posterUrl?.let { zoom = it } }
             }
         }
@@ -114,10 +127,13 @@ private fun FilmRow(
     state: UiState,
     expanded: Boolean,
     onSynopsis: () -> Unit,
+    hearted: Boolean = false,
+    onHeart: () -> Unit = {},
     onPoster: () -> Unit,
 ) {
     val fresh = state.cinema.any { (it.filmKey ?: it.title) == card.filmKey && (it.firstSeenAt ?: 0L) > dotFloor }
     FeedCard(false, null) {
+        HeartToggle(hearted, onHeart)
         if (fresh) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             if (!card.posterUrl.isNullOrBlank()) {

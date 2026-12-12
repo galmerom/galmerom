@@ -107,6 +107,10 @@ data class FilmCard(
     val trailerIsSearch: Boolean = false,
 )
 
+/** Kids films stay hidden until the «סרטי ילדים» chip is on. */
+fun filmsForScreen(cards: List<FilmCard>, showKids: Boolean): List<FilmCard> =
+    if (showKids) cards else cards.filter { !it.kids }
+
 fun splitFilmSections(cards: List<FilmCard>): Triple<List<FilmCard>, List<FilmCard>, List<FilmCard>> {
     val kids = cards.filter { it.kids }
     val special = cards.filter { it.special && !it.kids }

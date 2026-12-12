@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -19,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.domain.Course
+import com.galmerom.karmielnow.domain.applyHeartsOnly
+import com.galmerom.karmielnow.domain.applyOnlyNew
 import com.galmerom.karmielnow.domain.coursesForScreen
 import com.galmerom.karmielnow.domain.splitNew
 
@@ -44,6 +45,9 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
     var city by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var mixed by remember { mutableStateOf(false) }
+    var onlyNew by remember { mutableStateOf(false) }
+    var heartsOnly by remember { mutableStateOf(false) }
+    val hearts = rememberFeedHearts("courses")
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         val source = items
         if (source == null) {
@@ -64,26 +68,46 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
             FilterMenu("בוקר או ערב", time, TIMES) { time = it }
             FilterMenu("מקום", city, CITIES) { city = it }
             FilterChipToggle("הצג גם קבוצות מעורבות עם נוער", mixed) { mixed = !mixed }
+            FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
+            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
         }
+        hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val now = System.currentTimeMillis()
-        val shown = coursesForScreen(source, category, day, time, city, query, mixed, now)
-        if (shown.isEmpty()) EmptyNote("לא נמצאו תוצאות")
+        val shown = applyHeartsOnly(
+            applyOnlyNew(coursesForScreen(source, category, day, time, city, query, mixed, now), onlyNew, { it.firstSeenAt }, dotFloor),
+            heartsOnly,
+            hearts.ids,
+        ) { it.id }
+        if (shown.isEmpty()) {
+            EmptyNote(
+                when {
+                    heartsOnly -> "אין לבבות בסינון הזה."
+                    onlyNew -> "אין חוגים חדשים."
+                    else -> "לא נמצאו תוצאות"
+                },
+            )
+        }
         val (freshRaw, rest) = splitNew(shown, { it.firstSeenAt }, dotFloor)
         val fresh = freshRaw.sortedByDescending { it.firstSeenAt ?: 0L }
-        LazyColumn(Modifier.weight(1f)) {
+        ScrollableFeed(Modifier.weight(1f)) {
             if (fresh.isNotEmpty()) {
                 item(key = "new-header") { NewSectionHeader() }
-                items(fresh, key = { "new-${it.id}" }) { course -> CourseCard(course, true) { openHttp(context, course.sourceUrl) } }
+                items(fresh, key = { "new-${it.id}" }) { course ->
+                    CourseCard(course, true, course.id in hearts.ids, { hearts.toggle(course.id) }) { openHttp(context, course.sourceUrl) }
+                }
                 item(key = "new-end") { NewSectionEnd() }
             }
-            items(rest, key = { it.id }) { course -> CourseCard(course, false) { openHttp(context, course.sourceUrl) } }
+            items(rest, key = { it.id }) { course ->
+                CourseCard(course, false, course.id in hearts.ids, { hearts.toggle(course.id) }) { openHttp(context, course.sourceUrl) }
+            }
         }
     }
 }
 
 @Composable
-private fun CourseCard(course: Course, isNew: Boolean, onRegister: () -> Unit) {
+private fun CourseCard(course: Course, isNew: Boolean, hearted: Boolean, onHeart: () -> Unit, onRegister: () -> Unit) {
     FeedCard(false, null) {
+        HeartToggle(hearted, onHeart)
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         Text(course.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
         if (course.schedule.isNotBlank()) Text(course.schedule, style = MaterialTheme.typography.bodyLarge)

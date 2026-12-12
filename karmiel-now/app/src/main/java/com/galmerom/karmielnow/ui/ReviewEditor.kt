@@ -31,10 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.domain.CATEGORY_LABELS
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.Review
+import com.galmerom.karmielnow.domain.filterMenuDishes
+import com.galmerom.karmielnow.domain.reviewValidationMessage
 
 @Composable
 fun ReviewEditor(
@@ -42,41 +45,60 @@ fun ReviewEditor(
     presetDish: String,
     authorUid: String,
     authorName: String,
+    saving: Boolean = false,
+    externalError: String? = null,
     onDismiss: () -> Unit,
     onSave: (Review, List<ByteArray>) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var target by remember { mutableStateOf(if (presetDish.isBlank()) "place" else "dish") }
     var dish by remember { mutableStateOf(presetDish) }
+    var dishQuery by remember { mutableStateOf("") }
     var stars by remember { mutableIntStateOf(0) }
     var cats by remember { mutableStateOf(mapOf<String, Int>()) }
     var text by remember { mutableStateOf("") }
+    var formError by remember { mutableStateOf<String?>(null) }
     var photos by remember { mutableStateOf(listOf<Uri>()) }
     val shoot = rememberCameraShot("rev") { uri -> photos = photos + uri }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) photos = photos + uris
     }
+    val message = formError ?: externalError
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
+        containerColor = Color.White,
         title = { Text("ביקורת") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row {
-                    TextButton(onClick = { target = "place" }) { Text(if (target == "place") "✓ על המסעדה" else "על המסעדה") }
-                    TextButton(onClick = { target = "dish" }) { Text(if (target == "dish") "✓ על מנה" else "על מנה") }
+                    TextButton(onClick = { target = "place"; formError = null }) { Text(if (target == "place") "✓ על המסעדה" else "על המסעדה") }
+                    TextButton(onClick = { target = "dish"; formError = null }) { Text(if (target == "dish") "✓ על מנה" else "על מנה") }
                 }
                 if (target == "dish") {
-                    OutlinedTextField(dish, { dish = it }, label = { Text("שם המנה") }, modifier = Modifier.fillMaxWidth())
-                    place.menuItems.take(12).forEach { item ->
-                        TextButton(onClick = { dish = item.name }) { Text(item.name) }
+                    OutlinedTextField(
+                        dishQuery,
+                        { dishQuery = it },
+                        label = { Text("חיפוש מנה") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    filterMenuDishes(place.menuItems, dishQuery).forEach { item ->
+                        TextButton(onClick = { dish = item.name; formError = null }) {
+                            Text(if (dish == item.name) "✓ ${item.name}" else item.name)
+                        }
+                    }
+                    OutlinedTextField(dish, { dish = it; formError = null }, label = { Text("שם המנה") }, modifier = Modifier.fillMaxWidth())
+                }
+                StarBlock("כללי", stars) { stars = it; formError = null }
+                if (target != "dish") {
+                    CATEGORY_LABELS.forEach { (key, label) ->
+                        StarBlock(label, cats[key] ?: 0) { picked ->
+                            cats = if (cats[key] == picked) cats - key else cats + (key to picked)
+                        }
                     }
                 }
-                StarBlock("כללי", stars) { stars = it }
-                CATEGORY_LABELS.forEach { (key, label) ->
-                    StarBlock(label, cats[key] ?: 0) { picked ->
-                        cats = if (cats[key] == picked) cats - key else cats + (key to picked)
-                    }
-                }
+                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (saving) Text("שומר את הביקורת…", color = MaterialTheme.colorScheme.primary)
                 TextButton(onClick = shoot) { Text("צילום") }
                 TextButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                     Text("מהגלריה")
@@ -94,9 +116,13 @@ fun ReviewEditor(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (stars !in 1..5) return@Button
-                if (target == "dish" && dish.isBlank()) return@Button
+            Button(enabled = !saving, onClick = {
+                val problem = reviewValidationMessage(target, stars, dish.trim())
+                if (problem != null) {
+                    formError = problem
+                    return@Button
+                }
+                formError = null
                 val bytes = photos.mapNotNull { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
                 onSave(
                     Review(
@@ -104,16 +130,16 @@ fun ReviewEditor(
                         target = target,
                         placeId = place.id,
                         placeName = place.name,
-                        dishName = if (target == "dish") dish else "",
+                        dishName = if (target == "dish") dish.trim() else "",
                         stars = stars,
-                        catStars = cats,
+                        catStars = if (target == "dish") emptyMap() else cats,
                         text = text.ifBlank { null },
                         authorUid = authorUid,
                         authorName = authorName,
                     ),
                     bytes,
                 )
-            }) { Text("שמירה") }
+            }) { Text(if (saving) "שומר…" else "שמירה") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
     )

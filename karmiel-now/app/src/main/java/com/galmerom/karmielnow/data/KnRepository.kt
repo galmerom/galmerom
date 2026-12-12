@@ -194,6 +194,17 @@ class KnRepository {
         true
     }.getOrDefault(false)
 
+    suspend fun loadMyFavorites(uid: String, screen: String): Set<String>? =
+        readIdSet(db.collection("users").document(uid).collection("kn_favorites").document(screen))
+
+    suspend fun changeFavorite(uid: String, screen: String, id: String, add: Boolean): Boolean = runCatching {
+        val ids = if (add) FieldValue.arrayUnion(id) else FieldValue.arrayRemove(id)
+        db.collection("users").document(uid).collection("kn_favorites").document(screen)
+            .set(mapOf("ids" to ids, "updated_at" to FieldValue.serverTimestamp()), SetOptions.merge())
+            .await()
+        true
+    }.getOrDefault(false)
+
     suspend fun loadCatalog(uid: String): CatalogBundle = coroutineScope {
         val categories = listOf("park", "attraction", "museum", "farm", "winery", "nature_report")
         val outings = categories.associateWith { category -> async { loadOutings(category) } }

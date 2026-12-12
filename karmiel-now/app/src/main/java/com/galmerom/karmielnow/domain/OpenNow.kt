@@ -57,6 +57,7 @@ data class Place(
     val lastSeen: Long? = null,
     val expireAt: Long? = null,
     val firstSeenAt: Long? = null,
+    val dealChainIds: List<String> = emptyList(),
 )
 
 fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
@@ -96,6 +97,7 @@ fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
         lastSeen = epochMillis(raw["last_seen"]),
         expireAt = epochMillis(raw["expire_at"]),
         firstSeenAt = epochMillis(raw["first_seen_at"]),
+        dealChainIds = asStringList(raw["deal_chain_ids"]),
     )
 }
 

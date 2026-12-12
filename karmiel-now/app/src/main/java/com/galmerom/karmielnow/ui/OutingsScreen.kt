@@ -3,11 +3,11 @@ package com.galmerom.karmielnow.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -25,8 +25,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.domain.Outing
+import com.galmerom.karmielnow.domain.applyHeartsOnly
+import com.galmerom.karmielnow.domain.applyOnlyNew
+import com.galmerom.karmielnow.domain.filterByDateRange
 import com.galmerom.karmielnow.domain.filterFarmScreen
 import com.galmerom.karmielnow.domain.filterOutings
+import com.galmerom.karmielnow.domain.hidePureMotorized
 import com.galmerom.karmielnow.domain.outingDistanceText
 import com.galmerom.karmielnow.domain.outingHoursText
 import com.galmerom.karmielnow.domain.sortRecommendedThenDistance
@@ -68,7 +72,14 @@ fun OutingsScreen(
     var farmMode by remember { mutableStateOf("") }
     var region by remember { mutableStateOf("") }
     var hiddenOnly by remember { mutableStateOf(false) }
+    var hideMotor by remember { mutableStateOf(true) }
+    var hideFull by remember { mutableStateOf(true) }
+    var onlyNew by remember { mutableStateOf(false) }
+    var heartsOnly by remember { mutableStateOf(false) }
+    var fromDate by remember { mutableStateOf<Long?>(null) }
+    var toDate by remember { mutableStateOf<Long?>(null) }
     var selected by remember { mutableStateOf("") }
+    val hearts = rememberFeedHearts("out-$kind")
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var zoom by remember { mutableStateOf<String?>(null) }
     var localNote by remember { mutableStateOf<String?>(null) }
@@ -112,6 +123,15 @@ fun OutingsScreen(
                     FilterMenu("שבת", shabbat, SHABBAT) { shabbat = it }
                 }
             }
+            if (kind == "attraction") {
+                FilterChipToggle("בלי רייזרים, ג'יפים וטרקטורונים", hideMotor) { hideMotor = !hideMotor }
+            }
+            if (kind == "tour") {
+                FilterChipToggle("ללא מלאים", hideFull) { hideFull = !hideFull }
+                DateRangeControls(fromDate, toDate, { fromDate = it }, { toDate = it })
+            }
+            FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
+            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
             if (canHide) {
                 TextButton(
                     onClick = { hiddenOnly = !hiddenOnly },
@@ -133,31 +153,45 @@ fun OutingsScreen(
         }
         val now = System.currentTimeMillis()
         val union = galHidden + myHidden
-        val base = if (kind == "tour") {
-            toursForScreen(source, region, query, now)
+        val filteredBase = if (kind == "tour") {
+            filterByDateRange(toursForScreen(source, region, query, now, hideFull = hideFull), fromDate, toDate)
         } else {
             val farmed = if (kind == "farm") filterFarmScreen(source, farmMode) else source
             val filtered = filterOutings(farmed, type, band, indoor, shabbat, query, now)
-            val visible = if (canHide) visibleOutings(filtered, union, hiddenOnly) else filtered
+            val motor = if (kind == "attraction") hidePureMotorized(filtered, hideMotor) else filtered
+            val visible = if (canHide) visibleOutings(motor, union, hiddenOnly) else motor
             sortRecommendedThenDistance(visible)
         }
+        val base = applyHeartsOnly(applyOnlyNew(filteredBase, onlyNew, { it.firstSeenAt }, dotFloor), heartsOnly, hearts.ids) { it.id }
+        hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (base.isEmpty()) {
-            EmptyNote(if (query.isNotBlank() || type.isNotBlank() || band.isNotBlank() || region.isNotBlank() || farmMode.isNotBlank()) "לא נמצאו תוצאות" else "אין פריטים להצגה.")
+            EmptyNote(
+                when {
+                    heartsOnly -> "אין לבבות בסינון הזה."
+                    onlyNew -> "אין פריטים חדשים."
+                    query.isNotBlank() || type.isNotBlank() || band.isNotBlank() || region.isNotBlank() || farmMode.isNotBlank() -> "לא נמצאו תוצאות"
+                    else -> "אין פריטים להצגה."
+                },
+            )
         }
         val (freshRaw, rest) = splitNew(base, { it.firstSeenAt }, dotFloor)
         val fresh = freshRaw.sortedByDescending { it.firstSeenAt ?: 0L }
-        LazyColumn(Modifier.weight(1f)) {
+        ScrollableFeed(Modifier.weight(1f)) {
             if (fresh.isNotEmpty()) {
                 item(key = "new-header") { NewSectionHeader() }
                 items(fresh, key = { "new-${it.id}" }) { item ->
-                    OutingCard(kind, item, true, expanded.contains(item.id), canHide, hiddenOnly, galHidden, {
+                    OutingCard(kind, item, true, expanded.contains(item.id), canHide, hiddenOnly, galHidden, item.id in hearts.ids, {
+                        hearts.toggle(item.id)
+                    }, {
                         toggleHide(item, hiddenOnly, galHidden, onHide) { localNote = it }
                     }, { selected = item.id }) { expanded = toggleExpanded(expanded, item.id) }
                 }
                 item(key = "new-end") { NewSectionEnd() }
             }
             items(rest, key = { it.id }) { item ->
-                OutingCard(kind, item, false, expanded.contains(item.id), canHide, hiddenOnly, galHidden, {
+                OutingCard(kind, item, false, expanded.contains(item.id), canHide, hiddenOnly, galHidden, item.id in hearts.ids, {
+                    hearts.toggle(item.id)
+                }, {
                     toggleHide(item, hiddenOnly, galHidden, onHide) { localNote = it }
                 }, { selected = item.id }) { expanded = toggleExpanded(expanded, item.id) }
             }
@@ -194,12 +228,15 @@ private fun OutingCard(
     canHide: Boolean,
     hiddenOnly: Boolean,
     galHidden: Set<String>,
+    hearted: Boolean,
+    onHeart: () -> Unit,
     onLong: () -> Unit,
     onOpen: () -> Unit,
     onExpand: () -> Unit,
 ) {
     val context = LocalContext.current
     FeedCard(false, null) {
+        HeartToggle(hearted, onHeart)
         Column(
             Modifier.combinedClickable(
                 onClick = onOpen,
@@ -263,7 +300,9 @@ private fun OutingDetail(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp)) {
         TextButton(onClick = onBack) { Text("חזרה") }
         if (item.imageUrl.isNotBlank()) FitPoster(item.imageUrl, 0, item.name) { onZoom(item.imageUrl) }
         Text(item.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth())
@@ -287,5 +326,7 @@ private fun OutingDetail(
             TextButton(onClick = onExpand) { Text(if (expanded) "סגור הרחבה" else "הרחבה") }
             if (expanded) Text(item.longDesc, modifier = Modifier.fillMaxWidth())
         }
+    }
+    FeedScrollbar(scroll)
     }
 }

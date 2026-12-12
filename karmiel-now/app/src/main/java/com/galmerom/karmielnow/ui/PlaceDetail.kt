@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,7 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.galmerom.karmielnow.domain.DealChain
 import com.galmerom.karmielnow.domain.FamilyRating
+import com.galmerom.karmielnow.domain.Review
+import com.galmerom.karmielnow.domain.visibleCatStars
 import com.galmerom.karmielnow.domain.OrderLink
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.hoursLines
@@ -56,15 +60,21 @@ fun PlaceDetail(
     pendingPlaces: Set<String>,
     uploadProgress: String?,
     viewModel: MenuPhotoStore,
-    reviews: List<com.galmerom.karmielnow.domain.Review> = emptyList(),
+    reviews: List<Review> = emptyList(),
     onDish: (String) -> Unit = {},
+    onReviews: () -> Unit = {},
+    saving: Boolean = false,
+    dealChains: List<DealChain> = emptyList(),
+    onDeals: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scroll = rememberScrollState()
+    Box(modifier.fillMaxSize()) {
     Column(
-        modifier
+        Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -111,28 +121,41 @@ fun PlaceDetail(
                 Text("אתר")
             }
         }
-        PlaceMenuSection(place, email, pendingPlaces, uploadProgress, viewModel, reviews, onDish, now)
-        Button(onClick = onRate, modifier = Modifier.fillMaxWidth()) {
-            Text(if (mine == null) "הדירוג שלי" else "עריכת הדירוג שלי · ${mine.stars}★")
+        if (dealChains.isNotEmpty()) {
+            Button(onClick = onDeals, modifier = Modifier.fillMaxWidth()) { Text("הטבות") }
         }
-        Text("דירוגי המשפחה", style = MaterialTheme.typography.titleMedium)
-        if (ratings.isEmpty()) {
-            Text("עדיין אין דירוג.", style = MaterialTheme.typography.bodyLarge)
-        }
-        ratings.forEach { rating ->
-            val who = rating.displayName.ifBlank { rating.email.ifBlank { "בן משפחה" } }
-            Text("$who · ${rating.stars}★", style = MaterialTheme.typography.titleMedium)
-            rating.text?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-            val extra = listOfNotNull(
-                rating.price?.let { "מחיר $it" },
-                rating.withWhom?.let { "עם $it" },
-                if (rating.reorder == true) "שווה לחזור" else null,
+        Button(onClick = onRate, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                when {
+                    saving -> "שומר את הביקורת…"
+                    mine == null -> "הדירוג שלי"
+                    else -> "עריכת הדירוג שלי · ${mine.stars}★"
+                },
             )
-            if (extra.isNotEmpty()) {
-                Text(extra.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
-            }
         }
+        PlaceMenuSection(place, email, pendingPlaces, uploadProgress, viewModel, reviews, onDish, now)
+        Text("הביקורת שלנו", style = MaterialTheme.typography.titleMedium)
+        Button(onClick = onReviews, modifier = Modifier.fillMaxWidth()) { Text("כל הביקורות") }
+        val shownReviews = reviews.sortedByDescending { it.createdAt ?: 0L }.take(8)
+        if (shownReviews.isEmpty()) {
+            Text("עדיין אין ביקורת שלנו.", style = MaterialTheme.typography.bodyLarge)
+        }
+        shownReviews.forEach { review -> ReviewLine(review) }
     }
+    FeedScrollbar(scroll)
+    }
+}
+
+@Composable
+private fun ReviewLine(review: Review) {
+    val dish = review.dishName.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+    val who = review.authorName.ifBlank { "אנחנו" }
+    Text("$who · ${review.stars}★$dish", style = MaterialTheme.typography.titleMedium)
+    visibleCatStars(review.catStars).forEach { (key, stars) ->
+        val label = com.galmerom.karmielnow.domain.CATEGORY_LABELS[key] ?: return@forEach
+        Text("$label $stars★", style = MaterialTheme.typography.bodyMedium)
+    }
+    review.text?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
 }
 
 @Composable

@@ -21,8 +21,6 @@ val CATEGORY_LABELS = linkedMapOf(
     "service" to "שירות",
     "food" to "רמת אוכל",
     "atmosphere" to "אווירה",
-    "value" to "תמורה למחיר",
-    "cleanliness" to "ניקיון",
 )
 
 fun parseReview(id: String, raw: Map<String, Any?>): Review? {
@@ -73,6 +71,22 @@ fun categoryAverages(placeId: String, reviews: List<Review>): Map<String, Double
         val values = rows.mapNotNull { it.catStars[key] }
         if (values.isEmpty()) null else key to values.average()
     }.toMap()
+}
+
+/** Older reviews may still store ניקיון / תמורה למחיר. Those keys stay hidden. */
+fun visibleCatStars(stars: Map<String, Int>): Map<String, Int> =
+    CATEGORY_LABELS.keys.mapNotNull { key -> stars[key]?.let { key to it } }.toMap()
+
+fun reviewValidationMessage(target: String, stars: Int, dish: String): String? = when {
+    stars !in 1..5 -> "בחרו דירוג בין כוכב אחד לחמישה."
+    target == "dish" && dish.isBlank() -> "כתבו את שם המנה כדי לשמור."
+    else -> null
+}
+
+fun filterMenuDishes(items: List<MenuItem>, query: String): List<MenuItem> {
+    val needle = query.trim()
+    if (needle.isEmpty()) return items
+    return items.filter { it.name.contains(needle, ignoreCase = true) }
 }
 
 fun dishReviews(placeId: String, dishName: String, reviews: List<Review>): List<Review> =

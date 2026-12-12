@@ -25,7 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import com.galmerom.karmielnow.domain.CATEGORY_LABELS
+import com.galmerom.karmielnow.domain.visibleCatStars
 import com.galmerom.karmielnow.domain.FamilyRating
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.Review
@@ -58,7 +60,11 @@ fun ReviewsSheet(
             else -> true
         }
     }.sortedByDescending { it.createdAt ?: 0L }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        tonalElevation = 0.dp,
+    ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Text(place.name, style = MaterialTheme.typography.headlineSmall)
             Text(
@@ -85,7 +91,9 @@ fun ReviewsSheet(
                 }.orEmpty()
                 Text("${review.authorName} · $whenText · ${review.stars}★", style = MaterialTheme.typography.titleMedium)
                 if (review.dishName.isNotBlank()) Text(review.dishName, color = MaterialTheme.colorScheme.primary)
-                review.catStars.forEach { (key, stars) -> Text("${CATEGORY_LABELS[key] ?: key} $stars★") }
+                visibleCatStars(review.catStars).forEach { (key, stars) ->
+                    Text("${CATEGORY_LABELS[key] ?: key} $stars★")
+                }
                 review.text?.let { Text(it) }
                 repeat(review.photoCount) { index ->
                     ReviewThumb(review.id, index, image) { zoom = it }
@@ -99,6 +107,7 @@ fun ReviewsSheet(
     confirm?.let { review ->
         AlertDialog(
             onDismissRequest = { confirm = null },
+            containerColor = Color.White,
             title = { Text("למחוק את הביקורת?") },
             confirmButton = { TextButton(onClick = { onDelete(review); confirm = null }) { Text("מחיקה") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("ביטול") } },

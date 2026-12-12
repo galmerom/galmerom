@@ -54,10 +54,13 @@ fun TruckCard(
     email: String,
     uploadProgress: String?,
     photos: MenuPhotoStore,
+    hearted: Boolean = false,
+    onHeart: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
     FeedCard(highlighted = false, onClick = onClick) {
+        HeartToggle(hearted, onHeart)
         WidePicture(truck.photoUrl, truckWideFallback(truck.kind), truck.name)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(truck.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))

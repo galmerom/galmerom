@@ -23,6 +23,7 @@ data class DealChain(
     val localKarmiel: Boolean = false,
     val firstSeenAt: Long? = null,
     val benefits: List<DealBenefit> = emptyList(),
+    val category: String = "",
 )
 
 data class DealsCatalog(
@@ -73,6 +74,21 @@ fun matchChain(text: String, chains: List<DealChain>): DealChain? {
     return tied.firstOrNull { it.localKarmiel } ?: tied.firstOrNull()
 }
 
+fun foodDealChains(chains: List<DealChain>): List<DealChain> =
+    chains.filter { it.category.equals("food", ignoreCase = true) }
+
+/**
+ * Explicit `deal_chain_ids` win. When that list is absent, match the place name
+ * only against chains whose category is food.
+ */
+fun chainsForPlace(place: Place, chains: List<DealChain>): List<DealChain> {
+    if (place.dealChainIds.isNotEmpty()) {
+        val wanted = place.dealChainIds.toSet()
+        return chains.filter { it.chainId in wanted }
+    }
+    return listOfNotNull(matchChain(place.name, foodDealChains(chains)))
+}
+
 fun suggestChains(query: String, chains: List<DealChain>): List<DealChain> {
     val needle = normKey(query)
     if (needle.isEmpty()) return emptyList()
@@ -103,6 +119,7 @@ fun parseDealsChunk(raw: Map<String, Any?>): List<DealChain> = asMapList(raw["ch
         keys = asStringList(row["keys"]),
         localKarmiel = asBool(row["local_karmiel"]) == true,
         firstSeenAt = epochMillis(row["first_seen_at"]),
+        category = asString(row["category"]).orEmpty(),
         benefits = asMapList(row["benefits"]).map { benefit ->
             DealBenefit(
                 club = asString(benefit["club"]).orEmpty(),

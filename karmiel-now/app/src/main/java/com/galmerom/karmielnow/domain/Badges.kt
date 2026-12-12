@@ -43,6 +43,12 @@ fun newsBadgeCount(items: List<NewsItem>, openedAt: Long, installTime: Long, now
     return newsForHome(items, now).count { (it.firstSeenAt ?: 0L) > floor }
 }
 
+fun <T> applyOnlyNew(items: List<T>, onlyNew: Boolean, firstSeen: (T) -> Long?, dotFloor: Long): List<T> =
+    if (!onlyNew) items else items.filter { (firstSeen(it) ?: 0L) > dotFloor }
+
+fun <T> applyHeartsOnly(items: List<T>, onlyHearts: Boolean, ids: Set<String>, idOf: (T) -> String): List<T> =
+    if (!onlyHearts) items else items.filter { idOf(it) in ids }
+
 /** Items whose first-seen time is after [dotFloor], then the rest, original order kept inside each side. */
 fun <T> splitNew(items: List<T>, firstSeen: (T) -> Long?, dotFloor: Long): Pair<List<T>, List<T>> {
     val fresh = ArrayList<T>()

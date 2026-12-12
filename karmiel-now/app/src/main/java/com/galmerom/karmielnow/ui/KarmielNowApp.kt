@@ -13,9 +13,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
@@ -98,7 +102,8 @@ private fun screenTitle(id: String): String = when (id) {
     "report" -> "דיווח לעירייה"
     "cinema" -> "קולנוע"
     "trucks" -> "פודטראקים"
-    "info", "info-yard", "info-terem", "info-pharmacies", "info-vet", "info-shabbat", "info-library", "info-blood", "info-protocols" -> "מידע"
+    "info-protocols" -> "פרוטוקולים"
+    "info", "info-yard", "info-terem", "info-pharmacies", "info-vet", "info-shabbat", "info-library", "info-blood" -> "מידע"
     "shabbat", "shabbat-food", "shabbat-super", "shabbat-pharm", "shabbat-leisure" -> "פתוח בשבת"
     "medicines" -> "תרופות"
     "doctors" -> "חיפוש רופא"
@@ -168,7 +173,7 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
         drawerState = drawerState,
         gesturesEnabled = screen == "home",
         drawerContent = {
-            ModalDrawerSheet {
+            ModalDrawerSheet(windowInsets = WindowInsets.safeDrawing) {
                 SideMenu(
                     settings = state.settings,
                     email = email,
@@ -184,9 +189,11 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
         },
     ) {
         Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
+                    windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     title = { Text(if (notice != null) "ynet כרמיאל" else screenTitle(screen)) },
                     navigationIcon = {
                         if (screen == "home") {
@@ -240,6 +247,7 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
                             onOpen = { id -> stackRaw = (stack + id).joinToString(",") },
                             onHide = viewModel::hidePlace,
                             onClearNote = viewModel::clearHideNote,
+                            onRememberNew = viewModel::rememberNewEvents,
                         )
                     }
                 }
@@ -260,6 +268,7 @@ private fun AppPage(
     onOpen: (String) -> Unit,
     onHide: (String, String, Boolean) -> Unit,
     onClearNote: () -> Unit,
+    onRememberNew: (Set<String>, Set<String>) -> Unit,
 ) {
     val uid = (state.gate as Gate.Ready).uid
     val name = FirebaseAuth.getInstance().currentUser?.displayName.orEmpty().ifBlank { email }
@@ -283,6 +292,14 @@ private fun AppPage(
                         "report" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_report106, onClick = open)
                         "info" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_info, onClick = open)
                         "shabbat" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_shabbat, onClick = open)
+                        "info-protocols" -> HomeIcon(
+                            entry.label,
+                            com.galmerom.karmielnow.R.drawable.kn_info_protocols,
+                            com.galmerom.karmielnow.domain.badgeLabel(
+                                freshProtocols(state.protocols, floor("info-protocols"), now),
+                            ),
+                            onClick = open,
+                        )
                         "medicines" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_medicines, onClick = open)
                         "doctors" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_doctors, onClick = open)
                         else -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_info, onClick = open)
@@ -293,20 +310,22 @@ private fun AppPage(
         "weather" -> NowScreen(state, now, viewModelRefresh(state))
         "food" -> FoodScreen(uid, email, name, now, state.refreshing, floors["food"] ?: floor("food"))
         "news" -> NewsScreen(state, now, floors["news"] ?: floor("news"))
-        "events" -> EventsScreen(state, now, floors["events"] ?: floor("events"))
+        "events" -> EventsScreen(
+            state,
+            now,
+            floors["events"] ?: floor("events"),
+            state.settings.seenNewEventIds.toSet(),
+            onRememberNew,
+        )
         "deals" -> DealsScreen(floors["deals"] ?: floor("deals"))
         "report" -> Report106Screen()
         "cinema" -> CinemaScreen(state, now, floors["cinema"] ?: floor("cinema"))
         "trucks" -> TrucksScreen(email, now, state.refreshing, floors["trucks"] ?: floor("trucks"))
-        "info" -> InfoMenu(
-            protocolBadge = com.galmerom.karmielnow.domain.badgeLabel(
-                freshProtocols(state.protocols, floor("info-protocols"), now),
-            ),
-        ) { onOpen("info-$it") }
+        "info" -> InfoMenu { onOpen("info-$it") }
         "info-shabbat" -> ShabbatInfoPage()
         "info-library" -> LibraryInfoPage()
         "info-blood" -> BloodInfoPage()
-        "info-protocols" -> ProtocolsPage(state.protocols, state.refreshing, floors["info-protocols"] ?: floor("info-protocols"))
+        "info-protocols" -> ProtocolsPage(state.protocols, state.refreshing)
         "getaway" -> GetawayMenu(state, install, now) { onOpen(it) }
         "out-nature" -> OutingsScreen("nature", joinLists(state.trails, state.outings["nature_report"]), state.refreshing, floors["out-nature"] ?: floor("out-nature"), emptySet(), emptySet(), state.hideNote, onHide, onClearNote)
         "out-park" -> outingPage("park", state, floors["out-park"] ?: floor("out-park"), now, onHide, onClearNote)

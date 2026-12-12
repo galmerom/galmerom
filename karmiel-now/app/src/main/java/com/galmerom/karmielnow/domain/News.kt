@@ -47,9 +47,7 @@ fun parseNews(id: String, raw: Map<String, Any?>): NewsItem? {
         source = asString(raw["source"]).orEmpty(),
         sourceKind = asString(raw["source_kind"]).orEmpty(),
         publishedAt = epochMillis(raw["published_at"]) ?: 0L,
-        summary = asString(raw["summary"])?.let { text ->
-            if (asString(raw["category"]) == "alerts") text.take(1500) else text.take(200)
-        },
+        summary = asString(raw["summary"])?.take(1500),
         summaryLine = asString(raw["summary_line"]),
         category = asString(raw["category"]).orEmpty(),
         sources = asMapList(raw["sources"]).map { source ->
@@ -141,3 +139,11 @@ fun filterNewsCategory(items: List<NewsItem>, category: String): List<NewsItem> 
 
 fun newsCategoryLabel(category: String): String =
     NEWS_CATEGORIES.firstOrNull { it.first == category }?.second ?: category
+
+/** Every source on a merged story. Falls back to the single legacy source when `sources` is empty. */
+fun newsLinks(item: NewsItem): List<SourceRef> {
+    val listed = item.sources.filter { it.name.isNotBlank() || it.url.isNotBlank() }
+    if (listed.isNotEmpty()) return listed
+    if (item.source.isBlank() && item.url.isBlank()) return emptyList()
+    return listOf(SourceRef(name = item.source, url = item.url))
+}

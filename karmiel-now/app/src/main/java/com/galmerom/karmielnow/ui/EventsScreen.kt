@@ -8,12 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,36 +28,55 @@ import com.galmerom.karmielnow.domain.eventAnchor
 import com.galmerom.karmielnow.domain.eventDateRange
 import com.galmerom.karmielnow.domain.eventDayTitle
 import com.galmerom.karmielnow.domain.eventFallbackDrawable
-import com.galmerom.karmielnow.domain.eventInQuickRange
 import com.galmerom.karmielnow.domain.eventShareText
 import com.galmerom.karmielnow.domain.eventTypeLabel
+import com.galmerom.karmielnow.domain.applyHeartsOnly
 import com.galmerom.karmielnow.domain.eventVisible
-import com.galmerom.karmielnow.domain.eventsForFeed
 import com.galmerom.karmielnow.domain.formatEventWhen
-import com.galmerom.karmielnow.domain.splitNew
+import com.galmerom.karmielnow.domain.splitEventFeed
 import com.galmerom.karmielnow.domain.toggleEventTier
 
 private val RANGES = listOf("all" to "הכל", "week" to "השבוע", "weekend" to "סוף שבוע", "month" to "החודש")
 private val TYPES = listOf("" to "הכל", "concert" to "הופעות", "theater" to "תיאטרון", "lecture" to "הרצאות", "festival" to "פסטיבלים")
 
 @Composable
-fun EventsScreen(state: UiState, now: Long, dotFloor: Long) {
+fun EventsScreen(
+    state: UiState,
+    now: Long,
+    dotFloor: Long,
+    seenNewIds: Set<String> = emptySet(),
+    onRememberNew: (Set<String>, Set<String>) -> Unit = { _, _ -> },
+) {
     val context = LocalContext.current
+    val hearts = rememberFeedHearts("events")
     var tiers by remember { mutableStateOf(setOf(1)) }
     var range by remember { mutableStateOf("all") }
     var type by remember { mutableStateOf("") }
     var hidden by remember { mutableStateOf(false) }
+    var hideStandup by remember { mutableStateOf(false) }
+    var onlyNew by remember { mutableStateOf(false) }
+    var heartsOnly by remember { mutableStateOf(false) }
+    var fromDate by remember { mutableStateOf<Long?>(null) }
+    var toDate by remember { mutableStateOf<Long?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var zoom by remember { mutableStateOf<String?>(null) }
-    val pool = state.events.filter { event ->
-        eventVisible(event, now, hidden, null) &&
-            eventInQuickRange(event, now, range) &&
-            (type.isEmpty() || event.type == type)
-    }
-    val fresh = splitNew(pool, { it.firstSeenAt }, dotFloor).first.sortedByDescending { it.firstSeenAt ?: 0L }
-    val freshIds = fresh.map { it.id }.toSet()
-    val feed = eventsForFeed(pool.filter { it.id !in freshIds }, now, hidden, tiers)
-        .sortedBy { eventAnchor(it, now) }
+    val split = splitEventFeed(
+        items = state.events,
+        now = now,
+        dotFloor = dotFloor,
+        tiers = tiers,
+        showHidden = hidden,
+        previouslySeenNew = seenNewIds,
+        onlyNew = onlyNew,
+        hideStandup = hideStandup,
+        range = range,
+        type = type,
+        fromDate = fromDate,
+        toDate = toDate,
+    )
+    LaunchedEffect(split.seenNewIds) { onRememberNew(split.fresh.map { it.id }.toSet(), split.liveIds) }
+    val fresh = applyHeartsOnly(split.fresh, heartsOnly, hearts.ids) { it.id }
+    val feed = applyHeartsOnly(split.main, heartsOnly, hearts.ids) { it.id }
     val groups = feed.groupBy { eventDayTitle(eventAnchor(it, now), now) }
     Column(Modifier.fillMaxSize()) {
         FilterBar {
@@ -72,14 +91,23 @@ fun EventsScreen(state: UiState, now: Long, dotFloor: Long) {
             FilterMenu("טווח", range, RANGES) { range = it }
             FilterMenu("סוג", type, TYPES) { type = it }
             FilterChipToggle("גלריות וניו אייג׳", hidden) { hidden = !hidden }
+            FilterChipToggle("ללא סטנדאפ", hideStandup) { hideStandup = !hideStandup }
+            FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
+            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
+            DateRangeControls(fromDate, toDate, { fromDate = it }, { toDate = it })
         }
-        if (pool.isEmpty()) EmptyNote("אין אירועים להצגה.")
+        hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+        if (state.events.isEmpty()) EmptyNote("אין אירועים להצגה.")
+        else if (onlyNew && fresh.isEmpty()) EmptyNote("אין אירועים חדשים.")
+        else if (heartsOnly && fresh.isEmpty() && feed.isEmpty()) EmptyNote("אין לבבות בסינון הזה.")
         else if (fresh.isEmpty() && feed.isEmpty()) EmptyNote("אין אירועים באזורים שנבחרו.")
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        ScrollableFeed(Modifier.weight(1f), Modifier.padding(horizontal = 12.dp)) {
             if (fresh.isNotEmpty()) {
                 item(key = "new-header") { NewSectionHeader() }
                 items(fresh, key = { "new-${it.id}" }) { item ->
-                    EventCard(item, tiers != setOf(1), expanded.contains(item.id), true, {
+                    EventCard(item, tiers != setOf(1), expanded.contains(item.id), true, item.id in hearts.ids, {
+                        hearts.toggle(item.id)
+                    }, {
                         expanded = if (item.id in expanded) expanded - item.id else expanded + item.id
                     }, { item.imageUrl?.let { zoom = it } }) {
                         shareText(context, eventShareText(item))
@@ -90,7 +118,9 @@ fun EventsScreen(state: UiState, now: Long, dotFloor: Long) {
             groups.forEach { (day, rows) ->
                 stickyHeader { Text(day, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 6.dp)) }
                 items(rows, key = { it.id }) { item ->
-                    EventCard(item, tiers != setOf(1), expanded.contains(item.id), false, {
+                    EventCard(item, tiers != setOf(1), expanded.contains(item.id), false, item.id in hearts.ids, {
+                        hearts.toggle(item.id)
+                    }, {
                         expanded = if (item.id in expanded) expanded - item.id else expanded + item.id
                     }, { item.imageUrl?.let { zoom = it } }) {
                         shareText(context, eventShareText(item))
@@ -112,12 +142,15 @@ private fun EventCard(
     showCity: Boolean,
     expanded: Boolean,
     isNew: Boolean,
+    hearted: Boolean,
+    onHeart: () -> Unit,
     onMore: () -> Unit,
     onPoster: () -> Unit,
     onShare: () -> Unit,
 ) {
     val context = LocalContext.current
     FeedCard(false, null) {
+        HeartToggle(hearted, onHeart)
         FitPoster(item.imageUrl, eventFallbackDrawable(item.type), item.title, if (item.imageUrl.isNullOrBlank()) null else onPoster)
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         Text(

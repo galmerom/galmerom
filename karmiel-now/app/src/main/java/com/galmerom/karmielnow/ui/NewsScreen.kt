@@ -2,6 +2,7 @@ package com.galmerom.karmielnow.ui
 
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
@@ -44,17 +44,27 @@ import com.galmerom.karmielnow.domain.formatFeedStamp
 import com.galmerom.karmielnow.domain.freshnessLabel
 import com.galmerom.karmielnow.domain.freshnessMillis
 import com.galmerom.karmielnow.domain.metaError
+import com.galmerom.karmielnow.domain.applyHeartsOnly
+import com.galmerom.karmielnow.domain.applyOnlyNew
 import com.galmerom.karmielnow.domain.newsDisplayTitle
 import com.galmerom.karmielnow.domain.newsForHome
+import com.galmerom.karmielnow.domain.newsLinks
 import com.galmerom.karmielnow.domain.splitNew
 
 @Composable
 fun NewsScreen(state: UiState, now: Long, dotFloor: Long) {
     val context = LocalContext.current
+    val hearts = rememberFeedHearts("news")
     var category by remember { mutableStateOf("all") }
+    var onlyNew by remember { mutableStateOf(false) }
+    var heartsOnly by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf<String?>(null) }
     var video by remember { mutableStateOf<NewsItem?>(null) }
-    val items = filterNewsCategory(newsForHome(state.news, now), category)
+    val items = applyHeartsOnly(
+        applyOnlyNew(filterNewsCategory(newsForHome(state.news, now), category), onlyNew, { it.firstSeenAt }, dotFloor),
+        heartsOnly,
+        hearts.ids,
+    ) { it.id }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
             NEWS_CATEGORIES.forEach { (id, label) ->
@@ -62,28 +72,41 @@ fun NewsScreen(state: UiState, now: Long, dotFloor: Long) {
                     Text(if (category == id) "✓ $label" else label)
                 }
             }
+            FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
+            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
         }
+        hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
         MetaLine(freshnessLabel(freshnessMillis(state.meta, FEED_NEWS, items.map { it.publishedAt }), now))
         metaError(state.meta, FEED_NEWS)?.let { MetaLine("בעיה בעדכון: $it") }
-        if (items.isEmpty()) EmptyNote("אין ידיעות להצגה.")
+        if (items.isEmpty()) {
+            EmptyNote(
+                when {
+                    heartsOnly -> "אין לבבות בסינון הזה."
+                    onlyNew -> "אין ידיעות חדשות."
+                    else -> "אין ידיעות להצגה."
+                },
+            )
+        }
         val (freshRaw, rest) = splitNew(items, { it.firstSeenAt }, dotFloor)
         val fresh = freshRaw.sortedByDescending { it.firstSeenAt ?: 0L }
-        LazyColumn(Modifier.weight(1f)) {
+        ScrollableFeed(Modifier.weight(1f)) {
             if (fresh.isNotEmpty()) {
                 item(key = "new-header") { NewSectionHeader() }
                 items(fresh, key = { "new-${it.id}" }) { item ->
-                    NewsCard(item, true, { openArticle(context, item) }, { video = item })
+                    NewsCard(item, true, item.id in hearts.ids, { hearts.toggle(item.id) }, { zoom = item.imageUrl }, { video = item })
                 }
                 item(key = "new-end") { NewSectionEnd() }
             }
             items(rest, key = { it.id }) { item ->
-                NewsCard(item, false, { openArticle(context, item) }, { video = item })
+                NewsCard(item, false, item.id in hearts.ids, { hearts.toggle(item.id) }, { zoom = item.imageUrl }, { video = item })
             }
         }
     }
     zoom?.let { url ->
         Dialog(onDismissRequest = { zoom = null }) {
-            AsyncImage(url, contentDescription = "תמונה", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
+            androidx.compose.material3.Surface(color = androidx.compose.ui.graphics.Color.White) {
+                AsyncImage(url, contentDescription = "תמונה", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
+            }
         }
     }
     video?.let { item -> VideoDialog(item) { video = null } }
@@ -97,10 +120,14 @@ private fun openArticle(context: android.content.Context, item: NewsItem) {
 private fun NewsCard(
     item: NewsItem,
     isNew: Boolean,
+    hearted: Boolean,
+    onHeart: () -> Unit,
     onImage: () -> Unit,
     onVideo: () -> Unit,
 ) {
-    FeedCard(highlighted = false, onClick = null) {
+    val context = LocalContext.current
+    FeedCard(highlighted = false, onClick = { openArticle(context, item) }) {
+        HeartToggle(hearted, onHeart)
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         when (item.mediaKind) {
             "image" -> {
@@ -128,37 +155,30 @@ private fun NewsCard(
         Text(
             newsDisplayTitle(item),
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.fillMaxWidth().clickable { onImage() },
+            modifier = Modifier.fillMaxWidth().clickable { openArticle(context, item) },
         )
         item.summaryLine?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
         }
         item.summary?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = if (item.category == "alerts") Int.MAX_VALUE else 4)
+            Text(it, style = MaterialTheme.typography.bodyMedium)
         }
         Text(formatFeedStamp(item.publishedAt), style = MaterialTheme.typography.labelLarge)
-        val source = item.sources.firstOrNull()?.name?.ifBlank { null } ?: item.source
-        if (source.isNotBlank()) {
-            Text(source, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (item.sources.size >= 2) SourceLine(item.sources)
-    }
-}
-
-@Composable
-private fun SourceLine(sources: List<com.galmerom.karmielnow.domain.SourceRef>) {
-    val context = LocalContext.current
-    val distinct = sources.distinctBy { it.name }.filter { it.name.isNotBlank() }
-    if (distinct.size < 2) return
-    Row {
-        Text("מקורות: ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        distinct.forEachIndexed { index, source ->
-            if (index > 0) Text(" · ", style = MaterialTheme.typography.labelSmall)
+        newsLinks(item).forEach { source ->
+            val label = source.name.ifBlank { "מקור" }
             Text(
-                source.name,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = if (source.url.isBlank()) Modifier else Modifier.clickable { openHttp(context, source.url) },
+            )
+        }
+        if (item.url.isNotBlank()) {
+            Text(
+                "לכתבה המלאה ›",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { openArticle(context, item) },
             )
         }
     }
@@ -176,7 +196,7 @@ private fun NewsStill(url: String, description: String, onClick: () -> Unit, pla
             url,
             contentDescription = description,
             modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
+            contentScale = ContentScale.Fit,
             onError = { failed = true },
         )
         if (playMark) {
@@ -207,7 +227,7 @@ private fun VideoDialog(item: NewsItem, onClose: () -> Unit) {
     }
     DisposableEffect(player) { onDispose { player.release() } }
     Dialog(onDismissRequest = onClose) {
-        Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.White)) {
             if (!failed) {
                 AndroidView(
                     factory = { PlayerView(it).apply { this.player = player } },

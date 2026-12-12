@@ -36,6 +36,7 @@ data class EventItem(
     val dates: List<Long> = emptyList(),
     val town: String = "",
     val urlKind: String = "event",
+    val standup: Boolean = false,
 )
 
 fun parseEvent(id: String, raw: Map<String, Any?>): EventItem? {
@@ -76,6 +77,7 @@ fun parseEvent(id: String, raw: Map<String, Any?>): EventItem? {
         dates = (raw["dates"] as? List<*>)?.mapNotNull { epochMillis(it) }.orEmpty(),
         town = asString(raw["town"]).orEmpty(),
         urlKind = asString(raw["url_kind"]).orEmpty().ifBlank { "event" },
+        standup = asBool(raw["is_standup"]) == true,
     )
 }
 
@@ -193,6 +195,88 @@ fun eventInQuickRange(item: EventItem, now: Long, range: String): Boolean {
         "month" -> !start.isAfter(today.plusDays(31))
         else -> true
     }
+}
+
+fun standupText(text: String): Boolean {
+    if (text.contains("סטנדאפ") || text.contains("סטנד-אפ") || text.contains("סטנד־אפ")) return true
+    val folded = text.lowercase()
+    return folded.contains("standup") || folded.contains("stand-up") || folded.contains("stand up")
+}
+
+/** Server flag, or a title/label fallback when the flag was not set. */
+fun eventIsStandup(item: EventItem): Boolean =
+    item.standup || standupText(item.title) || item.labels.any { standupText(it) }
+
+fun eventMoments(item: EventItem): List<Long> =
+    (listOf(item.startAt) + item.dates).filter { it > 0L }.distinct()
+
+fun millisOnLocalDay(day: java.time.LocalDate, zone: java.time.ZoneId = JERUSALEM): Long =
+    day.atStartOfDay(zone).toInstant().toEpochMilli()
+
+/** Date-picker millis are UTC midnights. Store the same civil day at Jerusalem midnight. */
+fun pickerDayMillis(utcMillis: Long): Long {
+    val day = java.time.Instant.ofEpochMilli(utcMillis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+    return millisOnLocalDay(day)
+}
+
+fun dayInRange(at: Long, from: Long?, to: Long?, zone: java.time.ZoneId = JERUSALEM): Boolean {
+    if (from == null && to == null) return true
+    if (at <= 0L) return false
+    val day = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    if (from != null && day.isBefore(java.time.Instant.ofEpochMilli(from).atZone(zone).toLocalDate())) return false
+    if (to != null && day.isAfter(java.time.Instant.ofEpochMilli(to).atZone(zone).toLocalDate())) return false
+    return true
+}
+
+fun eventInDateRange(item: EventItem, from: Long?, to: Long?): Boolean {
+    if (from == null && to == null) return true
+    val moments = eventMoments(item)
+    if (moments.isEmpty()) return false
+    return moments.any { dayInRange(it, from, to) }
+}
+
+data class EventFeedSplit(
+    val fresh: List<EventItem>,
+    val main: List<EventItem>,
+    val seenNewIds: Set<String>,
+    val liveIds: Set<String>,
+)
+
+/**
+ * First visit: every tier's new events sit in [EventFeedSplit.fresh].
+ * Later visits: those ids stay in [EventFeedSplit.main] even when their tier chip is off.
+ * Expired events drop out of [EventFeedSplit.seenNewIds].
+ */
+fun splitEventFeed(
+    items: List<EventItem>,
+    now: Long,
+    dotFloor: Long,
+    tiers: Set<Int>,
+    showHidden: Boolean,
+    previouslySeenNew: Set<String>,
+    onlyNew: Boolean = false,
+    hideStandup: Boolean = false,
+    range: String = "all",
+    type: String = "",
+    fromDate: Long? = null,
+    toDate: Long? = null,
+): EventFeedSplit {
+    val liveIds = items.filter { eventVisible(it, now, showHidden = true, tier = null) }.map { it.id }.toSet()
+    val pool = items.filter { event ->
+        eventVisible(event, now, showHidden, null) &&
+            eventInQuickRange(event, now, range) &&
+            (type.isEmpty() || event.type == type) &&
+            (!hideStandup || !eventIsStandup(event)) &&
+            eventInDateRange(event, fromDate, toDate)
+    }
+    val fresh = splitNew(pool, { it.firstSeenAt }, dotFloor).first.sortedByDescending { it.firstSeenAt ?: 0L }
+    val seen = (previouslySeenNew + fresh.map { it.id }).intersect(liveIds)
+    if (onlyNew) return EventFeedSplit(fresh, emptyList(), seen, liveIds)
+    val freshIds = fresh.map { it.id }.toSet()
+    val main = pool
+        .filter { it.id !in freshIds && (it.tier in tiers || it.id in previouslySeenNew) }
+        .sortedWith(compareBy({ eventAnchor(it, now) }, { it.startAt }, { it.title }))
+    return EventFeedSplit(fresh, main, seen, liveIds)
 }
 
 fun eventShareText(item: EventItem): String = buildString {
