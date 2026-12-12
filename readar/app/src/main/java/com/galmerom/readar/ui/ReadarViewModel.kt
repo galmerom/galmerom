@@ -40,7 +40,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
-enum class Screen { Home, Archive, People, Stats, Weights, Font, Export, Themes, Account }
+enum class Screen { Home, Archive, People, Stats, Weights, Font, Export, Themes, Genres, Account }
 
 sealed interface Popup {
     data class Manual(val link: String = "", val title: String = "") : Popup
@@ -304,6 +304,25 @@ class ReadarViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setWeights(weights: Weights) {
         viewModelScope.launch { settings.setWeights(weights) }
+    }
+
+    fun setGenreColor(genre: String, color: Long) {
+        viewModelScope.launch {
+            val next = _state.value.settings.genreColors + (genre.trim() to color)
+            settings.setGenreColors(next)
+        }
+    }
+
+    fun resetGenreColors() {
+        viewModelScope.launch { settings.setGenreColors(emptyMap()) }
+    }
+
+    fun refresh(announce: Boolean = false) {
+        viewModelScope.launch {
+            runCatching { repository.refreshNow(announce) }.onFailure { error ->
+                if (announce) _state.update { it.copy(banner = hebrewError(error, "הרענון מהענן נכשל.")) }
+            }
+        }
     }
 
     suspend fun lookup(query: String) = repository.searchBooks(query)

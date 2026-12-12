@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.galmerom.readar.domain.FontScale
 import com.galmerom.readar.domain.Weights
+import com.galmerom.readar.domain.decodeGenreColors
+import com.galmerom.readar.domain.encodeGenreColors
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -21,6 +23,7 @@ data class AppSettings(
     val lastFeedOpen: Long = 0L,
     val lastArchiveOpen: Long = 0L,
     val updatedAt: Long = 0L,
+    val genreColors: Map<String, Long> = emptyMap(),
 )
 
 class SettingsStore(private val context: Context) {
@@ -30,6 +33,7 @@ class SettingsStore(private val context: Context) {
     private val feedKey = longPreferencesKey("feed_open")
     private val archiveKey = longPreferencesKey("archive_open")
     private val updatedKey = longPreferencesKey("settings_updated")
+    private val genresKey = stringPreferencesKey("genre_colors")
 
     val flow: Flow<AppSettings> = context.store.data.map { prefs ->
         AppSettings(
@@ -39,6 +43,7 @@ class SettingsStore(private val context: Context) {
             lastFeedOpen = prefs[feedKey] ?: 0L,
             lastArchiveOpen = prefs[archiveKey] ?: 0L,
             updatedAt = prefs[updatedKey] ?: 0L,
+            genreColors = decodeGenreColors(prefs[genresKey]),
         )
     }
 
@@ -49,6 +54,8 @@ class SettingsStore(private val context: Context) {
     suspend fun setFont(scale: Float) = edit(fontKey, FontScale.clamp(scale))
 
     suspend fun setWeights(weights: Weights) = edit(weightsKey, weights.values.joinToString(","))
+
+    suspend fun setGenreColors(colors: Map<String, Long>) = edit(genresKey, encodeGenreColors(colors))
 
     private suspend fun <T> edit(key: androidx.datastore.preferences.core.Preferences.Key<T>, value: T) {
         context.store.edit {

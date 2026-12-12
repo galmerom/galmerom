@@ -188,22 +188,6 @@ object Themes {
     }
 }
 
-fun genreColor(genre: String): Long {
-    val text = genre.lowercase()
-    return when {
-        text.contains("מתח") || text.contains("פשע") || text.contains("thriller") -> 0xFFC4785A
-        text.contains("פנטז") || text.contains("fantasy") -> 0xFFB089C4
-        text.contains("מדע") || text.contains("science") -> 0xFF7BA3A8
-        text.contains("ביוגר") || text.contains("היסטור") -> 0xFFC4A36A
-        text.contains("שיר") || text.contains("poetry") -> 0xFFD4A0A8
-        text.contains("ילד") || text.contains("נוער") -> 0xFFE0B15A
-        text.contains("עיון") || text.contains("nonfiction") -> 0xFF8AAA90
-        text.contains("אהב") || text.contains("romance") -> 0xFFE0A0A8
-        text.contains("רומן") || text.contains("fiction") -> 0xFFD4A574
-        else -> 0xFFC4924A
-    }
-}
-
 data class BubbleSlot(
     val id: String,
     val cx: Float,

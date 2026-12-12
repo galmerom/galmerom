@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import com.galmerom.readar.domain.CONFIRM_DEFAULT_ICONS
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "books")
@@ -63,6 +64,7 @@ data class PendingAudioEntity(
     val createdAt: Long,
     val attempts: Int,
     val error: String?,
+    val bookIcons: Int = CONFIRM_DEFAULT_ICONS,
 )
 
 @Entity(tableName = "tombstones")

@@ -22,7 +22,7 @@ class CoverAndCloudTest {
             "https://books.google.com/books/content?id=xyz&zoom=2",
             normalizeCoverUrl("http://books.google.com/books/content?id=xyz"),
         )
-        assertEquals("https://covers.openlibrary.org/b/id/42-M.jpg", openLibraryCoverUrl(42))
+        assertEquals("https://covers.openlibrary.org/b/id/42-L.jpg", openLibraryCoverUrl(42))
     }
 
     @Test

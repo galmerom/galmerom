@@ -86,6 +86,7 @@ fun SidePage(state: HomeState, vm: ReadarViewModel) {
             Screen.Font -> FontPage(state, vm)
             Screen.Export -> ExportPage(vm)
             Screen.Themes -> ThemesPage(state, vm)
+            Screen.Genres -> GenresPage(state, vm)
             Screen.Account -> AccountPage(state, vm)
             Screen.Home -> Unit
         }
@@ -208,6 +209,67 @@ private fun ExportPage(vm: ReadarViewModel) {
     Text("ייצוא רשימת ספרים", style = MaterialTheme.typography.headlineSmall)
     Button(onClick = { vm.export(context, asJson = false) }) { Text("טקסט") }
     Button(onClick = { vm.export(context, asJson = true) }) { Text("JSON") }
+}
+
+@Composable
+private fun GenresPage(state: HomeState, vm: ReadarViewModel) {
+    val names = (com.galmerom.readar.domain.builtinGenres + state.books.map { it.genre.trim() })
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sorted()
+    var editing by remember { mutableStateOf<String?>(null) }
+    Text("צבעי ז׳אנר", style = MaterialTheme.typography.headlineSmall)
+    Text("הרקע של הבועה נצבע לפי הז׳אנר. הכריכה יושבת מעליו.")
+    names.forEach { name ->
+        val color = com.galmerom.readar.domain.genreColor(name, state.settings.genreColors)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .clickable { editing = name }
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(Color(color)))
+            Text(name, modifier = Modifier.weight(1f), color = Color(0xFF1A1A1A), fontWeight = FontWeight.Bold)
+        }
+    }
+    TextButton(onClick = vm::resetGenreColors) { Text("איפוס לברירת מחדל") }
+    editing?.let { name ->
+        Dialog(onDismissRequest = { editing = null }, properties = dialogProperties) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = DialogSurface,
+                contentColor = DialogInk,
+                tonalElevation = 0.dp,
+                shadowElevation = 16.dp,
+                modifier = Modifier.statusBarsPadding().navigationBarsPadding(),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("צבע ל$name", fontWeight = FontWeight.Bold, color = DialogInk)
+                    com.galmerom.readar.domain.genreSwatches.chunked(4).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { swatch ->
+                                Box(
+                                    Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(swatch))
+                                        .clickable {
+                                            vm.setGenreColor(name, swatch)
+                                            editing = null
+                                        },
+                                )
+                            }
+                        }
+                    }
+                    TextButton(onClick = { editing = null }) { Text("ביטול") }
+                }
+            }
+        }
+    }
 }
 
 @Composable

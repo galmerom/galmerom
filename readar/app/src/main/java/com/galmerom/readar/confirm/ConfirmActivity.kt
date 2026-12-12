@@ -42,13 +42,16 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.galmerom.readar.ReadarApp
 import com.galmerom.readar.data.AppSettings
 import com.galmerom.readar.data.hebrewError
 import com.galmerom.readar.data.isOnline
+import com.galmerom.readar.domain.CONFIRM_DEFAULT_ICONS
 import com.galmerom.readar.domain.Themes
 import com.galmerom.readar.ui.ReadarTheme
+import com.galmerom.readar.ui.WeightIcons
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -95,6 +98,7 @@ private sealed interface Phase {
 private fun ConfirmDialog(path: String, app: ReadarApp, onClose: () -> Unit) {
     var phase by remember { mutableStateOf<Phase>(Phase.Loading) }
     var text by remember { mutableStateOf("") }
+    var icons by remember { mutableIntStateOf(CONFIRM_DEFAULT_ICONS) }
     var attempt by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(path, attempt) {
@@ -154,6 +158,8 @@ private fun ConfirmDialog(path: String, app: ReadarApp, onClose: () -> Unit) {
                     }
                     is Phase.Failed -> Text(current.message)
                 }
+                Text("עוצמת ההמלצה")
+                WeightIcons(count = icons, size = 40.sp, onPick = { chosen -> icons = chosen })
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -163,7 +169,7 @@ private fun ConfirmDialog(path: String, app: ReadarApp, onClose: () -> Unit) {
                                     is Phase.Ready -> text
                                     else -> null
                                 }
-                                app.repository.enqueueRecording(path, transcript)
+                                app.repository.enqueueRecording(path, transcript, icons)
                                 onClose()
                             }
                         },

@@ -52,6 +52,7 @@ data class PendingAudio(
     val createdAt: Long,
     val attempts: Int,
     val error: String?,
+    val bookIcons: Int = CONFIRM_DEFAULT_ICONS,
 )
 
 data class Weights(

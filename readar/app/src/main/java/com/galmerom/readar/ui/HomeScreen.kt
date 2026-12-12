@@ -4,6 +4,7 @@ import android.media.MediaPlayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -64,6 +65,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +83,8 @@ import com.galmerom.readar.domain.activeGroups
 import com.galmerom.readar.domain.buildGroups
 import com.galmerom.readar.domain.displayAuthor
 import com.galmerom.readar.domain.displayTitle
+import com.galmerom.readar.R
+import com.galmerom.readar.domain.formatRecommendationDate
 import com.galmerom.readar.domain.genreColor
 import com.galmerom.readar.domain.fitScale
 import com.galmerom.readar.domain.isNewGroup
@@ -124,6 +130,7 @@ fun HomePane(state: HomeState, vm: ReadarViewModel, modifier: Modifier = Modifie
                 Radar(
                     groups = radar,
                     open = state.radarOpen,
+                    genreColors = state.settings.genreColors,
                     onToggle = vm::toggleRadar,
                     onOpen = vm::openBook,
                 )
@@ -171,6 +178,7 @@ private fun Split(
 private fun Radar(
     groups: List<BookGroup>,
     open: Boolean,
+    genreColors: Map<String, Long>,
     onToggle: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
@@ -232,6 +240,7 @@ private fun Radar(
                 ScoreBubble(
                     group = group,
                     diameterPx = diameter,
+                    bubbleColor = Color(genreColor(group.book.genre, genreColors)),
                     modifier = Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) },
                 )
             }
@@ -255,12 +264,12 @@ private fun Radar(
 }
 
 @Composable
-private fun ScoreBubble(group: BookGroup, diameterPx: Float, modifier: Modifier) {
+private fun ScoreBubble(group: BookGroup, diameterPx: Float, bubbleColor: Color, modifier: Modifier) {
     val density = LocalDensity.current
     val diameter = with(density) { diameterPx.toDp() }
-    val titleSize = with(density) { (diameterPx * 0.12f).coerceIn(13f, 32f).toSp() }
-    val scoreSize = with(density) { (diameterPx * 0.075f).coerceIn(11f, 20f).toSp() }
-    val base = Color(genreColor(group.book.genre))
+    val titleSize = with(density) { (diameterPx * 0.16f).coerceIn(18f, 40f).toSp() }
+    val scoreSize = with(density) { (diameterPx * 0.09f).coerceIn(14f, 24f).toSp() }
+    val base = bubbleColor
     val light = lerp(base, Color.White, 0.46f)
     val deep = lerp(base, Color(0xFF2A2118), 0.34f)
     val model = coverModel(group.book)
@@ -279,12 +288,14 @@ private fun ScoreBubble(group: BookGroup, diameterPx: Float, modifier: Modifier)
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (model != null) {
+        var failed by remember(model) { mutableStateOf(false) }
+        if (model != null && !failed) {
             coil3.compose.AsyncImage(
                 model = model,
                 contentDescription = group.book.displayTitle(),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                onError = { failed = true },
             )
             Box(
                 Modifier
@@ -314,9 +325,15 @@ private fun ScoreBubble(group: BookGroup, diameterPx: Float, modifier: Modifier)
             }
         } else {
             Column(
-                Modifier.padding(horizontal = diameter * 0.1f),
+                Modifier.padding(horizontal = diameter * 0.08f),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                Image(
+                    painterResource(R.drawable.ic_default_cover),
+                    contentDescription = "כריכת ברירת מחדל",
+                    modifier = Modifier.fillMaxWidth(0.55f),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                )
                 Text(
                     group.book.displayTitle(),
                     color = Color(0xFF1A1A1A),
@@ -460,6 +477,7 @@ private fun Feed(state: HomeState, vm: ReadarViewModel, groups: List<BookGroup>)
                                 player = player,
                                 vm = vm,
                                 context = context,
+                                genreColors = state.settings.genreColors,
                             )
                         }
                     }
@@ -545,6 +563,7 @@ fun BookCard(
     player: ClipPlayer,
     vm: ReadarViewModel,
     context: android.content.Context,
+    genreColors: Map<String, Long> = emptyMap(),
 ) {
     val highlight by animateColorAsState(
         if (fresh) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
@@ -558,10 +577,11 @@ fun BookCard(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 BookCover(
                     group.book,
-                    Modifier.size(72.dp),
+                    Modifier.size(84.dp),
                     onZoom = coverModel(group.book)?.let { model ->
                         { vm.popup(Popup.Zoom(group.book.displayTitle(), model)) }
                     },
+                    genreColors = genreColors,
                 )
                 Column(Modifier.weight(1f)) {
                     Text(group.book.displayTitle(), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -605,7 +625,8 @@ private fun RecommendationBlock(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        WeightIcons(rec.bookIcons)
+        Text(formatRecommendationDate(rec.createdAt), style = MaterialTheme.typography.labelLarge)
+        WeightIcons(rec.bookIcons, size = 34.sp)
         if (rec.fromWhom.isNotBlank()) Text("ממי: ${rec.fromWhom}")
         if (!rec.link.isNullOrBlank()) {
             Text(
@@ -617,9 +638,16 @@ private fun RecommendationBlock(
         if (rec.transcript.isNotBlank()) Text(rec.transcript)
         val source = rec.audioLocal?.takeIf { java.io.File(it).isFile } ?: rec.audioRemote
         if (source != null) {
-            TextButton(onClick = { player.toggle(rec.id, source) }) {
-                Text(if (player.playingId == rec.id) "עצירת השמעה" else "השמעת ההקלטה")
-            }
+            val playing = player.playingId == rec.id
+            Text(
+                if (playing) "❚❚" else "▶",
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 48.sp,
+                modifier = Modifier
+                    .semantics { contentDescription = if (playing) "עצירת ההשמעה" else "השמעת ההקלטה" }
+                    .clickable { player.toggle(rec.id, source) }
+                    .padding(8.dp),
+            )
         }
         if (rec.needsArchiveChoice) {
             TextButton(onClick = { vm.popup(Popup.ArchiveChoice(rec.id)) }) { Text("כבר קראת — החלטה") }

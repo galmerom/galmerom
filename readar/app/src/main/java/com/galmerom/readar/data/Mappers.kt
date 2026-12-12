@@ -110,4 +110,5 @@ internal fun PendingAudioEntity.toDomain() = PendingAudio(
     createdAt = createdAt,
     attempts = attempts,
     error = error,
+    bookIcons = bookIcons,
 )

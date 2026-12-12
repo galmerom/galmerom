@@ -32,7 +32,9 @@ class ReadarApp : Application(), SingletonImageLoader.Factory {
         FirebaseApp.initializeApp(this)
         AppCheckInstaller.install(this)
         settings = SettingsStore(this)
-        val database = Room.databaseBuilder(this, ReadarDatabase::class.java, "readar.db").build()
+        val database = Room.databaseBuilder(this, ReadarDatabase::class.java, "readar.db")
+            .addMigrations(ReadarDatabase.MIGRATION_1_2)
+            .build()
         gemini = GeminiGateway()
         repository = ReadarRepository(
             context = this,

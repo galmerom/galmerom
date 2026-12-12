@@ -38,6 +38,11 @@ class MainActivity : ComponentActivity() {
         setContent { ReadarRoot(vm, askMic = intent.getBooleanExtra(EXTRA_NEED_MIC, false)) }
     }
 
+    override fun onResume() {
+        super.onResume()
+        vm.refresh(announce = false)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

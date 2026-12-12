@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
@@ -120,6 +121,7 @@ fun ReadarRoot(vm: ReadarViewModel, askMic: Boolean) {
                         DrawerItem("גודל פונט") { vm.go(Screen.Font); scope.launch { drawerState.close() } }
                         DrawerItem("ייצוא") { vm.go(Screen.Export); scope.launch { drawerState.close() } }
                         DrawerItem("ערכת צבע") { vm.go(Screen.Themes); scope.launch { drawerState.close() } }
+                        DrawerItem("צבעי ז׳אנר") { vm.go(Screen.Genres); scope.launch { drawerState.close() } }
                         DrawerItem("חשבון Google") { vm.go(Screen.Account); scope.launch { drawerState.close() } }
                     }
                 },
@@ -137,6 +139,9 @@ fun ReadarRoot(vm: ReadarViewModel, askMic: Boolean) {
                             Icon(Icons.Filled.Menu, contentDescription = "תפריט")
                         }
                         Text("Readar", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                        IconButton(onClick = { vm.refresh(announce = true) }) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "רענון")
+                        }
                         IconButton(onClick = { toggleMic() }) {
                             Image(
                                 painterResource(if (recording) R.drawable.widget_mic_recording else R.drawable.widget_mic),

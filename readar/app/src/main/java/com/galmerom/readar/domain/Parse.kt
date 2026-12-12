@@ -230,4 +230,4 @@ fun googleBooksQueryVariants(title: String, author: String): List<String> {
 }
 
 fun openLibraryCoverUrl(coverId: Int): String? =
-    if (coverId > 0) "https://covers.openlibrary.org/b/id/$coverId-M.jpg" else null
+    if (coverId > 0) "https://covers.openlibrary.org/b/id/$coverId-L.jpg" else null

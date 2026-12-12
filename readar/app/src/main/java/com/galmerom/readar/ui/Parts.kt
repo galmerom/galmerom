@@ -21,9 +21,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import coil3.compose.AsyncImage
+import com.galmerom.readar.R
 import com.galmerom.readar.domain.Book
 import com.galmerom.readar.domain.displayAuthor
 import com.galmerom.readar.domain.displayTitle
@@ -38,17 +47,29 @@ fun coverModel(book: Book): Any? {
 }
 
 @Composable
-fun GenreCover(title: String, author: String, genre: String, modifier: Modifier = Modifier) {
-    val ink = Color(0xFF2A2118)
+fun GenreCover(
+    title: String,
+    author: String,
+    genre: String,
+    modifier: Modifier = Modifier,
+    genreColors: Map<String, Long> = emptyMap(),
+) {
+    val ink = Color(0xFF1A1A1A)
     Box(
-        modifier.background(Color(genreColor(genre))),
+        modifier.background(Color(genreColor(genre, genreColors))),
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.padding(10.dp),
+            Modifier.padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            Image(
+                painterResource(R.drawable.ic_default_cover),
+                contentDescription = "כריכת ברירת מחדל",
+                modifier = Modifier.fillMaxWidth(0.62f),
+                contentScale = ContentScale.Fit,
+            )
             Text(
                 title.ifBlank { "ספר" },
                 color = ink,
@@ -77,18 +98,24 @@ fun BookCover(
     book: Book,
     modifier: Modifier = Modifier,
     onZoom: (() -> Unit)? = null,
+    genreColors: Map<String, Long> = emptyMap(),
 ) {
     val model = coverModel(book)
     val shape = RoundedCornerShape(12.dp)
-    val zoom = if (onZoom != null && model != null) Modifier.clickable(onClick = onZoom) else Modifier
-    if (model == null) {
-        GenreCover(book.displayTitle(), book.displayAuthor(), book.genre, modifier.clip(shape))
+    var failed by remember(model) { mutableStateOf(false) }
+    if (model == null || failed) {
+        GenreCover(book.displayTitle(), book.displayAuthor(), book.genre, modifier.clip(shape), genreColors)
     } else {
+        val zoom = if (onZoom != null) Modifier.clickable(onClick = onZoom) else Modifier
         AsyncImage(
             model = model,
             contentDescription = "כריכת ${book.displayTitle()}",
-            modifier = modifier.clip(shape).then(zoom),
+            modifier = modifier
+                .clip(shape)
+                .background(Color(genreColor(book.genre, genreColors)))
+                .then(zoom),
             contentScale = ContentScale.Fit,
+            onError = { failed = true },
         )
     }
 }
@@ -105,11 +132,16 @@ fun ScoreText(score: Double, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun WeightIcons(count: Int, onPick: ((Int) -> Unit)? = null) {
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+fun WeightIcons(
+    count: Int,
+    size: TextUnit = 32.sp,
+    onPick: ((Int) -> Unit)? = null,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         for (index in 1..5) {
             Text(
                 "📖",
+                fontSize = size,
                 modifier = Modifier
                     .alpha(if (index <= count) 1f else 0.28f)
                     .then(if (onPick != null) Modifier.clickable { onPick(index) } else Modifier)

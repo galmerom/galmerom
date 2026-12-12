@@ -8,6 +8,7 @@ import com.galmerom.readar.data.db.PersonEntity
 import com.galmerom.readar.data.db.ReadarDao
 import com.galmerom.readar.data.db.RecommendationEntity
 import com.galmerom.readar.data.db.TombstoneEntity
+import com.galmerom.readar.domain.CONFIRM_DEFAULT_ICONS
 import com.galmerom.readar.domain.Book
 import com.galmerom.readar.domain.DraftRecommendation
 import com.galmerom.readar.domain.OTHER_ID
@@ -36,12 +37,15 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
 import com.google.firebase.storage.storage
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
@@ -65,6 +69,8 @@ class ReadarRepository(
     private var recsReg: ListenerRegistration? = null
     private var peopleReg: ListenerRegistration? = null
     private val messagesBus = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val coverAttempts = mutableSetOf<String>()
+    private var coverJob: kotlinx.coroutines.Job? = null
     val messages = messagesBus.asSharedFlow()
 
     val books = dao.books().map { rows -> rows.map { it.toDomain() } }
@@ -101,13 +107,14 @@ class ReadarRepository(
         startSync(uid)
         SyncKick.kick(context)
         scope.launch { runCatching { flushPending() } }
+        backfillCovers(force = false)
     }
 
     fun onSignedOut() {
         stopSync()
     }
 
-    suspend fun enqueueRecording(path: String, transcript: String?) {
+    suspend fun enqueueRecording(path: String, transcript: String?, bookIcons: Int = CONFIRM_DEFAULT_ICONS) {
         dao.upsertPending(
             PendingAudioEntity(
                 id = UUID.randomUUID().toString(),
@@ -116,6 +123,7 @@ class ReadarRepository(
                 createdAt = System.currentTimeMillis(),
                 attempts = 0,
                 error = null,
+                bookIcons = bookIcons.coerceIn(1, 5),
             ),
         )
         SyncKick.kick(context)
@@ -154,6 +162,48 @@ class ReadarRepository(
             }
         }
         pushDirty(uid)
+        backfillCovers(force = false)
+    }
+
+    suspend fun refreshNow(announce: Boolean) {
+        val uid = uid() ?: run {
+            if (announce) tell("צריך להתחבר לחשבון Google כדי לרענן מהענן.")
+            return
+        }
+        if (!context.isOnline()) {
+            if (announce) tell("אין אינטרנט. מוצגים הספרים שנשמרו בטלפון.")
+            return
+        }
+        val root = Firebase.firestore.collection("users").document(uid)
+        val books = root.collection("books").get(Source.SERVER).await()
+        applyRemoteBooks(books.documents, fromCache = false)
+        val recs = root.collection("recommendations").get(Source.SERVER).await()
+        applyRemoteRecommendations(recs.documents, fromCache = false)
+        val people = root.collection("people").get(Source.SERVER).await()
+        applyRemotePeople(people.documents, fromCache = false)
+        backfillCovers(force = true)
+        if (announce) tell("הפיד עודכן.")
+    }
+
+    fun backfillCovers(force: Boolean) {
+        if (force) coverAttempts.clear()
+        if (coverJob?.isActive == true && !force) return
+        coverJob?.cancel()
+        coverJob = scope.launch(Dispatchers.IO) {
+            val missing = dao.booksOnce().map { it.toDomain() }
+                .filter { it.coverUrl.isNullOrBlank() && it.localCover.isNullOrBlank() }
+            for (book in missing) {
+                if (!force && book.id in coverAttempts) continue
+                coverAttempts += book.id
+                val title = book.displayTitle()
+                if (title.isBlank() || title == "ספר בלי שם") continue
+                val url = runCatching { lookup.findCover(title) }.getOrNull()
+                if (!url.isNullOrBlank()) {
+                    saveBook(book.copy(coverUrl = url, updatedAt = System.currentTimeMillis()))
+                }
+                delay(800)
+            }
+        }
     }
 
     suspend fun addManual(
@@ -421,7 +471,10 @@ class ReadarRepository(
         current = current.copy(transcript = transcript)
         dao.upsertPending(current)
         val outcome = analysis.books
-        val drafts = draftsFromParse(outcome, transcript, current.path)
+        val chosenIcons = current.bookIcons.coerceIn(1, 5)
+        val drafts = draftsFromParse(outcome, transcript, current.path).map { draft ->
+            draft.copy(parsed = draft.parsed.copy(bookIcons = chosenIcons))
+        }
         val remote = if (file.isFile) runCatching { uploadAudio(uid, current.id, file) }.getOrNull() else null
         drafts.forEach { draft -> saveDraft(draft, remote, recipientOverride = null, knownCover = null, knownVolume = null) }
         return current
@@ -611,7 +664,10 @@ class ReadarRepository(
         }
         if (!fromCache) {
             val ids = remote.map { it.id }.toSet()
-            local.values.filter { !it.pendingSync && it.id !in ids }.forEach { dao.deleteBook(it.id) }
+            val now = System.currentTimeMillis()
+            local.values.filter {
+                !it.pendingSync && it.id !in ids && now - it.updatedAt > 120_000
+            }.forEach { dao.deleteBook(it.id) }
         }
     }
 
