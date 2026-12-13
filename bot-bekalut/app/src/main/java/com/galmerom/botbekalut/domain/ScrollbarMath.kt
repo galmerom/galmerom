@@ -52,13 +52,29 @@ class FeedHeights {
 data class FeedScrollTarget(val index: Int, val offsetPx: Int)
 
 /** Position from 0 (top) to 1 (end), from pixels scrolled and the maximum scroll. */
-fun feedScrollProgress(scrolledPx: Float, contentPx: Float, viewportPx: Float, atStart: Boolean, atEnd: Boolean): Float {
-    if (atEnd) return 1f
-    if (atStart) return 0f
+fun feedScrollProgress(
+    scrolledPx: Float,
+    contentPx: Float,
+    viewportPx: Float,
+    atTop: Boolean,
+    atBottom: Boolean,
+): Float {
+    if (atBottom) return 1f
+    if (atTop) return 0f
     val range = contentPx - viewportPx
     if (range <= 0f) return 0f
     return (scrolledPx / range).coerceIn(0f, 1f)
 }
+
+/** Whether the feed thumb should sit at the very top (oldest / first row fully visible). */
+fun feedScrollbarAtTop(
+    firstVisibleItemIndex: Int,
+    firstVisibleItemScrollOffset: Int,
+    canScrollBackward: Boolean,
+): Boolean =
+    (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) || !canScrollBackward
+
+fun feedScrollbarAtBottom(canScrollForward: Boolean): Boolean = !canScrollForward
 
 /** Thumb length in px: proportional to viewport/content height, never shorter than [minPx] or longer than the track. */
 fun feedThumbLength(viewportPx: Float, contentPx: Float, trackPx: Float, minPx: Float): Float {

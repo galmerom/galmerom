@@ -120,6 +120,17 @@ fun ChatMessage.displayAt(): Long = publishAt ?: publishedAt
 /** Missing `publish_at` is visible immediately. */
 fun ChatMessage.isReleased(now: Long): Boolean = publishAt == null || publishAt <= now
 
+/** Dedupes by id / sourceMessageId and orders by display time, without a time window filter. */
+fun mergeFetchedMessages(messages: List<ChatMessage>): List<ChatMessage> {
+    val kept = LinkedHashMap<String, ChatMessage>()
+    messages.sortedBy { it.displayAt() }.forEach { message ->
+        if (message.id.isBlank() || message.botId.isBlank()) return@forEach
+        val key = message.sourceMessageId?.takeIf { it.isNotBlank() }?.let { "src:$it" } ?: "id:${message.id}"
+        kept[key] = message
+    }
+    return kept.values.sortedBy { it.displayAt() }
+}
+
 fun prepareMessages(
     messages: List<ChatMessage>,
     now: Long,
@@ -199,12 +210,28 @@ fun visibleMessages(
     clearedBefore: Map<String, Long>,
     now: Long = System.currentTimeMillis(),
     pulledBefore: Long = 0L,
+    hideLocallyDeleted: Boolean = true,
+    locallyDeletedIds: Set<String> = emptySet(),
 ): List<ChatMessage> =
     messages
         .filter { message ->
             message.displayAt() > (clearedBefore[message.botId] ?: 0L) &&
-                message.releasedForFeed(now, pulledBefore)
+                message.releasedForFeed(now, pulledBefore) &&
+                (!hideLocallyDeleted || message.id !in locallyDeletedIds)
         }
+        .map { message ->
+            val stripped = stripBroadcastHeader(message.content)
+            if (stripped == message.content) message else message.copy(content = stripped)
+        }
+        .sortedBy { it.displayAt() }
+
+/** All database messages for full-history view: no cleared/local-delete filtering; still strips bot headers. */
+fun fullHistoryMessages(
+    messages: List<ChatMessage>,
+    excludeIds: Set<String> = emptySet(),
+): List<ChatMessage> =
+    messages
+        .filter { it.id.isNotBlank() && it.id !in excludeIds }
         .map { message ->
             val stripped = stripBroadcastHeader(message.content)
             if (stripped == message.content) message else message.copy(content = stripped)

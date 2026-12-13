@@ -1,6 +1,7 @@
 package com.galmerom.botbekalut.ui
 
 import android.app.Activity
+import android.view.LayoutInflater
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
@@ -27,6 +28,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
+import com.galmerom.botbekalut.R
 
 @Composable
 fun FullscreenVideo(player: Player, onDismiss: () -> Unit) {
@@ -54,8 +56,8 @@ fun FullscreenVideo(player: Player, onDismiss: () -> Unit) {
         }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView(
-                factory = { context ->
-                    PlayerView(context).apply { useController = true }
+                factory = { viewContext ->
+                    LayoutInflater.from(viewContext).inflate(R.layout.player_texture, null) as PlayerView
                 },
                 update = { it.player = player },
                 onRelease = { it.player = null },

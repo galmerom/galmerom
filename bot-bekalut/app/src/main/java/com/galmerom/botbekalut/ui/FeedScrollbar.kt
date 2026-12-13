@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.scrollBy
 import com.galmerom.botbekalut.domain.FeedHeights
 import com.galmerom.botbekalut.domain.feedScrollProgress
+import com.galmerom.botbekalut.domain.feedScrollbarAtBottom
+import com.galmerom.botbekalut.domain.feedScrollbarAtTop
 import com.galmerom.botbekalut.domain.feedThumbLength
 import kotlinx.coroutines.launch
 
@@ -125,14 +127,24 @@ fun FeedScrollbar(listState: LazyListState) {
                         measure()
                         val viewport = info.viewportSize.height.toFloat()
                         val content = heights.contentHeight(total, info.afterContentPadding)
-                        val scrolled = heights.sumBefore(listState.firstVisibleItemIndex) +
-                            listState.firstVisibleItemScrollOffset
+                        val atTop = feedScrollbarAtTop(
+                            listState.firstVisibleItemIndex,
+                            listState.firstVisibleItemScrollOffset,
+                            listState.canScrollBackward,
+                        )
+                        val atBottom = feedScrollbarAtBottom(listState.canScrollForward)
+                        val scrolled = if (atTop) {
+                            0f
+                        } else {
+                            heights.sumBefore(listState.firstVisibleItemIndex) +
+                                listState.firstVisibleItemScrollOffset
+                        }
                         val live = feedScrollProgress(
                             scrolledPx = scrolled,
                             contentPx = content,
                             viewportPx = viewport,
-                            atStart = !listState.canScrollBackward,
-                            atEnd = !listState.canScrollForward,
+                            atTop = atTop,
+                            atBottom = atBottom,
                         )
                         val progress = if (dragging) dragProgress else live
                         val thumb = if (dragging) {

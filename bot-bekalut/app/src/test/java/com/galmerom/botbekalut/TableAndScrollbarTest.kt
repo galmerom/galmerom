@@ -2,6 +2,8 @@ package com.galmerom.botbekalut
 
 import com.galmerom.botbekalut.domain.FeedHeights
 import com.galmerom.botbekalut.domain.feedScrollProgress
+import com.galmerom.botbekalut.domain.feedScrollbarAtBottom
+import com.galmerom.botbekalut.domain.feedScrollbarAtTop
 import com.galmerom.botbekalut.domain.feedThumbLength
 import com.galmerom.botbekalut.domain.tableColumnWidth
 import com.galmerom.botbekalut.domain.tableIsRtl
@@ -55,9 +57,20 @@ class TableAndScrollbarTest {
     @Test
     fun progressFollowsPixelsNotItemCount() {
         // Two long messages of 3000px each, viewport 1000px: scrolling 500px into the first one moves the bar.
-        assertEquals(0.1f, feedScrollProgress(500f, 6000f, 1000f, atStart = false, atEnd = false), 0.001f)
-        assertEquals(0f, feedScrollProgress(500f, 6000f, 1000f, atStart = true, atEnd = false), 0.001f)
-        assertEquals(1f, feedScrollProgress(100f, 6000f, 1000f, atStart = false, atEnd = true), 0.001f)
+        assertEquals(0.1f, feedScrollProgress(500f, 6000f, 1000f, atTop = false, atBottom = false), 0.001f)
+        assertEquals(0f, feedScrollProgress(500f, 6000f, 1000f, atTop = true, atBottom = false), 0.001f)
+        assertEquals(1f, feedScrollProgress(100f, 6000f, 1000f, atTop = false, atBottom = true), 0.001f)
+    }
+
+    @Test
+    fun scrollbarTopAndBottomAnchors() {
+        assertTrue(feedScrollbarAtTop(0, 0, canScrollBackward = true))
+        assertTrue(feedScrollbarAtTop(0, 0, canScrollBackward = false))
+        assertFalse(feedScrollbarAtTop(2, 0, canScrollBackward = true))
+        assertTrue(feedScrollbarAtBottom(canScrollForward = false))
+        assertFalse(feedScrollbarAtBottom(canScrollForward = true))
+        assertEquals(0f, feedScrollProgress(900f, 2000f, 1000f, atTop = true, atBottom = false), 0.001f)
+        assertEquals(0f, feedScrollProgress(0f, 500f, 1000f, atTop = false, atBottom = false), 0.001f)
     }
 
     @Test

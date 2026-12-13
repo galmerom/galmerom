@@ -67,6 +67,17 @@ sealed interface Gate {
     data class Ready(val uid: String, val email: String) : Gate
 }
 
+data class FullHistoryState(
+    val visible: Boolean = false,
+    val botId: String = "",
+    val botName: String = "",
+    val messages: List<ChatMessage> = emptyList(),
+    val loading: Boolean = false,
+    val error: String? = null,
+    /** Rows removed only in this full-history session after a local delete. */
+    val sessionHiddenIds: Set<String> = emptySet(),
+)
+
 data class UiState(
     val gate: Gate = Gate.Loading,
     val messages: List<ChatMessage> = emptyList(),
@@ -77,6 +88,7 @@ data class UiState(
     val signingIn: Boolean = false,
     val authError: String? = null,
     val activeBotId: String? = null,
+    val fullHistory: FullHistoryState = FullHistoryState(),
 )
 
 class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
@@ -391,6 +403,70 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
 
     fun markNotificationAsked() = updateSettings { it.copy(askedNotificationPermission = true) }
 
+    fun deleteMessageLocally(messageId: String) {
+        if (messageId.isBlank()) return
+        updateSettings { settings ->
+            settings.copy(locallyDeletedMessageIds = settings.locallyDeletedMessageIds + messageId)
+        }
+    }
+
+    fun closeFullHistory() {
+        _state.update { it.copy(fullHistory = FullHistoryState()) }
+    }
+
+    fun loadAllBotMessages(botId: String, botName: String) {
+        if (_state.value.gate !is Gate.Ready || botId.isBlank()) return
+        _state.update {
+            it.copy(
+                fullHistory = FullHistoryState(
+                    visible = true,
+                    botId = botId,
+                    botName = botName,
+                    loading = true,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val loaded = runCatching { repo.fetchAllBotMessages(botId) }
+            if (loaded.isFailure) {
+                _state.update { state ->
+                    state.copy(
+                        fullHistory = state.fullHistory.copy(
+                            loading = false,
+                            error = "לא הצלחתי לטעון מהמסד",
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val messages = loaded.getOrDefault(emptyList())
+            _state.update { state ->
+                state.copy(
+                    fullHistory = state.fullHistory.copy(
+                        loading = false,
+                        messages = messages,
+                        error = if (messages.isEmpty()) "אין הודעות במסד לבוט הזה" else null,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun hideFullHistoryMessage(messageId: String) {
+        if (messageId.isBlank()) return
+        deleteMessageLocally(messageId)
+        _state.update { state ->
+            val history = state.fullHistory
+            state.copy(
+                fullHistory = history.copy(
+                    sessionHiddenIds = history.sessionHiddenIds + messageId,
+                    messages = history.messages.filter { it.id != messageId },
+                ),
+            )
+        }
+        viewModelScope.launch { _toasts.emit("ההודעה הוסרה מהתצוגה במכשיר") }
+    }
+
     override fun onCleared() {
         auth.removeAuthStateListener(authListener)
     }
@@ -577,6 +653,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         messages = _state.value.messages,
         clearedBefore = _state.value.settings.clearedBefore,
         pulledBefore = _state.value.settings.pulledBefore,
+        locallyDeletedIds = _state.value.settings.locallyDeletedMessageIds,
     ).filter { it.botId == botId }
 
     private fun syncTopics(settings: AppSettings) {

@@ -49,10 +49,12 @@ fun SideMenu(
     onPages: () -> Unit,
     onSaved: () -> Unit,
     onPullScheduled: () -> Unit,
+    onBotFullHistory: (String, String) -> Unit,
     onSignOut: () -> Unit,
 ) {
     var editing by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
+    var pickBotForHistory by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val bots = orderedCatalog(settings)
     Column(
@@ -150,6 +152,13 @@ fun SideMenu(
         TextButton(onClick = onSaved, modifier = Modifier.fillMaxWidth()) {
             Text("שמורים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth())
         }
+        TextButton(onClick = { pickBotForHistory = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "כל ההודעות של בוט",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         TextButton(onClick = onPullScheduled, modifier = Modifier.fillMaxWidth()) {
             Text(
                 "משוך הכל עכשיו",
@@ -175,5 +184,37 @@ fun SideMenu(
                 TextButton(onClick = { confirmSignOut = false }) { Text("ביטול") }
             },
         )
+    }
+    if (pickBotForHistory) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { pickBotForHistory = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.extraLarge)
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("בחר בוט", style = MaterialTheme.typography.headlineSmall)
+                bots.forEach { bot ->
+                    TextButton(
+                        onClick = {
+                            pickBotForHistory = false
+                            onBotFullHistory(bot.id, bot.name.ifBlank { bot.id })
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            bot.name.ifBlank { bot.id },
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                TextButton(onClick = { pickBotForHistory = false }, modifier = Modifier.align(Alignment.End)) {
+                    Text("ביטול")
+                }
+            }
+        }
     }
 }

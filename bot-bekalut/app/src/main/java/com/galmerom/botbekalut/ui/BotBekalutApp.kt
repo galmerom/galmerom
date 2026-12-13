@@ -97,6 +97,7 @@ private fun ReadyPane(
     val snackbar = remember { SnackbarHostState() }
     var showPages by remember { mutableStateOf(false) }
     var showSaved by remember { mutableStateOf(false) }
+    val fullHistory = state.fullHistory
     val context = LocalContext.current
     LaunchedEffect(launch.botId, launch.openUnread, launch.issuedAt) {
         viewModel.consumeLaunch(launch.botId, launch.openUnread, launch.issuedAt)
@@ -104,9 +105,10 @@ private fun ReadyPane(
     LaunchedEffect(Unit) {
         viewModel.toasts.collect { snackbar.showSnackbar(it) }
     }
-    BackHandler(enabled = showPages || showSaved) {
+    BackHandler(enabled = showPages || showSaved || fullHistory.visible) {
         showPages = false
         showSaved = false
+        if (fullHistory.visible) viewModel.closeFullHistory()
     }
     val notificationsGranted = if (Build.VERSION.SDK_INT < 33) {
         true
@@ -139,6 +141,10 @@ private fun ReadyPane(
                         viewModel.pullScheduledNow()
                         scope.launch { drawerState.close() }
                     },
+                    onBotFullHistory = { botId, botName ->
+                        viewModel.loadAllBotMessages(botId, botName)
+                        scope.launch { drawerState.close() }
+                    },
                     onSignOut = {
                         scope.launch { drawerState.close() }
                         viewModel.signOut()
@@ -160,9 +166,19 @@ private fun ReadyPane(
                     onMarkRead = viewModel::markReadToEnd,
                     onClear = viewModel::clearFeed,
                     onShowAll = viewModel::showAll,
+                    onLoadAllFromDatabase = viewModel::loadAllBotMessages,
+                    onDeleteMessage = viewModel::deleteMessageLocally,
                     onSaveSnippet = viewModel::saveSnippet,
                 )
-                if (showSaved) {
+                if (fullHistory.visible) {
+                    BotFullHistoryScreen(
+                        state = fullHistory,
+                        onBack = viewModel::closeFullHistory,
+                        onDeleteMessage = viewModel::hideFullHistoryMessage,
+                        onSaveSnippet = viewModel::saveSnippet,
+                        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                    )
+                } else if (showSaved) {
                     SavedScreen(
                         snippets = saved,
                         onBack = { showSaved = false },

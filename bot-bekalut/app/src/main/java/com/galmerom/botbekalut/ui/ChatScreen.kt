@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +47,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -61,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -120,13 +125,21 @@ fun ChatPane(
     onMarkRead: (String) -> Unit,
     onClear: (String) -> Unit,
     onShowAll: (String) -> Unit,
+    onLoadAllFromDatabase: (String, String) -> Unit,
+    onDeleteMessage: (String) -> Unit,
     onSaveSnippet: (ChatMessage, String) -> Unit,
 ) {
-    val shownMessages = remember(state.messages, state.settings.clearedBefore, state.settings.pulledBefore) {
+    val shownMessages = remember(
+        state.messages,
+        state.settings.clearedBefore,
+        state.settings.pulledBefore,
+        state.settings.locallyDeletedMessageIds,
+    ) {
         visibleMessages(
             messages = state.messages,
             clearedBefore = state.settings.clearedBefore,
             pulledBefore = state.settings.pulledBefore,
+            locallyDeletedIds = state.settings.locallyDeletedMessageIds,
         )
     }
     val bots = visibleBots(
@@ -146,6 +159,7 @@ fun ChatPane(
                 refreshing = state.refreshing,
                 onOpenDrawer = onOpenDrawer,
                 onRefresh = onRefresh,
+                onLoadAllFromDatabase = {},
                 onSelect = {},
             )
             PullToRefreshBox(
@@ -188,6 +202,7 @@ fun ChatPane(
     }
     var pullReveal by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var sawStoredPull by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<ChatMessage?>(null) }
     LaunchedEffect(state.settings.pulledBefore) {
         if (!sawStoredPull) {
             sawStoredPull = true
@@ -204,6 +219,10 @@ fun ChatPane(
             refreshing = state.refreshing,
             onOpenDrawer = onOpenDrawer,
             onRefresh = onRefresh,
+            onLoadAllFromDatabase = {
+                val bot = bots.firstOrNull { it.id == activeId } ?: return@BotTopBar
+                onLoadAllFromDatabase(bot.id, bot.name)
+            },
             onSelect = { id ->
                 val index = bots.indexOfFirst { it.id == id }
                 if (id == activeId && current?.hasUnread == true) {
@@ -259,6 +278,7 @@ fun ChatPane(
                         videoPlayers.fullscreenKey = key
                         fullscreenSession = key to player
                     },
+                    onLongPressDelete = { message -> pendingDelete = message },
                     onReadingBot = if (pageIsSettled) { id ->
                         if (id != readingBotId) readingBotId = id
                     } else {
@@ -278,6 +298,19 @@ fun ChatPane(
             },
         )
     }
+    pendingDelete?.let { message ->
+        OpaqueConfirmDialog(
+            title = "מחיקת הודעה",
+            text = "למחוק את ההודעה מהטלפון? (תישאר במסד הנתונים)",
+            confirmLabel = "מחיקה",
+            dismissLabel = "ביטול",
+            onConfirm = {
+                onDeleteMessage(message.id)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
 }
 
 @Composable
@@ -288,8 +321,10 @@ private fun BotTopBar(
     refreshing: Boolean,
     onOpenDrawer: () -> Unit,
     onRefresh: () -> Unit,
+    onLoadAllFromDatabase: () -> Unit,
     onSelect: (String) -> Unit,
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     val ordered = remember(bots, readingBotId) {
         val reading = bots.firstOrNull { it.id == readingBotId }
         if (reading == null) bots else listOf(reading) + bots.filter { it.id != reading.id }
@@ -306,6 +341,23 @@ private fun BotTopBar(
     ) {
         IconButton(onClick = onOpenDrawer) {
             Icon(Icons.Filled.Menu, contentDescription = "תפריט")
+        }
+        Box {
+            IconButton(
+                onClick = { menuOpen = true },
+                enabled = activeId != null,
+            ) {
+                Icon(Icons.Filled.MoreVert, contentDescription = "אפשרויות")
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("טעינת כל ההודעות מהמסד") },
+                    onClick = {
+                        menuOpen = false
+                        onLoadAllFromDatabase()
+                    },
+                )
+            }
         }
         IconButton(
             onClick = onRefresh,
@@ -394,7 +446,7 @@ private fun BotChip(
 }
 
 @Composable
-private fun BotMessageList(
+internal fun BotMessageList(
     botId: String,
     messages: List<ChatMessage>,
     listState: LazyListState,
@@ -409,6 +461,7 @@ private fun BotMessageList(
     fullscreenKey: String?,
     onFullscreen: (String, ExoPlayer) -> Unit,
     onReadingBot: ((String) -> Unit)?,
+    onLongPressDelete: ((ChatMessage) -> Unit)? = null,
 ) {
     val rows = remember(messages) { buildChatRows(messages) }
     if (onReadingBot != null) {
@@ -507,6 +560,7 @@ private fun BotMessageList(
                             videoPlayers = videoPlayers,
                             fullscreenKey = fullscreenKey,
                             onFullscreen = onFullscreen,
+                            onLongPressDelete = onLongPressDelete?.let { callback -> { callback(row.message) } },
                         )
                     }
                 }
@@ -542,6 +596,7 @@ private fun MessageBubble(
     videoPlayers: InlinePlayers,
     fullscreenKey: String?,
     onFullscreen: (String, ExoPlayer) -> Unit,
+    onLongPressDelete: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val background by animateColorAsState(
@@ -568,7 +623,16 @@ private fun MessageBubble(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(background),
+            .background(background)
+            .then(
+                if (onLongPressDelete != null) {
+                    Modifier.pointerInput(message.id) {
+                        detectTapGestures(onLongPress = { onLongPressDelete() })
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         HorizontalDivider(
             thickness = 4.dp,

@@ -29,6 +29,8 @@ data class AppSettings(
     val pulledBefore: Long = 0L,
     val knownBots: List<KnownBot> = emptyList(),
     val askedNotificationPermission: Boolean = false,
+    /** Message document ids hidden on this phone only; Firestore is never touched. */
+    val locallyDeletedMessageIds: Set<String> = emptySet(),
     val updatedAt: Long = 0L,
 ) {
     fun sanitized(): AppSettings = copy(
@@ -37,6 +39,7 @@ data class AppSettings(
         botOrder = botOrder.map { it.trim() }.filter { it.isNotEmpty() }.distinct().ifEmpty { DEFAULT_BOT_ORDER },
         mutedBotIds = mutedBotIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
         knownBots = knownBots.filter { it.id.isNotBlank() }.distinctBy { it.id },
+        locallyDeletedMessageIds = locallyDeletedMessageIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
     )
 }
 

@@ -6,6 +6,7 @@ import com.galmerom.botbekalut.domain.displayAt
 import com.galmerom.botbekalut.domain.isPublishAtInFuture
 import com.galmerom.botbekalut.domain.releasedClearCursor
 import com.galmerom.botbekalut.domain.visibleBots
+import com.galmerom.botbekalut.domain.fullHistoryMessages
 import com.galmerom.botbekalut.domain.visibleMessages
 import com.galmerom.botbekalut.domain.youtubeVideoId
 import org.junit.Assert.assertEquals
@@ -112,6 +113,23 @@ class FeedFeaturesTest {
         assertTrue(isPublishAtInFuture((now + 5_000).toString(), now))
         assertFalse(isPublishAtInFuture((now - 5_000).toString(), now))
         assertFalse(isPublishAtInFuture(null, now))
+    }
+
+    @Test
+    fun locallyDeletedHiddenInNormalFeedButNotInFullHistory() {
+        val deleted = message(id = "gone", publishedAt = now - 1_000)
+        val kept = message(id = "stay", publishedAt = now - 500)
+        val normal = visibleMessages(
+            listOf(deleted, kept),
+            clearedBefore = emptyMap(),
+            now = now,
+            locallyDeletedIds = setOf("gone"),
+        )
+        assertEquals(listOf("stay"), normal.map { it.id })
+        val all = fullHistoryMessages(listOf(deleted, kept))
+        assertEquals(listOf("gone", "stay"), all.map { it.id })
+        val historyAfterSessionDelete = fullHistoryMessages(listOf(deleted, kept), excludeIds = setOf("gone"))
+        assertEquals(listOf("stay"), historyAfterSessionDelete.map { it.id })
     }
 
     @Test

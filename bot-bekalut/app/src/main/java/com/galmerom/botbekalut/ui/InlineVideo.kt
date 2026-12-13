@@ -1,5 +1,6 @@
 package com.galmerom.botbekalut.ui
 
+import android.view.LayoutInflater
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,8 +44,10 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.galmerom.botbekalut.R
 import com.galmerom.botbekalut.data.VideoDownloader
 import com.galmerom.botbekalut.domain.ChatVideo
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Players owned by the chat screen, so a feed row can leave composition without stopping playback. */
@@ -91,6 +95,8 @@ class InlinePlayers {
     fun isComposed(key: String): Boolean = (composed[key] ?: 0) > 0
 }
 
+private const val PLAYBACK_TIMEOUT_MS = 15_000L
+
 @Composable
 fun InlineVideo(
     video: ChatVideo,
@@ -107,6 +113,9 @@ fun InlineVideo(
     var player by remember(playbackKey) { mutableStateOf(players.get(playbackKey)) }
     var failed by remember(playbackKey) { mutableStateOf(false) }
     var thumbFailed by remember(video.thumbUrl) { mutableStateOf(false) }
+    var buffering by remember(playbackKey) { mutableStateOf(false) }
+    var firstFrame by remember(playbackKey) { mutableStateOf(false) }
+    var startAttempt by remember(playbackKey) { mutableStateOf(0) }
     DisposableEffect(playbackKey) {
         players.markComposed(playbackKey)
         onDispose {
@@ -117,9 +126,46 @@ fun InlineVideo(
     LaunchedEffect(activeKey) {
         if (activeKey != null && activeKey != playbackKey && player != null) player = null
     }
+    LaunchedEffect(player, startAttempt) {
+        val current = player ?: return@LaunchedEffect
+        firstFrame = false
+        buffering = true
+        delay(PLAYBACK_TIMEOUT_MS)
+        if (!firstFrame && !failed) failed = true
+    }
+    DisposableEffect(player) {
+        val current = player
+        if (current == null) return@DisposableEffect onDispose {}
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                buffering = playbackState == Player.STATE_BUFFERING
+            }
+
+            override fun onRenderedFirstFrame() {
+                firstFrame = true
+                buffering = false
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                failed = true
+            }
+        }
+        current.addListener(listener)
+        onDispose { current.removeListener(listener) }
+    }
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         if (failed) {
-            Text("לא ניתן להפעיל את הסרטון", style = MaterialTheme.typography.bodyLarge)
+            Text("לא ניתן להפעיל", style = MaterialTheme.typography.bodyLarge)
+            TextButton(onClick = {
+                failed = false
+                firstFrame = false
+                player?.release()
+                players.release(playbackKey)
+                player = null
+                startAttempt++
+            }) {
+                Text("נסה שוב")
+            }
             TextButton(onClick = { openChatLink(context, video.pageUrl.ifBlank { video.url }) }) {
                 Text("פתח בקישור המקורי")
             }
@@ -132,9 +178,12 @@ fun InlineVideo(
                     .background(Color.Black)
                     .clickable {
                         onActivate(playbackKey)
-                        val created = startPlayer(context, video.url) { failed = true }
+                        val created = startPlayer(context, video.url) {
+                            failed = true
+                        }
                         players.put(playbackKey, created)
                         player = created
+                        startAttempt++
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -163,12 +212,24 @@ fun InlineVideo(
                     .background(Color.Black),
             )
         } else {
-            AndroidView(
-                factory = { viewContext -> PlayerView(viewContext).apply { useController = true } },
-                update = { it.player = player },
-                onRelease = { it.player = null },
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-            )
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                AndroidView(
+                    factory = { viewContext ->
+                        LayoutInflater.from(viewContext).inflate(R.layout.player_texture, null) as PlayerView
+                    },
+                    update = { it.player = player },
+                    onRelease = { it.player = null },
+                    modifier = Modifier.matchParentSize(),
+                )
+                if (buffering && !firstFrame) {
+                    Box(
+                        Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = Color.White)
+                    }
+                }
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(

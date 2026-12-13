@@ -10,6 +10,7 @@ import com.galmerom.botbekalut.domain.SavedSnippet
 import com.galmerom.botbekalut.domain.ChatVideo
 import com.galmerom.botbekalut.domain.isDirectVideo
 import com.galmerom.botbekalut.domain.parseWeather
+import com.galmerom.botbekalut.domain.mergeFetchedMessages
 import com.galmerom.botbekalut.domain.prepareMessages
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
@@ -116,6 +117,26 @@ class FirestoreRepository {
 
     suspend fun unhidePage(uid: String, canvasId: String) {
         db.collection("users").document(uid).collection("hiddenPages").document(canvasId).delete().await()
+    }
+
+    /** Every message still in Firestore for [botId], oldest first, with paging until the query is exhausted. */
+    suspend fun fetchAllBotMessages(botId: String): List<ChatMessage> {
+        if (botId.isBlank()) return emptyList()
+        val collected = mutableListOf<ChatMessage>()
+        var cursor: DocumentSnapshot? = null
+        while (true) {
+            var query = db.collection("messages")
+                .whereEqualTo("botId", botId)
+                .orderBy("publishedAt", Query.Direction.ASCENDING)
+                .limit(400)
+            if (cursor != null) query = query.startAfter(cursor)
+            val snap = query.get().await()
+            if (snap.isEmpty) break
+            collected.addAll(snap.documents.mapNotNull { it.toMessage() })
+            cursor = snap.documents.last()
+            if (snap.size() < 400) break
+        }
+        return mergeFetchedMessages(collected)
     }
 
     /** One bot's messages back to [MESSAGE_RETENTION_MS]. Uses the existing botId + publishedAt index. */
