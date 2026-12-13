@@ -169,6 +169,8 @@ private fun ReadyPane(
                     onLoadAllFromDatabase = viewModel::loadAllBotMessages,
                     onDeleteMessage = viewModel::deleteMessageLocally,
                     onSaveSnippet = viewModel::saveSnippet,
+                    onSaveFullMessage = viewModel::saveFullMessage,
+                    savedMessageIds = saved.map { it.messageId }.filter { it.isNotBlank() }.toSet(),
                 )
                 if (fullHistory.visible) {
                     BotFullHistoryScreen(
@@ -176,6 +178,8 @@ private fun ReadyPane(
                         onBack = viewModel::closeFullHistory,
                         onDeleteMessage = viewModel::hideFullHistoryMessage,
                         onSaveSnippet = viewModel::saveSnippet,
+                        onSaveFullMessage = viewModel::saveFullMessage,
+                        savedMessageIds = saved.map { it.messageId }.filter { it.isNotBlank() }.toSet(),
                         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                     )
                 } else if (showSaved) {

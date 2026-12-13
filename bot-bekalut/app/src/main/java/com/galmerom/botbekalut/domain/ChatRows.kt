@@ -43,3 +43,29 @@ fun messageIdNear(rows: List<ChatRow>, index: Int): String? {
     }
     return (rows.firstOrNull { it is ChatRow.Message } as? ChatRow.Message)?.message?.id
 }
+
+data class PostDeleteScrollTarget(
+    val rowIndex: Int,
+    val messageId: String,
+)
+
+/** Next visible message after [deletedMessageId], or the previous one when it was the last item. */
+fun targetMessageIdAfterDelete(messagesBefore: List<ChatMessage>, deletedMessageId: String): String? {
+    val index = messagesBefore.indexOfFirst { it.id == deletedMessageId }
+    if (index < 0) return null
+    return messagesBefore.getOrNull(index + 1)?.id
+        ?: messagesBefore.getOrNull(index - 1)?.id
+}
+
+fun computePostDeleteScrollTarget(
+    messagesBefore: List<ChatMessage>,
+    messagesAfter: List<ChatMessage>,
+    deletedMessageId: String,
+    zone: ZoneId = ZoneId.systemDefault(),
+): PostDeleteScrollTarget? {
+    val messageId = targetMessageIdAfterDelete(messagesBefore, deletedMessageId) ?: return null
+    val rows = buildChatRows(messagesAfter, zone)
+    val rowIndex = rows.indexOfFirst { it is ChatRow.Message && it.message.id == messageId }
+    if (rowIndex < 0) return null
+    return PostDeleteScrollTarget(rowIndex, messageId)
+}

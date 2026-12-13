@@ -25,7 +25,10 @@ import com.galmerom.botbekalut.domain.SavedSnippet
 import com.galmerom.botbekalut.domain.displayAt
 import com.galmerom.botbekalut.domain.isReleased
 import com.galmerom.botbekalut.domain.releasedClearCursor
+import com.galmerom.botbekalut.domain.fullMessageBookmarkText
+import com.galmerom.botbekalut.domain.isMessageAlreadySaved
 import com.galmerom.botbekalut.domain.snippetWithLinks
+import com.galmerom.botbekalut.domain.targetMessageIdAfterDelete
 import com.galmerom.botbekalut.domain.topicFor
 import com.galmerom.botbekalut.domain.visibleBots
 import com.galmerom.botbekalut.domain.visibleMessages
@@ -324,6 +327,29 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun saveFullMessage(message: ChatMessage) {
+        val text = fullMessageBookmarkText(message)
+        if (text.isEmpty() || _state.value.gate !is Gate.Ready) return
+        if (isMessageAlreadySaved(_saved.value, message.id)) return
+        viewModelScope.launch {
+            val ok = runCatching {
+                repo.saveSnippet(
+                    snippet = text,
+                    botId = message.botId,
+                    botName = message.botName,
+                    publishedAt = message.publishedAt,
+                    messageId = message.id,
+                )
+            }.isSuccess
+            if (ok) {
+                _toasts.emit("נשמר לשמורים")
+                reloadSaved()
+            } else {
+                _toasts.emit("לא הצלחתי לשמור")
+            }
+        }
+    }
+
     fun deleteSaved(snippet: SavedSnippet) {
         if (snippet.id.isBlank() || _state.value.gate !is Gate.Ready) return
         viewModelScope.launch {
@@ -405,8 +431,25 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteMessageLocally(messageId: String) {
         if (messageId.isBlank()) return
+        val message = _state.value.messages.find { it.id == messageId }
+        val botId = message?.botId.orEmpty()
+        val messagesBefore = if (botId.isNotBlank()) messagesFor(botId) else emptyList()
+        val anchorMessageId = targetMessageIdAfterDelete(messagesBefore, messageId)
         updateSettings { settings ->
-            settings.copy(locallyDeletedMessageIds = settings.locallyDeletedMessageIds + messageId)
+            var next = settings.copy(locallyDeletedMessageIds = settings.locallyDeletedMessageIds + messageId)
+            if (anchorMessageId != null && botId.isNotBlank()) {
+                next = next.copy(scrollAnchors = next.scrollAnchors + (botId to ScrollAnchor(anchorMessageId, 0)))
+            }
+            next
+        }
+        if (anchorMessageId != null && botId.isNotBlank()) {
+            _scroll.value = ScrollCommand(
+                botId = botId,
+                messageId = anchorMessageId,
+                highlight = false,
+                offset = 0,
+                nonce = System.nanoTime(),
+            )
         }
     }
 

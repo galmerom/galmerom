@@ -40,10 +40,13 @@ fun BotFullHistoryScreen(
     onBack: () -> Unit,
     onDeleteMessage: (String) -> Unit,
     onSaveSnippet: (ChatMessage, String) -> Unit,
+    onSaveFullMessage: (ChatMessage) -> Unit,
+    savedMessageIds: Set<String>,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
     var pendingDelete by remember { mutableStateOf<ChatMessage?>(null) }
+    var postDeleteScroll by remember { mutableStateOf<PostDeleteScrollRequest?>(null) }
     val shown = remember(state.messages, state.sessionHiddenIds) {
         fullHistoryMessages(state.messages, state.sessionHiddenIds)
     }
@@ -99,6 +102,10 @@ fun BotFullHistoryScreen(
                     listState = listState,
                     onLongPressDelete = { pendingDelete = it },
                     onSaveSnippet = onSaveSnippet,
+                    onSaveFullMessage = onSaveFullMessage,
+                    savedMessageIds = savedMessageIds,
+                    postDeleteScroll = postDeleteScroll,
+                    onPostDeleteScrollHandled = { postDeleteScroll = null },
                     modifier = Modifier
                         .fillMaxSize()
                         .navigationBarsPadding(),
@@ -113,6 +120,12 @@ fun BotFullHistoryScreen(
             confirmLabel = "מחיקה",
             dismissLabel = "ביטול",
             onConfirm = {
+                postDeleteScroll = PostDeleteScrollRequest(
+                    botId = message.botId,
+                    deletedMessageId = message.id,
+                    messagesBefore = shown,
+                    nonce = System.nanoTime(),
+                )
                 onDeleteMessage(message.id)
                 pendingDelete = null
             },
@@ -127,6 +140,10 @@ private fun FullHistoryMessageList(
     listState: LazyListState,
     onLongPressDelete: (ChatMessage) -> Unit,
     onSaveSnippet: (ChatMessage, String) -> Unit,
+    onSaveFullMessage: (ChatMessage) -> Unit,
+    savedMessageIds: Set<String>,
+    postDeleteScroll: PostDeleteScrollRequest?,
+    onPostDeleteScrollHandled: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var playingVideo by remember { mutableStateOf<String?>(null) }
@@ -152,6 +169,10 @@ private fun FullHistoryMessageList(
         },
         onReadingBot = null,
         onLongPressDelete = onLongPressDelete,
+        postDeleteScroll = postDeleteScroll,
+        onPostDeleteScrollHandled = onPostDeleteScrollHandled,
+        savedMessageIds = savedMessageIds,
+        onSaveFullMessage = onSaveFullMessage,
     )
     fullscreenSession?.let { (key, player) ->
         FullscreenVideo(

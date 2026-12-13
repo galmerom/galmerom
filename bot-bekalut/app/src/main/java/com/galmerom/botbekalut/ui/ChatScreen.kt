@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -33,10 +36,13 @@ import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMe
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,6 +61,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +87,9 @@ import com.galmerom.botbekalut.domain.BotButton
 import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.ChatRow
 import com.galmerom.botbekalut.domain.buildChatRows
+import com.galmerom.botbekalut.domain.computePostDeleteScrollTarget
+import com.galmerom.botbekalut.domain.computeWeekElapsedPercent
+import com.galmerom.botbekalut.domain.isMessageAlreadySaved
 import com.galmerom.botbekalut.domain.messageIdNear
 import com.galmerom.botbekalut.domain.messagePlainText
 import com.galmerom.botbekalut.domain.parseMarkdown
@@ -94,6 +104,9 @@ import com.galmerom.botbekalut.domain.visibleMessages
 import com.galmerom.botbekalut.domain.formatBroadcastStamp
 import com.galmerom.botbekalut.share.sendSelectionToGrokBot
 import com.galmerom.botbekalut.ui.theme.rgbColor
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -113,6 +126,13 @@ private data object CopyAllKey
 private data object SaveSnippetKey
 private data object SendToBotKey
 
+internal data class PostDeleteScrollRequest(
+    val botId: String,
+    val deletedMessageId: String,
+    val messagesBefore: List<ChatMessage>,
+    val nonce: Long,
+)
+
 @Composable
 fun ChatPane(
     state: UiState,
@@ -128,6 +148,8 @@ fun ChatPane(
     onLoadAllFromDatabase: (String, String) -> Unit,
     onDeleteMessage: (String) -> Unit,
     onSaveSnippet: (ChatMessage, String) -> Unit,
+    onSaveFullMessage: (ChatMessage) -> Unit,
+    savedMessageIds: Set<String>,
 ) {
     val shownMessages = remember(
         state.messages,
@@ -203,6 +225,7 @@ fun ChatPane(
     var pullReveal by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var sawStoredPull by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ChatMessage?>(null) }
+    var postDeleteScroll by remember { mutableStateOf<PostDeleteScrollRequest?>(null) }
     LaunchedEffect(state.settings.pulledBefore) {
         if (!sawStoredPull) {
             sawStoredPull = true
@@ -279,6 +302,10 @@ fun ChatPane(
                         fullscreenSession = key to player
                     },
                     onLongPressDelete = { message -> pendingDelete = message },
+                    postDeleteScroll = postDeleteScroll?.takeIf { it.botId == bot.id },
+                    onPostDeleteScrollHandled = { postDeleteScroll = null },
+                    savedMessageIds = savedMessageIds,
+                    onSaveFullMessage = onSaveFullMessage,
                     onReadingBot = if (pageIsSettled) { id ->
                         if (id != readingBotId) readingBotId = id
                     } else {
@@ -305,6 +332,15 @@ fun ChatPane(
             confirmLabel = "מחיקה",
             dismissLabel = "ביטול",
             onConfirm = {
+                val before = shownMessages
+                    .filter { it.botId == message.botId }
+                    .sortedBy { it.displayAt() }
+                postDeleteScroll = PostDeleteScrollRequest(
+                    botId = message.botId,
+                    deletedMessageId = message.id,
+                    messagesBefore = before,
+                    nonce = System.nanoTime(),
+                )
                 onDeleteMessage(message.id)
                 pendingDelete = null
             },
@@ -333,9 +369,14 @@ private fun BotTopBar(
     LaunchedEffect(readingBotId) {
         if (readingBotId != null) chipListState.animateScrollToItem(0)
     }
+    var weekPercent by remember { mutableIntStateOf(computeWeekElapsedPercent(ZonedDateTime.now())) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        weekPercent = computeWeekElapsedPercent(ZonedDateTime.now())
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -371,6 +412,17 @@ private fun BotTopBar(
             } else {
                 Icon(Icons.Filled.Refresh, contentDescription = "רענון")
             }
+        }
+        FilledTonalButton(
+            onClick = { weekPercent = computeWeekElapsedPercent(ZonedDateTime.now()) },
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(end = 4.dp),
+        ) {
+            Text(
+                "$weekPercent%",
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
         }
         LazyRow(
             state = chipListState,
@@ -462,6 +514,10 @@ internal fun BotMessageList(
     onFullscreen: (String, ExoPlayer) -> Unit,
     onReadingBot: ((String) -> Unit)?,
     onLongPressDelete: ((ChatMessage) -> Unit)? = null,
+    postDeleteScroll: PostDeleteScrollRequest? = null,
+    onPostDeleteScrollHandled: () -> Unit = {},
+    savedMessageIds: Set<String> = emptySet(),
+    onSaveFullMessage: (ChatMessage) -> Unit = {},
 ) {
     val rows = remember(messages) { buildChatRows(messages) }
     if (onReadingBot != null) {
@@ -503,6 +559,17 @@ internal fun BotMessageList(
         appliedNonce = command.nonce
         saveEnabled = true
         if (command.highlight) highlightId = command.messageId
+    }
+    LaunchedEffect(postDeleteScroll?.nonce, messages) {
+        val request = postDeleteScroll ?: return@LaunchedEffect
+        if (request.botId != botId) return@LaunchedEffect
+        val target = computePostDeleteScrollTarget(request.messagesBefore, messages, request.deletedMessageId)
+        if (target != null) {
+            listState.scrollToItem(target.rowIndex, 0)
+            onSaveAnchor(botId, target.messageId, 0)
+            saveEnabled = true
+        }
+        onPostDeleteScrollHandled()
     }
     LaunchedEffect(saveEnabled, botId, rows) {
         if (!saveEnabled) return@LaunchedEffect
@@ -561,6 +628,8 @@ internal fun BotMessageList(
                             fullscreenKey = fullscreenKey,
                             onFullscreen = onFullscreen,
                             onLongPressDelete = onLongPressDelete?.let { callback -> { callback(row.message) } },
+                            bookmarked = isMessageAlreadySaved(savedMessageIds, row.message.id),
+                            onBookmark = { onSaveFullMessage(row.message) },
                         )
                     }
                 }
@@ -597,6 +666,8 @@ private fun MessageBubble(
     fullscreenKey: String?,
     onFullscreen: (String, ExoPlayer) -> Unit,
     onLongPressDelete: (() -> Unit)? = null,
+    bookmarked: Boolean = false,
+    onBookmark: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val background by animateColorAsState(
@@ -646,15 +717,26 @@ private fun MessageBubble(
                 formatBroadcastStamp(message.displayAt()),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
             )
             val count = message.partCount
             val index = message.partIndex
             if (count != null && count > 1 && index != null) {
+                Spacer(Modifier.width(8.dp))
                 Text(
                     "חלק $index/$count",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(
+                onClick = onBookmark,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    contentDescription = if (bookmarked) "שמור בשמורים" else "שמור לשמורים",
                 )
             }
         }
