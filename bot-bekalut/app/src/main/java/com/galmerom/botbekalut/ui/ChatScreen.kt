@@ -42,7 +42,9 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -256,13 +258,20 @@ fun ChatPane(
             },
         )
         if (activeId != null) {
-            Row(Modifier.padding(horizontal = 8.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 TextButton(onClick = { onClear(activeId) }) {
-                    Text("נקה", style = MaterialTheme.typography.titleMedium)
+                    Text("נקה", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 }
                 TextButton(onClick = { onShowAll(activeId) }) {
-                    Text("הצג הכל", style = MaterialTheme.typography.titleMedium)
+                    Text("הצג הכל", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 }
+                Spacer(Modifier.weight(1f))
+                WeekPercentChip()
             }
         }
         PullToRefreshBox(
@@ -369,10 +378,6 @@ private fun BotTopBar(
     LaunchedEffect(readingBotId) {
         if (readingBotId != null) chipListState.animateScrollToItem(0)
     }
-    var weekPercent by remember { mutableIntStateOf(computeWeekElapsedPercent(ZonedDateTime.now())) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        weekPercent = computeWeekElapsedPercent(ZonedDateTime.now())
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -413,17 +418,6 @@ private fun BotTopBar(
                 Icon(Icons.Filled.Refresh, contentDescription = "רענון")
             }
         }
-        FilledTonalButton(
-            onClick = { weekPercent = computeWeekElapsedPercent(ZonedDateTime.now()) },
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            modifier = Modifier.padding(end = 4.dp),
-        ) {
-            Text(
-                "$weekPercent%",
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-            )
-        }
         LazyRow(
             state = chipListState,
             modifier = Modifier.weight(1f),
@@ -438,6 +432,47 @@ private fun BotTopBar(
                     emphasized = bot.id == readingBotId,
                     onClick = { onSelect(bot.id) },
                     modifier = Modifier.animateItem().animateContentSize(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekPercentChip(modifier: Modifier = Modifier) {
+    var weekPercent by remember { mutableIntStateOf(computeWeekElapsedPercent(ZonedDateTime.now())) }
+    var hintOpen by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        weekPercent = computeWeekElapsedPercent(ZonedDateTime.now())
+    }
+    Box(modifier) {
+        FilledTonalButton(
+            onClick = {
+                weekPercent = computeWeekElapsedPercent(ZonedDateTime.now())
+                hintOpen = true
+            },
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Text(
+                "$weekPercent%",
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
+        }
+        DropdownMenu(
+            expanded = hintOpen,
+            onDismissRequest = { hintOpen = false },
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+            ) {
+                Text(
+                    "אחוז השבוע שעבר מהאיפוס",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 2,
                 )
             }
         }
