@@ -2,6 +2,7 @@ package com.galmerom.karmielnow.domain
 
 import kotlinx.serialization.Serializable
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 
 @Serializable
@@ -188,6 +189,68 @@ private fun parseHours(raw: Any?): List<WeatherHour> =
             mm = asDouble(hour["mm"]),
         )
     }
+
+private val RAIN_CODES = 51..67
+private val SHOWER_CODES = 80..82
+private val STORM_CODES = 95..99
+
+fun hourExpectsRain(hour: WeatherHour, minPct: Int = 25): Boolean {
+    val code = hour.code
+    if (code != null && (code in RAIN_CODES || code in SHOWER_CODES || code in STORM_CODES)) return true
+    if ((hour.rainPct ?: 0) >= minPct) return true
+    return (hour.mm ?: 0.0) >= 0.2
+}
+
+private data class RainSpan(val startH: Int, val endH: Int)
+
+private fun mergeRainHours(hours: List<WeatherHour>): List<RainSpan> {
+    val rainy = hours.filter(::hourExpectsRain).map { it.h }.distinct().sorted()
+    if (rainy.isEmpty()) return emptyList()
+    val spans = mutableListOf<RainSpan>()
+    var start = rainy.first()
+    var prev = start
+    for (h in rainy.drop(1)) {
+        if (h <= prev + 1) {
+            prev = h
+        } else {
+            spans += RainSpan(start, prev)
+            start = h
+            prev = h
+        }
+    }
+    spans += RainSpan(start, prev)
+    return spans
+}
+
+private fun formatRainSpan(span: RainSpan): String {
+    val start = formatHour(span.startH)
+    val end = formatHour(span.endH + 1)
+    return if (span.startH == span.endH) "$start גשם" else "$start–$end גשם"
+}
+
+/**
+ * Rain hour ranges for today (from current hour) and tomorrow. At most 2–3 lines.
+ */
+fun rainHourRangeLines(card: WeatherCard, nowMillis: Long = System.currentTimeMillis()): List<String> {
+    val zone = JERUSALEM
+    val now = Instant.ofEpochMilli(nowMillis).atZone(zone)
+    val today = now.toLocalDate()
+    val tomorrow = today.plusDays(1)
+    val currentHour = now.hour
+    val lines = mutableListOf<String>()
+    val todayHours = card.hours.filter { it.h >= currentHour }
+    val todaySpans = mergeRainHours(todayHours)
+    if (todaySpans.isNotEmpty()) {
+        lines += "היום: " + todaySpans.take(2).joinToString(", ") { formatRainSpan(it) }
+    }
+    val tomorrowDay = card.days.firstOrNull { it.date == tomorrow.toString() }
+    val tomorrowHours = tomorrowDay?.hours.orEmpty()
+    val tomorrowSpans = mergeRainHours(tomorrowHours)
+    if (tomorrowSpans.isNotEmpty()) {
+        lines += "מחר: " + tomorrowSpans.take(2).joinToString(", ") { formatRainSpan(it) }
+    }
+    return lines.take(3)
+}
 
 private fun asItemList(value: Any?): List<*> = when (value) {
     is List<*> -> value

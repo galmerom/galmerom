@@ -39,13 +39,14 @@ import com.galmerom.karmielnow.UiState
 import com.galmerom.karmielnow.domain.FEED_NEWS
 import com.galmerom.karmielnow.domain.NEWS_CATEGORIES
 import com.galmerom.karmielnow.domain.NewsItem
+import com.galmerom.karmielnow.domain.applyHeartsOnly
+import com.galmerom.karmielnow.domain.applyHiddenFeed
+import com.galmerom.karmielnow.domain.applyOnlyNew
+import com.galmerom.karmielnow.domain.feedStaleBanner
 import com.galmerom.karmielnow.domain.filterNewsCategory
 import com.galmerom.karmielnow.domain.formatFeedStamp
 import com.galmerom.karmielnow.domain.freshnessLabel
 import com.galmerom.karmielnow.domain.freshnessMillis
-import com.galmerom.karmielnow.domain.metaError
-import com.galmerom.karmielnow.domain.applyHeartsOnly
-import com.galmerom.karmielnow.domain.applyOnlyNew
 import com.galmerom.karmielnow.domain.newsDisplayTitle
 import com.galmerom.karmielnow.domain.newsForHome
 import com.galmerom.karmielnow.domain.newsLinks
@@ -55,50 +56,77 @@ import com.galmerom.karmielnow.domain.splitNew
 fun NewsScreen(state: UiState, now: Long, dotFloor: Long) {
     val context = LocalContext.current
     val hearts = rememberFeedHearts("news")
+    val hidden = rememberFeedHidden("news")
     var category by remember { mutableStateOf("all") }
     var onlyNew by remember { mutableStateOf(false) }
     var heartsOnly by remember { mutableStateOf(false) }
+    var hiddenOnly by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf<String?>(null) }
     var video by remember { mutableStateOf<NewsItem?>(null) }
-    val items = applyHeartsOnly(
-        applyOnlyNew(filterNewsCategory(newsForHome(state.news, now), category), onlyNew, { it.firstSeenAt }, dotFloor),
-        heartsOnly,
-        hearts.ids,
+    val filtered = applyHiddenFeed(
+        applyHeartsOnly(
+            applyOnlyNew(filterNewsCategory(newsForHome(state.news, now), category), onlyNew, { it.firstSeenAt }, dotFloor),
+            heartsOnly,
+            hearts.ids,
+        ) { it.id },
+        hidden.ids,
+        hiddenOnly,
     ) { it.id }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             NEWS_CATEGORIES.forEach { (id, label) ->
                 TextButton(onClick = { category = id }) {
                     Text(if (category == id) "✓ $label" else label)
                 }
             }
             FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
-            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
+            FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
+            HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-        MetaLine(freshnessLabel(freshnessMillis(state.meta, FEED_NEWS, items.map { it.publishedAt }), now))
-        metaError(state.meta, FEED_NEWS)?.let { MetaLine("בעיה בעדכון: $it") }
-        if (items.isEmpty()) {
+        hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+        MetaLine(freshnessLabel(freshnessMillis(state.meta, FEED_NEWS, filtered.map { it.publishedAt }), now))
+        feedStaleBanner(state.meta, FEED_NEWS, "חלק ממקורות החדשות לא התעדכנו זמנית")?.let { MetaLine(it) }
+        if (filtered.isEmpty()) {
             EmptyNote(
                 when {
+                    hiddenOnly -> "אין פריטים מוסתרים."
                     heartsOnly -> "אין לבבות בסינון הזה."
                     onlyNew -> "אין ידיעות חדשות."
                     else -> "אין ידיעות להצגה."
                 },
             )
         }
-        val (freshRaw, rest) = splitNew(items, { it.firstSeenAt }, dotFloor)
+        val (freshRaw, rest) = splitNew(filtered, { it.firstSeenAt }, dotFloor)
         val fresh = freshRaw.sortedByDescending { it.firstSeenAt ?: 0L }
         ScrollableFeed(Modifier.weight(1f)) {
             if (fresh.isNotEmpty()) {
                 item(key = "new-header") { NewSectionHeader() }
                 items(fresh, key = { "new-${it.id}" }) { item ->
-                    NewsCard(item, true, item.id in hearts.ids, { hearts.toggle(item.id) }, { zoom = item.imageUrl }, { video = item })
+                    NewsCard(
+                        item,
+                        true,
+                        item.id in hearts.ids,
+                        { hearts.toggle(item.id) },
+                        hiddenOnly,
+                        { hidden.toggle(item.id, !hiddenOnly) },
+                        { zoom = item.imageUrl },
+                        { video = item },
+                    )
                 }
                 item(key = "new-end") { NewSectionEnd() }
             }
             items(rest, key = { it.id }) { item ->
-                NewsCard(item, false, item.id in hearts.ids, { hearts.toggle(item.id) }, { zoom = item.imageUrl }, { video = item })
+                NewsCard(
+                    item,
+                    false,
+                    item.id in hearts.ids,
+                    { hearts.toggle(item.id) },
+                    hiddenOnly,
+                    { hidden.toggle(item.id, !hiddenOnly) },
+                    { zoom = item.imageUrl },
+                    { video = item },
+                )
             }
         }
     }
@@ -122,12 +150,13 @@ private fun NewsCard(
     isNew: Boolean,
     hearted: Boolean,
     onHeart: () -> Unit,
+    hiddenOnly: Boolean,
+    onHide: () -> Unit,
     onImage: () -> Unit,
     onVideo: () -> Unit,
 ) {
     val context = LocalContext.current
     FeedCard(highlighted = false, onClick = { openArticle(context, item) }) {
-        HeartToggle(hearted, onHeart)
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         when (item.mediaKind) {
             "image" -> {
@@ -152,10 +181,11 @@ private fun NewsCard(
             item.area?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             item.until?.let { Text("עד ${com.galmerom.karmielnow.domain.formatClock(it)}", style = MaterialTheme.typography.bodyMedium) }
         }
-        Text(
+        FeedTitleRow(
             newsDisplayTitle(item),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.fillMaxWidth().clickable { openArticle(context, item) },
+            hearted,
+            onHeart,
+            titleModifier = Modifier.clickable { openArticle(context, item) },
         )
         item.summaryLine?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
@@ -181,6 +211,13 @@ private fun NewsCard(
                 modifier = Modifier.clickable { openArticle(context, item) },
             )
         }
+        CardFeedActions(
+            expanded = false,
+            canExpand = false,
+            onExpand = null,
+            hiddenOnly = hiddenOnly,
+            onHide = onHide,
+        )
     }
 }
 

@@ -12,6 +12,7 @@
         <package android:name="com.android.chrome" />
         <package android:name="com.whatsapp" />
         <package android:name="ai.x.grok.bot" />
+        <package android:name="com.waze" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="grokbot" />

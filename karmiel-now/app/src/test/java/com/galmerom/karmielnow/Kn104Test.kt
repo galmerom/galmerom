@@ -35,7 +35,9 @@ class Kn104Test {
         assertTrue(homeIconRows().flatten().none { it.screen == "courses" || it.label == "חוגים" })
         assertEquals("courses", getawayMenu().last().screen)
         assertEquals("חוגים", getawayMenu().last().label)
-        assertEquals(7, getawayMenu().size)
+        assertEquals(8, getawayMenu().size)
+        assertEquals("out-leisure", getawayMenu()[5].screen)
+        assertEquals("בילוי", getawayMenu()[5].label)
     }
 
     @Test
@@ -96,7 +98,7 @@ class Kn104Test {
         )
         assertEquals(1, merged.size)
         assertEquals(3, merged[0].dates.size)
-        assertEquals("ו׳ 11.12 10:00 · ש׳ 12.12 10:00 · א׳ 13.12 10:00", tourWhenLabel(merged[0]))
+        assertEquals("11–13 בדצמבר", tourWhenLabel(merged[0]))
 
         val otherVenue = parseTour(
             "z",

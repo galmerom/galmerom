@@ -93,6 +93,7 @@ private fun screenTitle(id: String): String = when (id) {
     "out-museum" -> "מוזיאונים ומורשת"
     "out-farm" -> "משקים ויקבים"
     "out-tour" -> "סיורים מודרכים"
+    "out-leisure" -> "בילוי"
     "courses" -> "חוגים"
     "weather" -> "מזג אוויר"
     "food" -> "מסעדות"
@@ -332,6 +333,7 @@ private fun AppPage(
         "out-attraction" -> outingPage("attraction", state, floors["out-attraction"] ?: floor("out-attraction"), now, onHide, onClearNote)
         "out-museum" -> outingPage("museum", state, floors["out-museum"] ?: floor("out-museum"), now, onHide, onClearNote)
         "out-farm" -> outingPage("farm", state, floors["out-farm"] ?: floor("out-farm"), now, onHide, onClearNote)
+        "out-leisure" -> LeisureFeedScreen(now)
         "out-tour" -> OutingsScreen("tour", state.tours, state.refreshing, floors["out-tour"] ?: floor("out-tour"), emptySet(), emptySet(), state.hideNote, onHide, onClearNote)
         "courses" -> CoursesScreen(state.courses, state.refreshing, floors["courses"] ?: floor("courses"))
         "info-yard" -> YardWastePage()
@@ -470,6 +472,7 @@ private fun getawayIcon(screen: String): Int = when (screen) {
     "out-museum" -> com.galmerom.karmielnow.R.drawable.kn_out_museums
     "out-farm" -> com.galmerom.karmielnow.R.drawable.kn_out_farms
     "out-tour" -> com.galmerom.karmielnow.R.drawable.kn_out_tours
+    "out-leisure" -> com.galmerom.karmielnow.R.drawable.kn_shabbat_leisure
     "courses" -> com.galmerom.karmielnow.R.drawable.kn_home_courses
     else -> com.galmerom.karmielnow.R.drawable.kn_home_getaway
 }

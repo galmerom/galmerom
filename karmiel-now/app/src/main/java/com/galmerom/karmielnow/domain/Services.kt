@@ -4,6 +4,7 @@ data class CityService(
     val id: String,
     val name: String,
     val kind: String,
+    val kindHe: String = "",
     val address: String = "",
     val city: String = "",
     val phone: String = "",
@@ -30,6 +31,7 @@ fun parseService(id: String, raw: Map<String, Any?>): CityService? {
         id = id,
         name = name,
         kind = asString(raw["kind"]).orEmpty(),
+        kindHe = asString(raw["kind_he"]).orEmpty(),
         address = asString(raw["address"]).orEmpty(),
         city = asString(raw["city"]).orEmpty(),
         phone = asString(raw["phone"]).orEmpty(),
@@ -116,3 +118,10 @@ fun shabbatServices(items: List<CityService>, kind: String): List<CityService> =
 fun motzashServices(items: List<CityService>, kind: String): List<CityService> =
     items.filter { it.kind == kind && it.openMotzash && it.hoursKnown }
         .sortedBy { it.distanceKm ?: Double.MAX_VALUE }
+
+fun isLeisureService(service: CityService): Boolean =
+    service.kind == "leisure" || service.kindHe == "בילוי"
+
+/** All entertainment venues for «לאן יוצאים» (no Shabbat filter). */
+fun leisureServicesAll(items: List<CityService>): List<CityService> =
+    items.filter(::isLeisureService).sortedBy { it.distanceKm ?: Double.MAX_VALUE }

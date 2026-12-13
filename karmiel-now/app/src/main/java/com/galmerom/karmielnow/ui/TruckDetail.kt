@@ -75,10 +75,7 @@ fun TruckCard(
             Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val waze = truckWazeUrl(truck)
-            if (waze.isNotBlank()) {
-                TextButton(onClick = { openHttp(context, waze) }) { Text("Waze") }
-            }
+            WazeButton(wazeUrl = truckWazeUrl(truck))
             if (truck.phone.isNotBlank()) {
                 Button(onClick = {
                     context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${truck.phone}")))
@@ -145,10 +142,7 @@ fun TruckDetail(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(truck.phone) }
         }
-        val waze = truckWazeUrl(truck)
-        if (waze.isNotBlank()) {
-            Button(onClick = { openHttp(context, waze) }, modifier = Modifier.fillMaxWidth()) { Text("Waze") }
-        }
+        WazeButton(wazeUrl = truckWazeUrl(truck), modifier = Modifier.fillMaxWidth())
         if (truck.mapsUrl.isNotBlank()) {
             TextButton(onClick = { openHttp(context, truck.mapsUrl) }, modifier = Modifier.fillMaxWidth()) { Text("מפה") }
         }

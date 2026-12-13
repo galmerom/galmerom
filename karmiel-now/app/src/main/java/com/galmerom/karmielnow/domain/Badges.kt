@@ -46,6 +46,14 @@ fun newsBadgeCount(items: List<NewsItem>, openedAt: Long, installTime: Long, now
 fun <T> applyOnlyNew(items: List<T>, onlyNew: Boolean, firstSeen: (T) -> Long?, dotFloor: Long): List<T> =
     if (!onlyNew) items else items.filter { (firstSeen(it) ?: 0L) > dotFloor }
 
+fun <T> applyHiddenFeed(
+    items: List<T>,
+    hiddenIds: Set<String>,
+    hiddenOnly: Boolean,
+    idOf: (T) -> String,
+): List<T> =
+    if (hiddenOnly) items.filter { idOf(it) in hiddenIds } else items.filter { idOf(it) !in hiddenIds }
+
 fun <T> applyHeartsOnly(items: List<T>, onlyHearts: Boolean, ids: Set<String>, idOf: (T) -> String): List<T> =
     if (!onlyHearts) items else items.filter { idOf(it) in ids }
 

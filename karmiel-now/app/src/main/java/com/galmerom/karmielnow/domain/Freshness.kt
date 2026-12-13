@@ -9,6 +9,7 @@ data class MetaRow(
     val lastError: String? = null,
     val items: Int? = null,
     val ms: Int? = null,
+    val fails: Int? = null,
 )
 
 fun parseMeta(id: String, raw: Map<String, Any?>): MetaRow = MetaRow(
@@ -17,6 +18,7 @@ fun parseMeta(id: String, raw: Map<String, Any?>): MetaRow = MetaRow(
     lastError = asString(raw["last_error"]),
     items = asInt(raw["items"]),
     ms = asInt(raw["ms"]),
+    fails = asInt(raw["fails"]),
 )
 
 /**
@@ -33,3 +35,12 @@ fun metaError(meta: Map<String, MetaRow>, feed: String): String? {
     meta[feed]?.lastError?.let { return it }
     return meta.entries.firstOrNull { feed in it.key && !it.value.lastError.isNullOrBlank() }?.value?.lastError
 }
+
+fun metaFails(meta: Map<String, MetaRow>, feed: String): Int {
+    meta[feed]?.fails?.let { return it }
+    return meta.entries.firstOrNull { feed in it.key && it.value.fails != null }?.value?.fails ?: 0
+}
+
+/** Never expose raw `last_error` text (URLError / SSL). */
+fun feedStaleBanner(meta: Map<String, MetaRow>, feed: String, messageHe: String): String? =
+    if (metaFails(meta, feed) >= 2) messageHe else null

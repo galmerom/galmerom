@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.domain.Course
 import com.galmerom.karmielnow.domain.applyHeartsOnly
+import com.galmerom.karmielnow.domain.applyHiddenFeed
 import com.galmerom.karmielnow.domain.applyOnlyNew
 import com.galmerom.karmielnow.domain.coursesForScreen
 import com.galmerom.karmielnow.domain.splitNew
@@ -47,20 +48,16 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
     var mixed by remember { mutableStateOf(false) }
     var onlyNew by remember { mutableStateOf(false) }
     var heartsOnly by remember { mutableStateOf(false) }
+    var hiddenOnly by remember { mutableStateOf(false) }
     val hearts = rememberFeedHearts("courses")
+    val hidden = rememberFeedHidden("courses")
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         val source = items
         if (source == null) {
             EmptyNote(if (refreshing) "טוען…" else "אין מידע כרגע")
             return@Column
         }
-        OutlinedTextField(
-            query,
-            { query = it },
-            label = { Text("חיפוש לפי שם") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        )
+        FeedSearchBar(query, { query = it }, "חיפוש לפי שם", heartsOnly, { heartsOnly = !heartsOnly }, Modifier.padding(top = 8.dp))
         val categories = listOf("" to "הכל") + source.map { it.category }.filter { it.isNotBlank() }.distinct().sorted().map { it to it }
         FilterBar {
             FilterMenu("סוג חוג", category, categories) { category = it }
@@ -69,18 +66,24 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
             FilterMenu("מקום", city, CITIES) { city = it }
             FilterChipToggle("הצג גם קבוצות מעורבות עם נוער", mixed) { mixed = !mixed }
             FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
-            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
+            FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val now = System.currentTimeMillis()
-        val shown = applyHeartsOnly(
-            applyOnlyNew(coursesForScreen(source, category, day, time, city, query, mixed, now), onlyNew, { it.firstSeenAt }, dotFloor),
-            heartsOnly,
-            hearts.ids,
+        val shown = applyHiddenFeed(
+            applyHeartsOnly(
+                applyOnlyNew(coursesForScreen(source, category, day, time, city, query, mixed, now), onlyNew, { it.firstSeenAt }, dotFloor),
+                heartsOnly,
+                hearts.ids,
+            ) { it.id },
+            hidden.ids,
+            hiddenOnly,
         ) { it.id }
         if (shown.isEmpty()) {
             EmptyNote(
                 when {
+                    hiddenOnly -> "אין פריטים מוסתרים."
                     heartsOnly -> "אין לבבות בסינון הזה."
                     onlyNew -> "אין חוגים חדשים."
                     else -> "לא נמצאו תוצאות"

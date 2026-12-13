@@ -307,7 +307,39 @@ fun kindLabel(kind: String): String = when (kind) {
     else -> kind
 }
 
-fun hoursLines(place: Place): List<String> = DAY_KEYS.map { day ->
-    val text = place.hours[day].orEmpty().joinToString(", ") { "${it.open}–${it.close}" }.ifBlank { "סגור" }
-    "${hebrewDay(day)} $text"
+private fun hoursSignature(ranges: List<TimeRange>): String =
+    ranges.joinToString(", ") { "${it.open}-${it.close}" }
+
+private fun daySignature(place: Place, day: String): String = hoursSignature(place.hours[day].orEmpty())
+
+fun isClosedSaturday(place: Place): Boolean = place.hours["sat"].orEmpty().isEmpty()
+
+/**
+ * Merged opening hours for detail screens. Replaces per-day lines when patterns repeat.
+ */
+fun mergedHoursLines(place: Place): List<String> {
+    if (place.hours.isEmpty()) return listOf("שעות לא ידועות")
+    val weekdays = listOf("sun", "mon", "tue", "wed", "thu", "fri")
+    val wdSigs = weekdays.map { daySignature(place, it) }.distinct()
+    val satSig = daySignature(place, "sat")
+    val allWeek = (wdSigs + satSig).distinct().filter { it.isNotBlank() }
+    val closedSat = isClosedSaturday(place)
+    val lines = mutableListOf<String>()
+    when {
+        allWeek.size == 1 && allWeek.first().isNotBlank() ->
+            lines += "${allWeek.first()} כל השבוע (כולל שבת)"
+        wdSigs.size == 1 && wdSigs.first().isNotBlank() && satSig.isNotBlank() && wdSigs.first() != satSig -> {
+            lines += "${wdSigs.first()} ימים א-ו"
+            lines += "$satSig שבת"
+        }
+        else -> DAY_KEYS.forEach { day ->
+            val sig = daySignature(place, day)
+            val text = sig.ifBlank { "סגור" }
+            lines += "${hebrewDay(day)} $text"
+        }
+    }
+    if (closedSat) lines += "לא פתוח בשבת"
+    return lines
 }
+
+fun hoursLines(place: Place): List<String> = mergedHoursLines(place)

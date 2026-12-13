@@ -57,7 +57,7 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
             TextButton(onClick = { byFilm = !byFilm }) { Text(if (byFilm) "לפי סרט" else "לפי יום") }
             TextButton(onClick = { outside = !outside }) { Text(if (outside) "✓ מחוץ לכרמיאל" else "סרטים מחוץ לכרמיאל") }
             FilterChipToggle("סרטי ילדים", showKids) { showKids = !showKids }
-            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
+            HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Box(Modifier.weight(1f)) {

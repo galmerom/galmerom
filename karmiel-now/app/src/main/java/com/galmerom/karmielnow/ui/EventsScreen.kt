@@ -24,17 +24,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.UiState
 import com.galmerom.karmielnow.domain.EventItem
+import com.galmerom.karmielnow.domain.applyHeartsOnly
+import com.galmerom.karmielnow.domain.applyHiddenFeed
+import com.galmerom.karmielnow.domain.compactHebrewDateRangesFromMillis
 import com.galmerom.karmielnow.domain.eventAnchor
 import com.galmerom.karmielnow.domain.eventDateRange
 import com.galmerom.karmielnow.domain.eventDayTitle
 import com.galmerom.karmielnow.domain.eventFallbackDrawable
+import com.galmerom.karmielnow.domain.eventOutsideAreaOn
 import com.galmerom.karmielnow.domain.eventShareText
 import com.galmerom.karmielnow.domain.eventTypeLabel
-import com.galmerom.karmielnow.domain.applyHeartsOnly
-import com.galmerom.karmielnow.domain.eventVisible
 import com.galmerom.karmielnow.domain.formatEventWhen
 import com.galmerom.karmielnow.domain.splitEventFeed
-import com.galmerom.karmielnow.domain.toggleEventTier
+import com.galmerom.karmielnow.domain.toggleOutsideArea
 
 private val RANGES = listOf("all" to "הכל", "week" to "השבוע", "weekend" to "סוף שבוע", "month" to "החודש")
 private val TYPES = listOf("" to "הכל", "concert" to "הופעות", "theater" to "תיאטרון", "lecture" to "הרצאות", "festival" to "פסטיבלים")
@@ -49,13 +51,16 @@ fun EventsScreen(
 ) {
     val context = LocalContext.current
     val hearts = rememberFeedHearts("events")
-    var tiers by remember { mutableStateOf(setOf(1)) }
+    val hidden = rememberFeedHidden("events")
+    var outsideArea by remember { mutableStateOf(false) }
+    val tiers = toggleOutsideArea(setOf(1), outsideArea)
     var range by remember { mutableStateOf("all") }
     var type by remember { mutableStateOf("") }
-    var hidden by remember { mutableStateOf(false) }
+    var showGalleries by remember { mutableStateOf(false) }
     var hideStandup by remember { mutableStateOf(false) }
     var onlyNew by remember { mutableStateOf(false) }
     var heartsOnly by remember { mutableStateOf(false) }
+    var hiddenOnly by remember { mutableStateOf(false) }
     var fromDate by remember { mutableStateOf<Long?>(null) }
     var toDate by remember { mutableStateOf<Long?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
@@ -65,7 +70,7 @@ fun EventsScreen(
         now = now,
         dotFloor = dotFloor,
         tiers = tiers,
-        showHidden = hidden,
+        showHidden = showGalleries,
         previouslySeenNew = seenNewIds,
         onlyNew = onlyNew,
         hideStandup = hideStandup,
@@ -75,66 +80,79 @@ fun EventsScreen(
         toDate = toDate,
     )
     LaunchedEffect(split.seenNewIds) { onRememberNew(split.fresh.map { it.id }.toSet(), split.liveIds) }
-    val fresh = applyHeartsOnly(split.fresh, heartsOnly, hearts.ids) { it.id }
-    val feed = applyHeartsOnly(split.main, heartsOnly, hearts.ids) { it.id }
+    val fresh = applyHiddenFeed(
+        applyHeartsOnly(split.fresh, heartsOnly, hearts.ids) { it.id },
+        hidden.ids,
+        hiddenOnly,
+    ) { it.id }
+    val feed = applyHiddenFeed(
+        applyHeartsOnly(split.main, heartsOnly, hearts.ids) { it.id },
+        hidden.ids,
+        hiddenOnly,
+    ) { it.id }
     val groups = feed.groupBy { eventDayTitle(eventAnchor(it, now), now) }
+    val showCity = eventOutsideAreaOn(tiers)
     Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
+        }
         FilterBar {
-            listOf(1 to "כרמיאל ומשגב", 2 to "האזור", 3 to "קריות").forEach { (id, label) ->
-                val on = id in tiers
-                val freshDot = state.events.any {
-                    it.tier == id && eventVisible(it, now, false, id) && (it.firstSeenAt ?: 0L) > dotFloor
-                }
-                val caption = if (freshDot && !on) "$label •" else label
-                FilterChipToggle(caption, on) { tiers = toggleEventTier(tiers, id) }
-            }
+            FilterChipToggle("מחוץ לאזור", outsideArea) { outsideArea = !outsideArea }
             FilterMenu("טווח", range, RANGES) { range = it }
             FilterMenu("סוג", type, TYPES) { type = it }
-            FilterChipToggle("גלריות וניו אייג׳", hidden) { hidden = !hidden }
+            FilterChipToggle("גלריות וניו אייג׳", showGalleries) { showGalleries = !showGalleries }
             FilterChipToggle("ללא סטנדאפ", hideStandup) { hideStandup = !hideStandup }
             FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
-            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
+            FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
             DateRangeControls(fromDate, toDate, { fromDate = it }, { toDate = it })
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+        hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
         if (state.events.isEmpty()) EmptyNote("אין אירועים להצגה.")
         else if (onlyNew && fresh.isEmpty()) EmptyNote("אין אירועים חדשים.")
         else if (heartsOnly && fresh.isEmpty() && feed.isEmpty()) EmptyNote("אין לבבות בסינון הזה.")
+        else if (hiddenOnly && fresh.isEmpty() && feed.isEmpty()) EmptyNote("אין פריטים מוסתרים.")
         else if (fresh.isEmpty() && feed.isEmpty()) EmptyNote("אין אירועים באזורים שנבחרו.")
         ScrollableFeed(Modifier.weight(1f), Modifier.padding(horizontal = 12.dp)) {
             if (fresh.isNotEmpty()) {
                 item(key = "new-header") { NewSectionHeader() }
                 items(fresh, key = { "new-${it.id}" }) { item ->
-                    EventCard(item, tiers != setOf(1), expanded.contains(item.id), true, item.id in hearts.ids, {
-                        hearts.toggle(item.id)
-                    }, {
-                        expanded = if (item.id in expanded) expanded - item.id else expanded + item.id
-                    }, { item.imageUrl?.let { zoom = it } }) {
-                        shareText(context, eventShareText(item))
-                    }
+                    EventCard(
+                        item,
+                        showCity,
+                        expanded.contains(item.id),
+                        true,
+                        item.id in hearts.ids,
+                        { hearts.toggle(item.id) },
+                        hiddenOnly,
+                        { hidden.toggle(item.id, !hiddenOnly) },
+                        { expanded = if (item.id in expanded) expanded - item.id else expanded + item.id },
+                        { item.imageUrl?.let { zoom = it } },
+                    ) { shareText(context, eventShareText(item)) }
                 }
                 item(key = "new-end") { NewSectionEnd() }
             }
             groups.forEach { (day, rows) ->
                 stickyHeader { Text(day, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 6.dp)) }
                 items(rows, key = { it.id }) { item ->
-                    EventCard(item, tiers != setOf(1), expanded.contains(item.id), false, item.id in hearts.ids, {
-                        hearts.toggle(item.id)
-                    }, {
-                        expanded = if (item.id in expanded) expanded - item.id else expanded + item.id
-                    }, { item.imageUrl?.let { zoom = it } }) {
-                        shareText(context, eventShareText(item))
-                    }
+                    EventCard(
+                        item,
+                        showCity,
+                        expanded.contains(item.id),
+                        false,
+                        item.id in hearts.ids,
+                        { hearts.toggle(item.id) },
+                        hiddenOnly,
+                        { hidden.toggle(item.id, !hiddenOnly) },
+                        { expanded = if (item.id in expanded) expanded - item.id else expanded + item.id },
+                        { item.imageUrl?.let { zoom = it } },
+                    ) { shareText(context, eventShareText(item)) }
                 }
             }
         }
     }
     zoom?.let { ZoomImageScreen(url = it) { zoom = null } }
 }
-
-private fun formatShortWhen(epoch: Long): String =
-    java.time.Instant.ofEpochMilli(epoch).atZone(com.galmerom.karmielnow.domain.JERUSALEM)
-        .format(java.time.format.DateTimeFormatter.ofPattern("d.M HH:mm", java.util.Locale.US))
 
 @Composable
 private fun EventCard(
@@ -144,13 +162,14 @@ private fun EventCard(
     isNew: Boolean,
     hearted: Boolean,
     onHeart: () -> Unit,
+    hiddenOnly: Boolean,
+    onHide: () -> Unit,
     onMore: () -> Unit,
     onPoster: () -> Unit,
     onShare: () -> Unit,
 ) {
     val context = LocalContext.current
     FeedCard(false, null) {
-        HeartToggle(hearted, onHeart)
         FitPoster(item.imageUrl, eventFallbackDrawable(item.type), item.title, if (item.imageUrl.isNullOrBlank()) null else onPoster)
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         Text(
@@ -158,20 +177,15 @@ private fun EventCard(
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.fillMaxWidth(),
         )
-        Text(
-            item.title,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 2,
-        )
+        FeedTitleRow(item.title, hearted, onHeart)
         val town = item.town.takeIf { it.isNotBlank() && !item.venue.contains(it) }.orEmpty()
         val place = listOf(item.venue, town.ifBlank { if (showCity) item.city else "" }).filter { it.isNotBlank() }.joinToString(" · ")
         if (place.isNotBlank()) Text(place, style = MaterialTheme.typography.bodyMedium)
         val chips = listOf(eventTypeLabel(item.type), item.price ?: "ללא מחיר")
         Text(chips.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         if (item.dates.size >= 2) {
-            val others = item.dates.filter { it != item.startAt }.joinToString(", ") { formatShortWhen(it) }
-            if (others.isNotBlank()) Text("גם ב: $others", style = MaterialTheme.typography.bodyMedium)
+            val compact = compactHebrewDateRangesFromMillis(item.dates)
+            if (compact.isNotBlank()) Text("גם ב: $compact", style = MaterialTheme.typography.bodyMedium)
         }
         item.synopsis?.let { text ->
             Text(
@@ -205,5 +219,12 @@ private fun EventCard(
                 }
             }
         }
+        CardFeedActions(
+            expanded = expanded,
+            canExpand = item.synopsis != null,
+            onExpand = if (item.synopsis != null) onMore else null,
+            hiddenOnly = hiddenOnly,
+            onHide = onHide,
+        )
     }
 }

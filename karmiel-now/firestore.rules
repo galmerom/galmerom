@@ -135,6 +135,14 @@ service cloud.firestore {
       allow read, write: if isFamily() && request.auth.uid == userId;
     }
 
+    match /users/{userId}/kn_hidden/{screen} {
+      allow read, write: if isFamily() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/kn_favorites/{screen} {
+      allow read, write: if isFamily() && request.auth.uid == userId;
+    }
+
     // P4 (Gal 02.12): family may create+read menu photo uploads; no client update/delete. Box uses admin.
     match /kn_menu_uploads/{id} {
       allow read: if isFamily();

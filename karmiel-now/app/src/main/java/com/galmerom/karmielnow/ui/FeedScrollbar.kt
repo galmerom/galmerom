@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -164,7 +165,27 @@ fun FeedScrollbar(listState: LazyListState) {
     var dragThumb by remember { mutableFloatStateOf(0f) }
     val heights = remember(listState) { FeedHeights() }
     val thumbColor = MaterialTheme.colorScheme.onSurface
-    val scrollable = listState.canScrollForward || listState.canScrollBackward
+    val scrollMetrics by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            heights.syncTotal(info.totalItemsCount)
+            info.visibleItemsInfo.forEach { heights.record(it.index, it.size) }
+            val total = info.totalItemsCount
+            val viewport = info.viewportSize.height.toFloat()
+            val content = if (total > 0) heights.contentHeight(total, info.afterContentPadding) else 0f
+            val scrolled = heights.sumBefore(listState.firstVisibleItemIndex) + listState.firstVisibleItemScrollOffset
+            LazyScrollMetrics(
+                total = total,
+                viewport = viewport,
+                content = content,
+                scrolled = scrolled,
+                canScrollForward = listState.canScrollForward,
+                canScrollBackward = listState.canScrollBackward,
+                visibleEmpty = info.visibleItemsInfo.isEmpty(),
+            )
+        }
+    }
+    val scrollable = scrollMetrics.canScrollForward || scrollMetrics.canScrollBackward
     if (!scrollable && dragProgress < 0f) return
 
     fun measure() {
@@ -226,23 +247,19 @@ fun FeedScrollbar(listState: LazyListState) {
                         )
                     }
                     .drawBehind {
-                        val info = listState.layoutInfo
-                        val total = info.totalItemsCount
-                        val items = info.visibleItemsInfo
+                        val metrics = scrollMetrics
                         val trackH = size.height - 2 * padPx
-                        if (total <= 0 || items.isEmpty() || trackH <= 0f) return@drawBehind
+                        if (metrics.total <= 0 || metrics.visibleEmpty || trackH <= 0f) return@drawBehind
                         val dragging = dragProgress >= 0f
-                        measure()
-                        val viewport = info.viewportSize.height.toFloat()
-                        val content = heights.contentHeight(total, info.afterContentPadding)
-                        val scrolled = heights.sumBefore(listState.firstVisibleItemIndex) +
-                            listState.firstVisibleItemScrollOffset
+                        val viewport = metrics.viewport
+                        val content = metrics.content
+                        val scrolled = metrics.scrolled
                         val live = feedScrollProgress(
                             scrolledPx = scrolled,
                             contentPx = content,
                             viewportPx = viewport,
-                            atStart = !listState.canScrollBackward,
-                            atEnd = !listState.canScrollForward,
+                            atStart = !metrics.canScrollBackward,
+                            atEnd = !metrics.canScrollForward,
                         )
                         val progress = if (dragging) dragProgress else live
                         val thumb = if (dragging) {
@@ -268,3 +285,13 @@ fun FeedScrollbar(listState: LazyListState) {
         }
     }
 }
+
+private data class LazyScrollMetrics(
+    val total: Int,
+    val viewport: Float,
+    val content: Float,
+    val scrolled: Float,
+    val canScrollForward: Boolean,
+    val canScrollBackward: Boolean,
+    val visibleEmpty: Boolean,
+)

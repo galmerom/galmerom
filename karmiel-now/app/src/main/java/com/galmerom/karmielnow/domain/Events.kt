@@ -121,6 +121,11 @@ fun toggleEventTier(selected: Set<Int>, tier: Int): Set<Int> {
     return if (next.isEmpty()) selected else next
 }
 
+fun toggleOutsideArea(selected: Set<Int>, include: Boolean): Set<Int> =
+    if (include) selected + 2 + 3 else selected - 2 - 3
+
+fun eventOutsideAreaOn(tiers: Set<Int>): Boolean = 2 in tiers || 3 in tiers
+
 fun eventSpansDays(startAt: Long, endAt: Long?, zone: java.time.ZoneId = JERUSALEM): Boolean {
     if (startAt <= 0L || endAt == null || endAt <= 0L) return false
     val start = java.time.Instant.ofEpochMilli(startAt).atZone(zone).toLocalDate()

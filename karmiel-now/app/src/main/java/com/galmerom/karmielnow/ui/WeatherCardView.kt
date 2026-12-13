@@ -37,6 +37,7 @@ import com.galmerom.karmielnow.domain.WeatherCard
 import com.galmerom.karmielnow.domain.WeatherDayForecast
 import com.galmerom.karmielnow.domain.WeatherHour
 import com.galmerom.karmielnow.domain.forecastDayLabel
+import com.galmerom.karmielnow.domain.rainHourRangeLines
 import com.galmerom.karmielnow.domain.formatHour
 import com.galmerom.karmielnow.domain.weatherGlyph
 import java.util.Locale
@@ -71,6 +72,9 @@ fun WeatherCardView(card: WeatherCard, modifier: Modifier = Modifier) {
                 "היום ${tempText(card.day.max)} / ${tempText(card.day.min)} · גשם ${card.day.rainPct?.let { "$it%" } ?: "—"}",
                 style = MaterialTheme.typography.bodyLarge,
             )
+            rainHourRangeLines(card).forEach { line ->
+                Text(line, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+            }
             if (card.hours.isNotEmpty()) {
                 HourlyRow(card.hours.sortedBy { it.h })
             }

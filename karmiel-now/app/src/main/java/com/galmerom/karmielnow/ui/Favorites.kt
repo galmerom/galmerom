@@ -4,10 +4,16 @@ import android.app.Application
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -78,6 +84,76 @@ fun rememberFeedHearts(screen: String): FeedHearts {
     val error by model.error.collectAsState()
     LaunchedEffect(uid, screen) { model.ensure(uid, screen) }
     return FeedHearts(ids, { model.toggle(uid, screen, it) }, error)
+}
+
+@Composable
+fun HeartFilterToggle(on: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick = onToggle, modifier = modifier) {
+        Icon(
+            if (on) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = if (on) "כל הלבבות" else "הצגת כל הפריטים",
+            tint = if (on) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+fun FeedTitleRow(
+    title: String,
+    hearted: Boolean,
+    onHeart: () -> Unit,
+    modifier: Modifier = Modifier,
+    titleModifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit = {},
+) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = titleModifier.weight(1f))
+        trailing()
+        HeartToggle(hearted, onHeart)
+    }
+}
+
+@Composable
+fun FeedSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    label: String,
+    heartsOnly: Boolean,
+    onHeartsOnly: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.OutlinedTextField(
+            query,
+            onQueryChange,
+            label = { Text(label) },
+            singleLine = true,
+            modifier = Modifier.weight(0.88f),
+        )
+        HeartFilterToggle(heartsOnly, onHeartsOnly)
+    }
+}
+
+@Composable
+fun CardFeedActions(
+    expanded: Boolean,
+    canExpand: Boolean,
+    onExpand: (() -> Unit)?,
+    hiddenOnly: Boolean,
+    onHide: (() -> Unit)?,
+) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        if (canExpand && onExpand != null) {
+            TextButton(onClick = onExpand) {
+                Text(if (expanded) "סגור הרחבה" else "הרחבה")
+            }
+        }
+        if (onHide != null) {
+            TextButton(onClick = onHide) {
+                Text(if (hiddenOnly) "בטל הסתרה" else "הסתר")
+            }
+        }
+    }
 }
 
 @Composable

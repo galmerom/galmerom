@@ -26,8 +26,7 @@ fun report106Text(
     )
     val map = String.format(Locale.US, "https://maps.google.com/?q=%.4f,%.4f", lat, lng)
     return buildString {
-        append("שלום, אני מדווח למוקד 106 של עיריית כרמיאל.\n")
-        append("תיאור: ")
+        append("שלום, אני רוצה לדווח על: ")
         append(description)
         append("\nמיקום: ")
         append(address)

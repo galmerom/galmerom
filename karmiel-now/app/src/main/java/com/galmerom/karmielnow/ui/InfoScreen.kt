@@ -49,8 +49,14 @@ import com.galmerom.karmielnow.domain.alertsForFeed
 import com.galmerom.karmielnow.domain.Protocol
 import com.galmerom.karmielnow.domain.formatClock
 import com.galmerom.karmielnow.domain.formatDate
+import com.galmerom.karmielnow.domain.applyHiddenFeed
+import com.galmerom.karmielnow.domain.protocolBoldSegments
 import com.galmerom.karmielnow.domain.protocolLinks
 import com.galmerom.karmielnow.domain.protocolsForScreen
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.SpanStyle
 import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.openStatusText
 import com.galmerom.karmielnow.domain.motzashServices
@@ -267,7 +273,7 @@ fun ShabbatServicePage(kind: String, now: Long, model: InfoViewModel = viewModel
     ) { it.id }
     Column(Modifier.fillMaxSize()) {
         FilterBar {
-            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
+            HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
         ScrollableFeed(Modifier.weight(1f), Modifier.padding(12.dp)) {
@@ -309,15 +315,21 @@ private fun ServiceCard(
     homeLng: Double? = null,
     hearted: Boolean = false,
     onHeart: () -> Unit = {},
+    hiddenOnly: Boolean = false,
+    onHide: (() -> Unit)? = null,
     onPhoto: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val showHeart = shabbat || onHide != null
     FeedCard(false, null) {
-        if (shabbat) HeartToggle(hearted, onHeart)
         if (!service.photoUrl.isNullOrBlank()) {
             WidePicture(service.photoUrl, R.drawable.kn_shabbat_leisure, service.name) { onPhoto(service.photoUrl) }
         }
-        Text(service.name, style = MaterialTheme.typography.titleMedium)
+        if (showHeart) {
+            FeedTitleRow(service.name, hearted, onHeart)
+        } else {
+            Text(service.name, style = MaterialTheme.typography.titleMedium)
+        }
         if (service.town.isNotBlank()) {
             Text(service.town, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
@@ -348,6 +360,9 @@ private fun ServiceCard(
         }
         if (service.phone.isNotBlank()) DialButton(service.phone)
         if (service.mapsUrl.isNotBlank()) TextButton(onClick = { openHttp(context, service.mapsUrl) }) { Text("מפה") }
+        if (onHide != null) {
+            CardFeedActions(false, false, null, hiddenOnly, onHide)
+        }
     }
 }
 
@@ -497,7 +512,7 @@ fun BloodInfoPage(model: InfoViewModel = viewModel()) {
                 if (whenLine.isNotBlank()) Text(whenLine, style = MaterialTheme.typography.titleMedium)
                 if (drive.location.isNotBlank()) Text(drive.location)
                 if (drive.address.isNotBlank()) Text(drive.address)
-                if (drive.wazeUrl.isNotBlank()) TextButton(onClick = { openHttp(context, drive.wazeUrl) }) { Text("Waze") }
+                WazeButton(wazeUrl = drive.wazeUrl)
                 if (drive.scheduleUrl.isNotBlank()) TextButton(onClick = { openHttp(context, drive.scheduleUrl) }) { Text("לקביעת תור") }
             }
         }
@@ -506,11 +521,12 @@ fun BloodInfoPage(model: InfoViewModel = viewModel()) {
 
 @Composable
 fun ProtocolsPage(items: List<Protocol>?, refreshing: Boolean) {
-    val context = LocalContext.current
     val hearts = rememberFeedHearts("info-protocols")
+    val hidden = rememberFeedHidden("info-protocols")
     var body by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var heartsOnly by remember { mutableStateOf(false) }
+    var hiddenOnly by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf(setOf<String>()) }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         val source = items
@@ -518,31 +534,31 @@ fun ProtocolsPage(items: List<Protocol>?, refreshing: Boolean) {
             EmptyNote(if (refreshing) "טוען…" else "אין מידע כרגע")
             return@Column
         }
-        OutlinedTextField(
-            query,
-            { query = it },
-            label = { Text("חיפוש") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        )
+        FeedSearchBar(query, { query = it }, "חיפוש", heartsOnly, { heartsOnly = !heartsOnly }, Modifier.padding(top = 8.dp))
         FilterBar {
             FilterMenu(
                 "גוף",
                 body,
                 listOf("" to "הכל", "council" to "מליאה", "committee" to "ועדות", "misgav" to "משגב"),
             ) { body = it }
-            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
+            FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val now = System.currentTimeMillis()
-        val shown = com.galmerom.karmielnow.domain.applyHeartsOnly(
-            protocolsForScreen(source, body, query, now),
-            heartsOnly,
-            hearts.ids,
+        val shown = applyHiddenFeed(
+            com.galmerom.karmielnow.domain.applyHeartsOnly(
+                protocolsForScreen(source, body, query, now),
+                heartsOnly,
+                hearts.ids,
+            ) { it.id },
+            hidden.ids,
+            hiddenOnly,
         ) { it.id }
         if (shown.isEmpty()) {
             EmptyNote(
                 when {
+                    hiddenOnly -> "אין פריטים מוסתרים."
                     heartsOnly -> "אין לבבות בסינון הזה."
                     query.isNotBlank() || body.isNotBlank() -> "לא נמצאו תוצאות"
                     else -> "אין מידע כרגע"
@@ -551,7 +567,14 @@ fun ProtocolsPage(items: List<Protocol>?, refreshing: Boolean) {
         }
         ScrollableFeed(Modifier.weight(1f)) {
             items(shown, key = { it.id }) { item ->
-                ProtocolRow(item, item.id in open, item.id in hearts.ids, { hearts.toggle(item.id) }) {
+                ProtocolRow(
+                    item,
+                    item.id in open,
+                    item.id in hearts.ids,
+                    { hearts.toggle(item.id) },
+                    hiddenOnly,
+                    { hidden.toggle(item.id, !hiddenOnly) },
+                ) {
                     open = if (item.id in open) open - item.id else open + item.id
                 }
             }
@@ -560,18 +583,54 @@ fun ProtocolsPage(items: List<Protocol>?, refreshing: Boolean) {
 }
 
 @Composable
-private fun ProtocolRow(item: Protocol, expanded: Boolean, hearted: Boolean, onHeart: () -> Unit, onToggle: () -> Unit) {
+private fun ProtocolRow(
+    item: Protocol,
+    expanded: Boolean,
+    hearted: Boolean,
+    onHeart: () -> Unit,
+    hiddenOnly: Boolean,
+    onHide: () -> Unit,
+    onToggle: () -> Unit,
+) {
     val context = LocalContext.current
     FeedCard(false, onToggle) {
-        HeartToggle(hearted, onHeart)
-        Text(item.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+        FeedTitleRow(item.title, hearted, onHeart)
         if (item.headline.isNotBlank()) Text(item.headline, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
         if (expanded) {
-            item.bullets.forEach { bullet -> Text("• $bullet", modifier = Modifier.fillMaxWidth()) }
+            item.bullets.forEach { bullet ->
+                Text(
+                    buildAnnotatedString {
+                        append("• ")
+                        protocolBoldSegments(bullet).forEach { (bold, segment) ->
+                            withStyle(SpanStyle(fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)) {
+                                append(segment)
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         protocolLinks(item).forEach { (label, url) ->
             TextButton(onClick = { openHttp(context, url) }) { Text(label) }
         }
+        CardFeedActions(expanded, item.bullets.isNotEmpty(), if (item.bullets.isNotEmpty()) onToggle else null, hiddenOnly, onHide)
     }
+}
+
+@Composable
+fun ServiceFeedCard(
+    service: CityService,
+    now: Long,
+    shabbat: Boolean,
+    hearted: Boolean = false,
+    onHeart: () -> Unit = {},
+    hiddenOnly: Boolean = false,
+    onHide: (() -> Unit)? = null,
+    homeLat: Double? = null,
+    homeLng: Double? = null,
+    onPhoto: (String) -> Unit = {},
+) {
+    ServiceCard(service, now, shabbat, homeLat, homeLng, hearted, onHeart, hiddenOnly, onHide, onPhoto)
 }
 

@@ -69,6 +69,7 @@ fun getawayMenu(): List<MenuEntry> = listOf(
     MenuEntry("out-attraction", "אטרקציות"),
     MenuEntry("out-museum", "מוזיאונים ומורשת"),
     MenuEntry("out-farm", "משקים ויקבים"),
+    MenuEntry("out-leisure", "בילוי"),
     MenuEntry("out-tour", "סיורים מודרכים"),
     MenuEntry("courses", "חוגים"),
 )

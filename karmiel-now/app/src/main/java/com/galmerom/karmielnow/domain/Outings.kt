@@ -374,7 +374,10 @@ fun formatTourSlot(slot: TourSlot): String {
 }
 
 fun tourWhenLabel(item: Outing): String {
-    if (item.dates.size > 1) return item.dates.joinToString(" · ") { formatTourSlot(it) }
+    if (item.dates.size > 1) {
+        val compact = compactHebrewDateRangesFromMillis(item.dates.map { it.at })
+        return compact.ifBlank { item.dates.joinToString(" · ") { formatTourSlot(it) } }
+    }
     if (item.startAt <= 0L) return item.dateRange
     if (item.timeKnown == false) {
         if (item.dateRange.isNotBlank()) return item.dateRange

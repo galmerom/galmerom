@@ -28,7 +28,7 @@ import com.galmerom.karmielnow.domain.firstUnreadIndex
 import com.galmerom.karmielnow.domain.formatFeedStamp
 import com.galmerom.karmielnow.domain.freshnessLabel
 import com.galmerom.karmielnow.domain.freshnessMillis
-import com.galmerom.karmielnow.domain.metaError
+import com.galmerom.karmielnow.domain.feedStaleBanner
 import com.galmerom.karmielnow.domain.railForFeed
 
 private const val WEATHER_ID = "weather"
@@ -67,7 +67,7 @@ private fun WeatherBlock(state: UiState, now: Long, onRefreshWeather: () -> Unit
             }
         }
         MetaLine(updated)
-        metaError(state.meta, "weather")?.let { MetaLine("בעיה בעדכון: $it") }
+        feedStaleBanner(state.meta, "weather", "חלק ממקורות המזג לא התעדכנו זמנית")?.let { MetaLine(it) }
         if (shown == null) {
             EmptyNote("אין תחזית עדיין. רענון מביא את Open-Meteo ישירות.")
         } else {

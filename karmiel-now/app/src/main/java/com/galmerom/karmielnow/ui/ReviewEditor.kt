@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -16,11 +18,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.galmerom.karmielnow.domain.CATEGORY_LABELS
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.Review
@@ -64,85 +68,106 @@ fun ReviewEditor(
         if (uris.isNotEmpty()) photos = photos + uris
     }
     val message = formError ?: externalError
-    AlertDialog(
+    val scroll = rememberScrollState()
+    Dialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        containerColor = Color.White,
-        title = { Text("ביקורת") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Row {
-                    TextButton(onClick = { target = "place"; formError = null }) { Text(if (target == "place") "✓ על המסעדה" else "על המסעדה") }
-                    TextButton(onClick = { target = "dish"; formError = null }) { Text(if (target == "dish") "✓ על מנה" else "על מנה") }
-                }
-                if (target == "dish") {
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .heightIn(min = 360.dp, max = 560.dp)
+                .imePadding(),
+            color = Color.White,
+            tonalElevation = 0.dp,
+            shadowElevation = 8.dp,
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text("ביקורת", style = MaterialTheme.typography.titleLarge)
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(scroll),
+                ) {
+                    Row {
+                        TextButton(onClick = { target = "place"; formError = null }) { Text(if (target == "place") "✓ על המסעדה" else "על המסעדה") }
+                        TextButton(onClick = { target = "dish"; formError = null }) { Text(if (target == "dish") "✓ על מנה" else "על מנה") }
+                    }
+                    if (target == "dish") {
+                        OutlinedTextField(
+                            dishQuery,
+                            { dishQuery = it },
+                            label = { Text("חיפוש מנה") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                        )
+                        filterMenuDishes(place.menuItems, dishQuery).forEach { item ->
+                            TextButton(onClick = { dish = item.name; formError = null }) {
+                                Text(if (dish == item.name) "✓ ${item.name}" else item.name)
+                            }
+                        }
+                        OutlinedTextField(dish, { dish = it; formError = null }, label = { Text("שם המנה") }, modifier = Modifier.fillMaxWidth())
+                    }
+                    StarBlock("כללי", stars) { stars = it; formError = null }
+                    if (target != "dish") {
+                        CATEGORY_LABELS.forEach { (key, label) ->
+                            StarBlock(label, cats[key] ?: 0) { picked ->
+                                cats = if (cats[key] == picked) cats - key else cats + (key to picked)
+                            }
+                        }
+                    }
+                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (saving) Text("שומר את הביקורת…", color = MaterialTheme.colorScheme.primary)
+                    TextButton(onClick = shoot) { Text("צילום") }
+                    TextButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                        Text("מהגלריה")
+                    }
+                    photos.forEach { uri ->
+                        TextButton(onClick = { photos = photos - uri }) { Text("✕ ${uri.lastPathSegment}") }
+                    }
                     OutlinedTextField(
-                        dishQuery,
-                        { dishQuery = it },
-                        label = { Text("חיפוש מנה") },
+                        text,
+                        { text = it },
+                        label = { Text("מילים") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
+                        minLines = 4,
                     )
-                    filterMenuDishes(place.menuItems, dishQuery).forEach { item ->
-                        TextButton(onClick = { dish = item.name; formError = null }) {
-                            Text(if (dish == item.name) "✓ ${item.name}" else item.name)
-                        }
-                    }
-                    OutlinedTextField(dish, { dish = it; formError = null }, label = { Text("שם המנה") }, modifier = Modifier.fillMaxWidth())
                 }
-                StarBlock("כללי", stars) { stars = it; formError = null }
-                if (target != "dish") {
-                    CATEGORY_LABELS.forEach { (key, label) ->
-                        StarBlock(label, cats[key] ?: 0) { picked ->
-                            cats = if (cats[key] == picked) cats - key else cats + (key to picked)
-                        }
-                    }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss) { Text("ביטול") }
+                    Button(
+                        enabled = !saving,
+                        modifier = Modifier.padding(start = 8.dp),
+                        onClick = {
+                            val problem = reviewValidationMessage(target, stars, dish.trim())
+                            if (problem != null) {
+                                formError = problem
+                                return@Button
+                            }
+                            formError = null
+                            val bytes = photos.mapNotNull { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
+                            onSave(
+                                Review(
+                                    id = "",
+                                    target = target,
+                                    placeId = place.id,
+                                    placeName = place.name,
+                                    dishName = if (target == "dish") dish.trim() else "",
+                                    stars = stars,
+                                    catStars = if (target == "dish") emptyMap() else cats,
+                                    text = text.ifBlank { null },
+                                    authorUid = authorUid,
+                                    authorName = authorName,
+                                ),
+                                bytes,
+                            )
+                        },
+                    ) { Text(if (saving) "שומר…" else "שמירה") }
                 }
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (saving) Text("שומר את הביקורת…", color = MaterialTheme.colorScheme.primary)
-                TextButton(onClick = shoot) { Text("צילום") }
-                TextButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                    Text("מהגלריה")
-                }
-                photos.forEach { uri ->
-                    TextButton(onClick = { photos = photos - uri }) { Text("✕ ${uri.lastPathSegment}") }
-                }
-                OutlinedTextField(
-                    text,
-                    { text = it },
-                    label = { Text("מילים") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 4,
-                )
             }
-        },
-        confirmButton = {
-            Button(enabled = !saving, onClick = {
-                val problem = reviewValidationMessage(target, stars, dish.trim())
-                if (problem != null) {
-                    formError = problem
-                    return@Button
-                }
-                formError = null
-                val bytes = photos.mapNotNull { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
-                onSave(
-                    Review(
-                        id = "",
-                        target = target,
-                        placeId = place.id,
-                        placeName = place.name,
-                        dishName = if (target == "dish") dish.trim() else "",
-                        stars = stars,
-                        catStars = if (target == "dish") emptyMap() else cats,
-                        text = text.ifBlank { null },
-                        authorUid = authorUid,
-                        authorName = authorName,
-                    ),
-                    bytes,
-                )
-            }) { Text(if (saving) "שומר…" else "שמירה") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
-    )
+        }
+    }
 }
 
 @Composable

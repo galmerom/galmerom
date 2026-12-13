@@ -33,7 +33,9 @@ import com.galmerom.karmielnow.data.PlacesRepository
 import com.galmerom.karmielnow.data.RatingsRepository
 import com.galmerom.karmielnow.domain.FamilyRating
 import com.galmerom.karmielnow.domain.Place
-import com.galmerom.karmielnow.domain.averagesOf
+import com.galmerom.karmielnow.domain.applyHiddenFeed
+import com.galmerom.karmielnow.domain.chainsForPlace
+import com.galmerom.karmielnow.domain.familyAverages
 import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.googleStarsLine
 import com.galmerom.karmielnow.domain.kindLabel
@@ -174,7 +176,13 @@ class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
             } catch (_: Exception) {
                 "שמירת הביקורת נכשלה. נסו שוב."
             }
-            _state.update { it.copy(saving = false, error = failed) }
+            _state.update { state ->
+                state.copy(
+                    saving = false,
+                    error = failed,
+                    reviews = if (failed == null && isNew) state.reviews + review else state.reviews,
+                )
+            }
             if (failed == null) refresh()
         }
     }
@@ -220,16 +228,21 @@ fun FoodScreen(
     var dealsOnly by rememberSaveable { mutableStateOf(false) }
     var onlyNew by rememberSaveable { mutableStateOf(false) }
     var heartsOnly by rememberSaveable { mutableStateOf(false) }
+    var hiddenOnly by rememberSaveable { mutableStateOf(false) }
     var sheetFor by rememberSaveable { mutableStateOf("") }
     var editDish by rememberSaveable { mutableStateOf("") }
     var saveRequested by rememberSaveable { mutableStateOf(false) }
     var dealFor by remember { mutableStateOf(emptyList<com.galmerom.karmielnow.domain.DealChain>()) }
     val hearts = rememberFeedHearts("food")
+    val hidden = rememberFeedHidden("food")
     androidx.compose.runtime.LaunchedEffect(refreshTick) {
         if (!refreshTick) viewModel.refresh()
     }
     val selectedKinds = (if (bars) kinds + ",bar" else kinds).split(",").filter { it.isNotBlank() }.toSet()
-    val family = com.galmerom.karmielnow.domain.familyAverages(state.reviews, state.ratings)
+    val dealsByPlace = remember(state.places, state.deals) {
+        state.places.associateWith { chainsForPlace(it, state.deals) }
+    }
+    val family = remember(state.reviews, state.ratings) { familyAverages(state.reviews, state.ratings) }
     val base = state.places.filter { place ->
         placeVisible(place, now) &&
             place.kind in selectedKinds &&
@@ -244,11 +257,15 @@ fun FoodScreen(
     } else {
         sortByFamily(searched, family, openFirst = !openOnly, now = now)
     }
-    val withDeals = if (!dealsOnly) ranked else ranked.filter { com.galmerom.karmielnow.domain.chainsForPlace(it, state.deals).isNotEmpty() }
-    val shown = com.galmerom.karmielnow.domain.applyHeartsOnly(
-        com.galmerom.karmielnow.domain.applyOnlyNew(withDeals, onlyNew, { it.firstSeenAt }, dotFloor),
-        heartsOnly,
-        hearts.ids,
+    val withDeals = if (!dealsOnly) ranked else ranked.filter { dealsByPlace[it].orEmpty().isNotEmpty() }
+    val shown = applyHiddenFeed(
+        com.galmerom.karmielnow.domain.applyHeartsOnly(
+            com.galmerom.karmielnow.domain.applyOnlyNew(withDeals, onlyNew, { it.firstSeenAt }, dotFloor),
+            heartsOnly,
+            hearts.ids,
+        ) { it.id },
+        hidden.ids,
+        hiddenOnly,
     ) { it.id }
     val place = state.places.firstOrNull { it.id == selected && selected.isNotEmpty() }
     if (place != null) {
@@ -268,17 +285,19 @@ fun FoodScreen(
             onDish = { dish -> editDish = dish; ratingFor = place.id },
             onReviews = { sheetFor = place.id },
             saving = state.saving,
-            dealChains = com.galmerom.karmielnow.domain.chainsForPlace(place, state.deals),
-            onDeals = { dealFor = com.galmerom.karmielnow.domain.chainsForPlace(place, state.deals) },
+            dealChains = dealsByPlace[place].orEmpty(),
+            onDeals = { dealFor = dealsByPlace[place].orEmpty() },
+            myUid = uid,
         )
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            OutlinedTextField(
+            FeedSearchBar(
                 query,
                 { query = it },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                label = { Text("חיפוש מנה או שם") },
-                singleLine = true,
+                "חיפוש מנה או שם",
+                heartsOnly,
+                { heartsOnly = !heartsOnly },
+                Modifier.padding(top = 8.dp),
             )
             FilterBar {
                 FilterChipToggle("הצג ברים", bars) { bars = !bars }
@@ -286,7 +305,7 @@ fun FoodScreen(
                 FilterChipToggle("יש הזמנה אונליין", onlineOnly) { onlineOnly = !onlineOnly }
                 FilterChipToggle("עם הטבות", dealsOnly) { dealsOnly = !dealsOnly }
                 FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
-                FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
+                FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
                 FilterMenu(
                     "מיון",
                     if (googleSort) "google" else "ours",
@@ -308,9 +327,11 @@ fun FoodScreen(
             )
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (!state.loading && shown.isEmpty() && nameMatch == null) {
                 EmptyNote(
                     when {
+                        hiddenOnly -> "אין פריטים מוסתרים."
                         heartsOnly -> "אין לבבות בסינון הזה."
                         onlyNew -> "אין מקומות חדשים."
                         dealsOnly -> "אין מסעדות עם הטבות."
@@ -354,8 +375,10 @@ fun FoodScreen(
                             onWrite = { ratingFor = item.id; editDish = "" },
                             hearted = item.id in hearts.ids,
                             onHeart = { hearts.toggle(item.id) },
-                            dealChains = com.galmerom.karmielnow.domain.chainsForPlace(item, state.deals),
-                            onDeals = { dealFor = com.galmerom.karmielnow.domain.chainsForPlace(item, state.deals) },
+                            dealChains = dealsByPlace[item].orEmpty(),
+                            onDeals = { dealFor = dealsByPlace[item].orEmpty() },
+                            hiddenOnly = hiddenOnly,
+                            onHide = { hidden.toggle(item.id, !hiddenOnly) },
                         ) { selected = item.id }
                     }
                     item(key = "new-end") { NewSectionEnd() }
@@ -376,8 +399,10 @@ fun FoodScreen(
                         onWrite = { ratingFor = item.id; editDish = "" },
                         hearted = item.id in hearts.ids,
                         onHeart = { hearts.toggle(item.id) },
-                        dealChains = com.galmerom.karmielnow.domain.chainsForPlace(item, state.deals),
-                        onDeals = { dealFor = com.galmerom.karmielnow.domain.chainsForPlace(item, state.deals) },
+                        dealChains = dealsByPlace[item].orEmpty(),
+                        onDeals = { dealFor = dealsByPlace[item].orEmpty() },
+                        hiddenOnly = hiddenOnly,
+                        onHide = { hidden.toggle(item.id, !hiddenOnly) },
                     ) { selected = item.id }
                 }
             }
@@ -448,16 +473,21 @@ fun PlaceRow(
     onHeart: () -> Unit = {},
     dealChains: List<com.galmerom.karmielnow.domain.DealChain> = emptyList(),
     onDeals: () -> Unit = {},
+    hiddenOnly: Boolean = false,
+    onHide: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     FeedCard(highlighted = false, onClick = onClick) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(place.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            HeartToggle(hearted, onHeart)
-            if (dealChains.isNotEmpty()) {
-                TextButton(onClick = onDeals) { Text("הטבות") }
-            }
-        }
+        FeedTitleRow(
+            place.name,
+            hearted,
+            onHeart,
+            trailing = {
+                if (dealChains.isNotEmpty()) {
+                    TextButton(onClick = onDeals) { Text("הטבות") }
+                }
+            },
+        )
         if (place.town.isNotBlank()) {
             Text(place.town, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
@@ -493,5 +523,12 @@ fun PlaceRow(
         TextButton(onClick = onWrite) { Text("כתיבת ביקורת") }
         menuUpdatedLabel(place.menuCheckedAt, now)?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
         if (!placeHasMenu(place)) MenuUploadButton(place, email, uploadProgress, viewModel)
+        CardFeedActions(
+            expanded = false,
+            canExpand = false,
+            onExpand = null,
+            hiddenOnly = hiddenOnly,
+            onHide = onHide,
+        )
     }
 }

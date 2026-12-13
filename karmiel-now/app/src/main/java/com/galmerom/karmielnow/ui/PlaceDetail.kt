@@ -38,15 +38,14 @@ import com.galmerom.karmielnow.domain.OrderLink
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.hoursLines
 import com.galmerom.karmielnow.domain.ilsPrice
-import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.orderProviderLabel
 import com.galmerom.karmielnow.domain.googleStarsLine
 import com.galmerom.karmielnow.domain.kindLabel
+import com.galmerom.karmielnow.domain.mergedHoursLines
 import com.galmerom.karmielnow.domain.menuGroups
 import com.galmerom.karmielnow.domain.menuIsProcessing
 import com.galmerom.karmielnow.domain.menuUpdatedLabel
 import com.galmerom.karmielnow.domain.menuSourceLabel
-import com.galmerom.karmielnow.domain.priceLabel
 
 @Composable
 fun PlaceDetail(
@@ -66,6 +65,7 @@ fun PlaceDetail(
     saving: Boolean = false,
     dealChains: List<DealChain> = emptyList(),
     onDeals: () -> Unit = {},
+    myUid: String = "",
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -85,12 +85,6 @@ fun PlaceDetail(
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.primary,
         )
-        Text(
-            if (isOpenNow(place, now)) "פתוח עכשיו" else "סגור עכשיו",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        if (place.openShabbat) Text("פתוח בשבת", style = MaterialTheme.typography.bodyLarge)
-        priceLabel(place.priceLevel)?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
         if (place.delivery == true) Text("יש משלוחים", style = MaterialTheme.typography.bodyLarge)
         googleStarsLine(place.googleRating, place.googleCount)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         if (place.address.isNotBlank()) Text(place.address, style = MaterialTheme.typography.bodyLarge)
@@ -100,8 +94,21 @@ fun PlaceDetail(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        hoursLines(place).forEach { line ->
+        mergedHoursLines(place).forEach { line ->
             Text(line, style = MaterialTheme.typography.bodyLarge)
+        }
+        val myReviews = reviews.filter { it.authorUid == myUid && myUid.isNotBlank() }
+            .sortedByDescending { it.createdAt ?: 0L }
+        if (myReviews.isNotEmpty() || mine != null) {
+            Text("הביקורת שלנו", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            myReviews.forEach { review -> ReviewLine(review) }
+            mine?.let { rating ->
+                Text(
+                    "${rating.displayName.ifBlank { "אנחנו" }} · ${rating.stars}★",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                rating.text?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            }
         }
         if (place.phone.isNotBlank()) {
             Button(
@@ -134,13 +141,7 @@ fun PlaceDetail(
             )
         }
         PlaceMenuSection(place, email, pendingPlaces, uploadProgress, viewModel, reviews, onDish, now)
-        Text("הביקורת שלנו", style = MaterialTheme.typography.titleMedium)
         Button(onClick = onReviews, modifier = Modifier.fillMaxWidth()) { Text("כל הביקורות") }
-        val shownReviews = reviews.sortedByDescending { it.createdAt ?: 0L }.take(8)
-        if (shownReviews.isEmpty()) {
-            Text("עדיין אין ביקורת שלנו.", style = MaterialTheme.typography.bodyLarge)
-        }
-        shownReviews.forEach { review -> ReviewLine(review) }
     }
     FeedScrollbar(scroll)
     }

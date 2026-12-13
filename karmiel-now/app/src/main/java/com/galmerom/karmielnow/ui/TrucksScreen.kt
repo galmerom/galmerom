@@ -183,7 +183,7 @@ fun TrucksScreen(
                 ) { kind = it }
                 FilterChipToggle("פתוח עכשיו", openOnly) { openOnly = !openOnly }
                 FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
-                FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
+                HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
                 FilterMenu(
                     "מרחק",
                     radiusKm.toString(),

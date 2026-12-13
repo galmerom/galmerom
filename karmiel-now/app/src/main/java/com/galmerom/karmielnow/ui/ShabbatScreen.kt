@@ -98,12 +98,13 @@ fun ShabbatScreen(
             onReviews = { sheetFor = place.id },
             dealChains = com.galmerom.karmielnow.domain.chainsForPlace(place, state.deals),
             onDeals = { dealPlace = place.id },
+            myUid = uid,
         )
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("פתוח בשבת", style = MaterialTheme.typography.titleLarge)
             FilterBar {
-                FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
+                HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
             }
             hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Text(

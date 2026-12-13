@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.domain.Outing
 import com.galmerom.karmielnow.domain.applyHeartsOnly
+import com.galmerom.karmielnow.domain.applyHiddenFeed
 import com.galmerom.karmielnow.domain.applyOnlyNew
 import com.galmerom.karmielnow.domain.filterByDateRange
 import com.galmerom.karmielnow.domain.filterFarmScreen
@@ -48,8 +49,6 @@ private val BANDS = listOf(
 )
 private val INDOOR = listOf("" to "הכל", "indoor" to "מקורה", "outdoor" to "בשטח", "both" to "גם וגם")
 private val SHABBAT = listOf("" to "הכל", "yes" to "פתוח בשבת", "no" to "סגור בשבת")
-private val FARM_MODE = listOf("" to "הכל", "farm" to "משקים", "winery" to "יקבים")
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OutingsScreen(
@@ -69,7 +68,6 @@ fun OutingsScreen(
     var band by remember { mutableStateOf("") }
     var indoor by remember { mutableStateOf("") }
     var shabbat by remember { mutableStateOf("") }
-    var farmMode by remember { mutableStateOf("") }
     var region by remember { mutableStateOf("") }
     var hiddenOnly by remember { mutableStateOf(false) }
     var hideMotor by remember { mutableStateOf(true) }
@@ -80,6 +78,7 @@ fun OutingsScreen(
     var toDate by remember { mutableStateOf<Long?>(null) }
     var selected by remember { mutableStateOf("") }
     val hearts = rememberFeedHearts("out-$kind")
+    val feedHidden = rememberFeedHidden("out-$kind")
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var zoom by remember { mutableStateOf<String?>(null) }
     var localNote by remember { mutableStateOf<String?>(null) }
@@ -99,15 +98,15 @@ fun OutingsScreen(
             EmptyNote(if (refreshing) "טוען…" else "אין מידע כרגע")
             return@Column
         }
-        OutlinedTextField(
+        FeedSearchBar(
             query,
             { query = it },
-            label = { Text("חיפוש לפי שם") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            "חיפוש לפי שם",
+            heartsOnly,
+            { heartsOnly = !heartsOnly },
+            Modifier.padding(top = 8.dp),
         )
         FilterBar {
-            if (kind == "farm") FilterMenu("משקים ויקבים", farmMode, FARM_MODE) { farmMode = it }
             if (kind == "tour") {
                 val regions = listOf("" to "הכל") + source.map { it.region }.filter { it.isNotBlank() }.distinct().sorted().map { it to it }
                 FilterMenu("אזור", region, regions) { region = it }
@@ -131,20 +130,7 @@ fun OutingsScreen(
                 DateRangeControls(fromDate, toDate, { fromDate = it }, { toDate = it })
             }
             FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
-            FilterChipToggle("רק לבבות", heartsOnly) { heartsOnly = !heartsOnly }
-            if (canHide) {
-                TextButton(
-                    onClick = { hiddenOnly = !hiddenOnly },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        if (hiddenOnly) "מוסתרים בלבד" else "תצוגה רגילה",
-                        maxLines = 1,
-                        softWrap = false,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
+            FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
         }
         val note = localNote ?: hideNote
         note?.let {
@@ -156,20 +142,25 @@ fun OutingsScreen(
         val filteredBase = if (kind == "tour") {
             filterByDateRange(toursForScreen(source, region, query, now, hideFull = hideFull), fromDate, toDate)
         } else {
-            val farmed = if (kind == "farm") filterFarmScreen(source, farmMode) else source
-            val filtered = filterOutings(farmed, type, band, indoor, shabbat, query, now)
+            val filtered = filterOutings(source, type, band, indoor, shabbat, query, now)
             val motor = if (kind == "attraction") hidePureMotorized(filtered, hideMotor) else filtered
-            val visible = if (canHide) visibleOutings(motor, union, hiddenOnly) else motor
-            sortRecommendedThenDistance(visible)
+            val galFiltered = if (canHide) visibleOutings(motor, union, false) else motor
+            sortRecommendedThenDistance(galFiltered)
         }
-        val base = applyHeartsOnly(applyOnlyNew(filteredBase, onlyNew, { it.firstSeenAt }, dotFloor), heartsOnly, hearts.ids) { it.id }
+        val base = applyHiddenFeed(
+            applyHeartsOnly(applyOnlyNew(filteredBase, onlyNew, { it.firstSeenAt }, dotFloor), heartsOnly, hearts.ids) { it.id },
+            feedHidden.ids,
+            hiddenOnly,
+        ) { it.id }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        feedHidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (base.isEmpty()) {
             EmptyNote(
                 when {
                     heartsOnly -> "אין לבבות בסינון הזה."
                     onlyNew -> "אין פריטים חדשים."
-                    query.isNotBlank() || type.isNotBlank() || band.isNotBlank() || region.isNotBlank() || farmMode.isNotBlank() -> "לא נמצאו תוצאות"
+                    query.isNotBlank() || type.isNotBlank() || band.isNotBlank() || region.isNotBlank() -> "לא נמצאו תוצאות"
+                    hiddenOnly -> "אין פריטים מוסתרים."
                     else -> "אין פריטים להצגה."
                 },
             )
@@ -180,20 +171,37 @@ fun OutingsScreen(
             if (fresh.isNotEmpty()) {
                 item(key = "new-header") { NewSectionHeader() }
                 items(fresh, key = { "new-${it.id}" }) { item ->
-                    OutingCard(kind, item, true, expanded.contains(item.id), canHide, hiddenOnly, galHidden, item.id in hearts.ids, {
-                        hearts.toggle(item.id)
-                    }, {
-                        toggleHide(item, hiddenOnly, galHidden, onHide) { localNote = it }
-                    }, { selected = item.id }) { expanded = toggleExpanded(expanded, item.id) }
+                    OutingCardRow(kind, item, true, expanded, hiddenOnly, galHidden, hearts, feedHidden, { selected = item.id }) {
+                        expanded = it
+                    }
                 }
                 item(key = "new-end") { NewSectionEnd() }
             }
-            items(rest, key = { it.id }) { item ->
-                OutingCard(kind, item, false, expanded.contains(item.id), canHide, hiddenOnly, galHidden, item.id in hearts.ids, {
-                    hearts.toggle(item.id)
-                }, {
-                    toggleHide(item, hiddenOnly, galHidden, onHide) { localNote = it }
-                }, { selected = item.id }) { expanded = toggleExpanded(expanded, item.id) }
+            if (kind == "farm") {
+                val farms = filterFarmScreen(rest, "farm")
+                val wineries = filterFarmScreen(rest, "winery")
+                if (farms.isNotEmpty()) {
+                    item(key = "hdr-farm") { Text("משקים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 6.dp)) }
+                    items(farms, key = { it.id }) { item ->
+                        OutingCardRow(kind, item, false, expanded, hiddenOnly, galHidden, hearts, feedHidden, { selected = item.id }) {
+                            expanded = it
+                        }
+                    }
+                }
+                if (wineries.isNotEmpty()) {
+                    item(key = "hdr-winery") { Text("יקבים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 6.dp)) }
+                    items(wineries, key = { "w-${it.id}" }) { item ->
+                        OutingCardRow(kind, item, false, expanded, hiddenOnly, galHidden, hearts, feedHidden, { selected = item.id }) {
+                            expanded = it
+                        }
+                    }
+                }
+            } else {
+                items(rest, key = { it.id }) { item ->
+                    OutingCardRow(kind, item, false, expanded, hiddenOnly, galHidden, hearts, feedHidden, { selected = item.id }) {
+                        expanded = it
+                    }
+                }
             }
         }
     }
@@ -201,6 +209,33 @@ fun OutingsScreen(
 
 fun toggleExpanded(open: Set<String>, id: String): Set<String> =
     if (id in open) open - id else open + id
+
+@Composable
+private fun OutingCardRow(
+    kind: String,
+    item: Outing,
+    isNew: Boolean,
+    expanded: Set<String>,
+    hiddenOnly: Boolean,
+    galHidden: Set<String>,
+    hearts: FeedHearts,
+    feedHidden: FeedHidden,
+    onOpen: () -> Unit,
+    onExpanded: (Set<String>) -> Unit,
+) {
+    OutingCard(
+        kind,
+        item,
+        isNew,
+        expanded.contains(item.id),
+        hiddenOnly,
+        galHidden,
+        item.id in hearts.ids,
+        { hearts.toggle(item.id) },
+        { feedHidden.toggle(item.id, !hiddenOnly) },
+        onOpen,
+    ) { onExpanded(toggleExpanded(expanded, item.id)) }
+}
 
 private fun toggleHide(
     item: Outing,
@@ -225,24 +260,17 @@ private fun OutingCard(
     item: Outing,
     isNew: Boolean,
     expanded: Boolean,
-    canHide: Boolean,
     hiddenOnly: Boolean,
     galHidden: Set<String>,
     hearted: Boolean,
     onHeart: () -> Unit,
-    onLong: () -> Unit,
+    onHide: () -> Unit,
     onOpen: () -> Unit,
     onExpand: () -> Unit,
 ) {
     val context = LocalContext.current
     FeedCard(false, null) {
-        HeartToggle(hearted, onHeart)
-        Column(
-            Modifier.combinedClickable(
-                onClick = onOpen,
-                onLongClick = { if (canHide) onLong() },
-            ),
-        ) {
+        Column(Modifier.combinedClickable(onClick = onOpen)) {
             if (item.imageUrl.isNotBlank()) {
                 FitPoster(item.imageUrl, 0, item.name, onOpen)
             }
@@ -255,7 +283,7 @@ private fun OutingCard(
                 )
             }
             if (item.full) Text("האירוע מלא", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
-            Text(item.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth(), minLines = 1)
+            FeedTitleRow(item.name, hearted, onHeart, titleModifier = Modifier.fillMaxWidth())
             if (kind == "tour") {
                 val whenLabel = tourWhenLabel(item)
                 if (whenLabel.isNotBlank()) Text(whenLabel, style = MaterialTheme.typography.bodyLarge)
@@ -274,18 +302,24 @@ private fun OutingCard(
             if (item.price.isNotBlank()) Text(item.price, style = MaterialTheme.typography.bodyMedium)
             if (item.description.isNotBlank()) Text(item.description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
         }
-        if (item.wazeUrl.isNotBlank()) TextButton(onClick = { openHttp(context, item.wazeUrl) }) { Text("Waze") }
+        WazeButton(wazeUrl = item.wazeUrl)
         val link = if (kind == "tour" || item.category == "trail") item.url else item.website
         if (link.isNotBlank()) {
             TextButton(onClick = { openHttp(context, link) }) {
                 Text(if (kind == "tour") "להרשמה" else if (item.category == "trail") "למקור" else "לאתר")
             }
         }
-        if (item.longDesc.isNotBlank()) {
-            TextButton(onClick = onExpand) { Text(if (expanded) "סגור הרחבה" else "הרחבה") }
-            if (expanded) Text(item.longDesc, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
+        CardFeedActions(
+            expanded = expanded,
+            canExpand = item.longDesc.isNotBlank(),
+            onExpand = if (item.longDesc.isNotBlank()) onExpand else null,
+            hiddenOnly = hiddenOnly,
+            onHide = onHide,
+        )
+        if (expanded && item.longDesc.isNotBlank()) {
+            Text(item.longDesc, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
         }
-        if (canHide && hiddenOnly && item.id in galHidden) {
+        if (hiddenOnly && item.id in galHidden) {
             Text("מוסתר ברשימה של גל", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -319,7 +353,7 @@ private fun OutingDetail(
         if (item.venue.isNotBlank()) Text(item.venue)
         if (item.guide.isNotBlank()) Text(item.guide)
         if (item.full) Text("האירוע מלא", color = MaterialTheme.colorScheme.error)
-        if (item.wazeUrl.isNotBlank()) TextButton(onClick = { openHttp(context, item.wazeUrl) }) { Text("Waze") }
+        WazeButton(wazeUrl = item.wazeUrl)
         val link = item.url.ifBlank { item.website }
         if (link.isNotBlank()) TextButton(onClick = { openHttp(context, link) }) { Text("לקישור") }
         if (item.longDesc.isNotBlank()) {
