@@ -106,6 +106,9 @@ Launcher art is the blue Grok-style character reading a book. Source image: `des
 - `publish_at`, `group_id`, `part_index`, and `part_count` are read in `FirestoreRepository.toMessage`. Parts not yet due stay hidden until refresh. «משוך הכל עכשיו» releases, once, every message that already exists with a future `publish_at` (all bots, `AppSettings.pulledBefore` = press time) and toasts. A part created after that press follows its own `publish_at`. A part label `חלק i/n` is shown when `part_count` is greater than 1. FCM with a future `publish_at` does not post a notification.
 - Font sizes in the side menu are בינוני, גדול, גדול מאוד, and ענק. A saved `small` choice maps to בינוני (`FontSizeId.fromId`).
 - Inline color markers `{אדום}`/`{red}`, `{ירוק}`/`{green}`, `{כחול}`/`{blue}`, and `{ורוד}`/`{pink}` (closed with `{/…}`) color that span `#C62828`, `#2E7D32`, `#1565C0`, and `#AD1457`. They work inside table cells and together with bold or links. Unknown or unclosed markers stay as written.
+- Long-press on an image or direct-file video in a message opens «שמור בשמורים»; media is downloaded to app-private `filesDir/saved_media/` and listed in «שמורים» with type `image`/`video` (text snippets unchanged). Deleting a saved row removes its local file.
+- When every bot is read (no unread), the app clears all notifications and the launcher badge (`NotificationCenter.clearAllWhenFullyRead`).
+- «כל ההודעות של בוט» loads that bot’s full DB history into the normal `ChatScreen` (chip «חזרה להודעות האחרונות» returns to the 24-hour view). The separate full-history screen was removed.
 
 ## Build done when
 

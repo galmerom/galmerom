@@ -7,6 +7,9 @@ import com.galmerom.botbekalut.domain.DISPLAY_WINDOW_MS
 import com.galmerom.botbekalut.domain.MESSAGE_RETENTION_MS
 import com.galmerom.botbekalut.domain.PageEntry
 import com.galmerom.botbekalut.domain.SavedSnippet
+import com.galmerom.botbekalut.domain.SavedType
+import com.galmerom.botbekalut.domain.defaultSnippetForType
+import com.galmerom.botbekalut.domain.parseSavedType
 import com.galmerom.botbekalut.domain.ChatVideo
 import com.galmerom.botbekalut.domain.isDirectVideo
 import com.galmerom.botbekalut.domain.parseWeather
@@ -168,18 +171,27 @@ class FirestoreRepository {
         publishedAt: Long,
         messageId: String,
         savedAt: Long = System.currentTimeMillis(),
+        type: SavedType = SavedType.TEXT,
+        mediaUrl: String? = null,
+        localFileName: String? = null,
+        mime: String? = null,
     ) {
         val ref = db.collection("saved").document()
-        ref.set(
-            mapOf(
-                "snippet" to snippet,
-                "botId" to botId,
-                "botName" to botName,
-                "savedAt" to Timestamp(Date(savedAt)),
-                "publishedAt" to Timestamp(Date(publishedAt)),
-                "messageId" to messageId,
-            ),
-        ).await()
+        val fields = linkedMapOf<String, Any>(
+            "snippet" to snippet,
+            "botId" to botId,
+            "botName" to botName,
+            "savedAt" to Timestamp(Date(savedAt)),
+            "publishedAt" to Timestamp(Date(publishedAt)),
+            "messageId" to messageId,
+        )
+        if (type != SavedType.TEXT) {
+            fields["type"] = type.wire
+            mediaUrl?.takeIf { it.isNotBlank() }?.let { fields["mediaUrl"] = it }
+            localFileName?.takeIf { it.isNotBlank() }?.let { fields["localFileName"] = it }
+            mime?.takeIf { it.isNotBlank() }?.let { fields["mime"] = it }
+        }
+        ref.set(fields).await()
     }
 }
 
@@ -231,7 +243,10 @@ private fun DocumentSnapshot.intField(name: String): Int? {
 }
 
 private fun DocumentSnapshot.toSaved(): SavedSnippet? {
-    val snippet = getString("snippet")?.takeIf { it.isNotBlank() } ?: return null
+    val type = parseSavedType(getString("type"))
+    val snippetRaw = getString("snippet").orEmpty()
+    val snippet = snippetRaw.ifBlank { defaultSnippetForType(type) }
+    if (type == SavedType.TEXT && snippetRaw.isBlank()) return null
     return SavedSnippet(
         id = id,
         snippet = snippet,
@@ -240,6 +255,10 @@ private fun DocumentSnapshot.toSaved(): SavedSnippet? {
         savedAt = epochField("savedAt") ?: 0L,
         publishedAt = epochField("publishedAt") ?: 0L,
         messageId = getString("messageId").orEmpty(),
+        type = type,
+        mediaUrl = getString("mediaUrl")?.takeIf { it.isNotBlank() },
+        localFileName = getString("localFileName")?.takeIf { it.isNotBlank() },
+        mime = getString("mime")?.takeIf { it.isNotBlank() },
     )
 }
 

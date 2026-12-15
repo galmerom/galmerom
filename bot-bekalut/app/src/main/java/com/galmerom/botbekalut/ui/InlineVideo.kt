@@ -106,6 +106,7 @@ fun InlineVideo(
     players: InlinePlayers,
     fullscreen: Boolean,
     onFullscreen: (String, ExoPlayer) -> Unit,
+    onSave: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -170,21 +171,26 @@ fun InlineVideo(
                 Text("פתח בקישור המקורי")
             }
         } else if (player == null) {
-            Box(
-                Modifier
+            val startPlay = {
+                onActivate(playbackKey)
+                val created = startPlayer(context, video.url) {
+                    failed = true
+                }
+                players.put(playbackKey, created)
+                player = created
+                startAttempt++
+            }
+            MediaWithSaveMenu(
+                onClick = startPlay,
+                onSave = onSave,
+                modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .clip(MaterialTheme.shapes.medium)
-                    .background(Color.Black)
-                    .clickable {
-                        onActivate(playbackKey)
-                        val created = startPlayer(context, video.url) {
-                            failed = true
-                        }
-                        players.put(playbackKey, created)
-                        player = created
-                        startAttempt++
-                    },
+                    .background(Color.Black),
+            ) {
+            Box(
+                Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
                 if (video.thumbUrl.isNotBlank() && !thumbFailed) {
@@ -202,6 +208,7 @@ fun InlineVideo(
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = "ניגון", tint = Color.White, modifier = Modifier.size(36.dp))
                 }
+            }
             }
         } else if (fullscreen) {
             Box(

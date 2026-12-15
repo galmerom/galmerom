@@ -151,7 +151,12 @@ fun ChatPane(
     onDeleteMessage: (String) -> Unit,
     onSaveSnippet: (ChatMessage, String) -> Unit,
     onSaveFullMessage: (ChatMessage) -> Unit,
+    onSaveImage: (ChatMessage, String, String) -> Unit,
+    onSaveVideo: (ChatMessage, String) -> Unit,
     savedMessageIds: Set<String>,
+    databaseHistoryBotId: String? = null,
+    databaseHistoryLoading: Boolean = false,
+    onExitDatabaseHistory: () -> Unit = {},
 ) {
     val shownMessages = remember(
         state.messages,
@@ -264,14 +269,28 @@ fun ChatPane(
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { onClear(activeId) }) {
-                    Text("נקה", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                }
-                TextButton(onClick = { onShowAll(activeId) }) {
-                    Text("הצג הכל", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                if (databaseHistoryBotId == activeId) {
+                    TextButton(onClick = onExitDatabaseHistory) {
+                        Text(
+                            "חזרה להודעות האחרונות",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                        )
+                    }
+                } else {
+                    TextButton(onClick = { onClear(activeId) }) {
+                        Text("נקה", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    }
+                    TextButton(onClick = { onShowAll(activeId) }) {
+                        Text("הצג הכל", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    }
                 }
                 Spacer(Modifier.weight(1f))
-                WeekPercentChip()
+                if (databaseHistoryLoading && databaseHistoryBotId == activeId) {
+                    CircularProgressIndicator(Modifier.size(22.dp))
+                } else {
+                    WeekPercentChip()
+                }
             }
         }
         PullToRefreshBox(
@@ -315,6 +334,8 @@ fun ChatPane(
                     onPostDeleteScrollHandled = { postDeleteScroll = null },
                     savedMessageIds = savedMessageIds,
                     onSaveFullMessage = onSaveFullMessage,
+                    onSaveImage = onSaveImage,
+                    onSaveVideo = onSaveVideo,
                     onReadingBot = if (pageIsSettled) { id ->
                         if (id != readingBotId) readingBotId = id
                     } else {
@@ -553,6 +574,8 @@ internal fun BotMessageList(
     onPostDeleteScrollHandled: () -> Unit = {},
     savedMessageIds: Set<String> = emptySet(),
     onSaveFullMessage: (ChatMessage) -> Unit = {},
+    onSaveImage: (ChatMessage, String, String) -> Unit = { _, _, _ -> },
+    onSaveVideo: (ChatMessage, String) -> Unit = { _, _ -> },
 ) {
     val rows = remember(messages) { buildChatRows(messages) }
     if (onReadingBot != null) {
@@ -665,6 +688,8 @@ internal fun BotMessageList(
                             onLongPressDelete = onLongPressDelete?.let { callback -> { callback(row.message) } },
                             bookmarked = isMessageAlreadySaved(savedMessageIds, row.message.id),
                             onBookmark = { onSaveFullMessage(row.message) },
+                            onSaveImage = { url, alt -> onSaveImage(row.message, url, alt) },
+                            onSaveVideo = { url -> onSaveVideo(row.message, url) },
                         )
                     }
                 }
@@ -703,6 +728,8 @@ private fun MessageBubble(
     onLongPressDelete: (() -> Unit)? = null,
     bookmarked: Boolean = false,
     onBookmark: () -> Unit = {},
+    onSaveImage: (String, String) -> Unit = { _, _ -> },
+    onSaveVideo: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val background by animateColorAsState(
@@ -807,7 +834,12 @@ private fun MessageBubble(
                 segments.forEach { segment ->
                     when (segment) {
                         is VideoSegment.Text -> if (segment.markdown.isNotBlank()) {
-                            MarkdownBlocks(markdown = segment.markdown, onImage = onImage, onTable = onTable)
+                            MarkdownBlocks(
+                                markdown = segment.markdown,
+                                onImage = onImage,
+                                onTable = onTable,
+                                onSaveImage = { url, alt -> onSaveImage(url, alt) },
+                            )
                         }
                         is VideoSegment.Video -> {
                             val clip = message.videos.getOrNull(segment.index) ?: return@forEach
@@ -827,6 +859,7 @@ private fun MessageBubble(
                                     players = videoPlayers,
                                     fullscreen = fullscreenKey == playbackKey,
                                     onFullscreen = onFullscreen,
+                                    onSave = { onSaveVideo(clip.url) },
                                 )
                             } else {
                                 if (poster != null && poster.url.isNotBlank()) {
@@ -834,10 +867,20 @@ private fun MessageBubble(
                                         url = poster.url,
                                         alt = poster.alt,
                                         onClick = { onImage(poster.alt, poster.url) },
+                                        onSave = { onSaveImage(poster.url, poster.alt) },
                                     )
                                 }
                                 val link = clip.pageUrl.ifBlank { clip.url }
-                                if (link.isNotBlank()) VideoPreview(link)
+                                if (link.isNotBlank()) {
+                                    VideoPreview(
+                                        url = link,
+                                        onSave = if (isDirectVideo(link)) {
+                                            { onSaveVideo(link) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
                             }
                         }
                         is VideoSegment.Image -> {
@@ -847,6 +890,7 @@ private fun MessageBubble(
                                     url = image.url,
                                     alt = image.alt,
                                     onClick = { onImage(image.alt, image.url) },
+                                    onSave = { onSaveImage(image.url, image.alt) },
                                 )
                             }
                         }
@@ -855,7 +899,12 @@ private fun MessageBubble(
                 message.images.filterIndexed { index, image ->
                     index !in usedImageIndexes && image.url.isNotBlank() && image.url !in inlineImages
                 }.forEach { image ->
-                    ChatImage(url = image.url, alt = image.alt, onClick = { onImage(image.alt, image.url) })
+                    ChatImage(
+                        url = image.url,
+                        alt = image.alt,
+                        onClick = { onImage(image.alt, image.url) },
+                        onSave = { onSaveImage(image.url, image.alt) },
+                    )
                 }
             }
         }
@@ -865,7 +914,14 @@ private fun MessageBubble(
             !isDirectVideo(legacy) &&
             message.videos.none { it.url == legacy || it.pageUrl == legacy }
         ) {
-            VideoPreview(legacy)
+            VideoPreview(
+                url = legacy,
+                onSave = if (isDirectVideo(legacy)) {
+                    { onSaveVideo(legacy) }
+                } else {
+                    null
+                },
+            )
         }
     }
 }

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -60,6 +62,7 @@ fun MarkdownBlocks(
     markdown: String,
     onImage: (alt: String, url: String) -> Unit,
     onTable: (Block.Table) -> Unit,
+    onSaveImage: ((url: String, alt: String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -156,6 +159,7 @@ fun MarkdownBlocks(
                     url = block.url,
                     alt = block.alt,
                     onClick = { onImage(block.alt, block.url) },
+                    onSave = onSaveImage?.let { save -> { save(block.url, block.alt) } },
                 )
                 Block.Rule -> Box(
                     Modifier
@@ -282,11 +286,13 @@ fun copyPlainText(context: Context, text: String) {
     clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatImage(
     url: String,
     alt: String,
     onClick: () -> Unit,
+    onSave: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var failed by remember(url) { mutableStateOf(false) }
@@ -296,15 +302,25 @@ fun ChatImage(
         }
         return
     }
-    AsyncImage(
-        model = url,
-        contentDescription = alt.ifBlank { "תמונה" },
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 96.dp, max = 360.dp)
-            .padding(vertical = 6.dp)
-            .clickable(onClick = onClick),
-        contentScale = ContentScale.FillWidth,
-        onError = { failed = true },
-    )
+            .padding(vertical = 6.dp),
+    ) {
+        MediaWithSaveMenu(
+            onClick = onClick,
+            onSave = onSave,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            AsyncImage(
+                model = url,
+                contentDescription = alt.ifBlank { "תמונה" },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 96.dp, max = 360.dp),
+                contentScale = ContentScale.FillWidth,
+                onError = { failed = true },
+            )
+        }
+    }
 }

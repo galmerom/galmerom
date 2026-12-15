@@ -22,6 +22,13 @@ import com.galmerom.botbekalut.domain.WEB_CLIENT_ID
 import com.galmerom.botbekalut.domain.mergeKnownBots
 import com.galmerom.botbekalut.domain.orderedCatalog
 import com.galmerom.botbekalut.domain.SavedSnippet
+import com.galmerom.botbekalut.domain.SavedType
+import com.galmerom.botbekalut.domain.MESSAGE_RETENTION_MS
+import com.galmerom.botbekalut.domain.generateSavedMediaFileName
+import com.galmerom.botbekalut.domain.inDisplayWindow
+import com.galmerom.botbekalut.domain.mimeForSavedMedia
+import com.galmerom.botbekalut.data.SavedMediaStorage
+import android.widget.Toast
 import com.galmerom.botbekalut.domain.displayAt
 import com.galmerom.botbekalut.domain.isReleased
 import com.galmerom.botbekalut.domain.releasedClearCursor
@@ -70,17 +77,6 @@ sealed interface Gate {
     data class Ready(val uid: String, val email: String) : Gate
 }
 
-data class FullHistoryState(
-    val visible: Boolean = false,
-    val botId: String = "",
-    val botName: String = "",
-    val messages: List<ChatMessage> = emptyList(),
-    val loading: Boolean = false,
-    val error: String? = null,
-    /** Rows removed only in this full-history session after a local delete. */
-    val sessionHiddenIds: Set<String> = emptySet(),
-)
-
 data class UiState(
     val gate: Gate = Gate.Loading,
     val messages: List<ChatMessage> = emptyList(),
@@ -91,7 +87,9 @@ data class UiState(
     val signingIn: Boolean = false,
     val authError: String? = null,
     val activeBotId: String? = null,
-    val fullHistory: FullHistoryState = FullHistoryState(),
+    /** When set, [activeBotId] shows every DB message for this bot in the normal chat list. */
+    val databaseHistoryBotId: String? = null,
+    val databaseHistoryLoading: Boolean = false,
 )
 
 class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
@@ -114,8 +112,11 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     private val _saved = MutableStateFlow<List<SavedSnippet>>(emptyList())
     val saved: StateFlow<List<SavedSnippet>> = _saved.asStateFlow()
 
-    /** Bots the user asked to load back to [com.galmerom.botbekalut.domain.MESSAGE_RETENTION_MS]. Session only. */
+    /** Bots the user asked to load back to [MESSAGE_RETENTION_MS]. Session only. */
     private val expandedBots = mutableSetOf<String>()
+
+    /** Bots showing full DB history in the normal chat list (session only). */
+    private val databaseHistoryBots = mutableSetOf<String>()
 
     private var activeUid: String? = null
     private var appliedTopics: Set<String>? = null
@@ -261,6 +262,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         if (latest <= current) return
         updateSettings { it.copy(readCursors = it.readCursors + (botId to latest)) }
         NotificationCenter.clearBot(getApplication(), botId)
+        reconcileNotificationsForUnread()
     }
 
     fun showAll(botId: String) {
@@ -355,11 +357,79 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val ok = runCatching { repo.deleteSaved(snippet.id) }.isSuccess
             if (ok) {
+                SavedMediaStorage.deleteLocal(getApplication(), snippet.localFileName)
                 _toasts.emit("נמחק")
                 reloadSaved()
             } else {
                 _toasts.emit("לא הצלחתי למחוק")
             }
+        }
+    }
+
+    fun saveImageToSaved(message: ChatMessage, url: String, alt: String) {
+        if (url.isBlank() || _state.value.gate !is Gate.Ready) return
+        viewModelScope.launch {
+            persistSavedMedia(
+                message = message,
+                url = url,
+                type = SavedType.IMAGE,
+                snippet = alt.trim().ifBlank { "תמונה" },
+                showProgress = false,
+            )
+        }
+    }
+
+    fun saveVideoToSaved(message: ChatMessage, url: String) {
+        if (url.isBlank() || _state.value.gate !is Gate.Ready) return
+        viewModelScope.launch {
+            persistSavedMedia(
+                message = message,
+                url = url,
+                type = SavedType.VIDEO,
+                snippet = "סרטון",
+                showProgress = true,
+            )
+        }
+    }
+
+    private suspend fun persistSavedMedia(
+        message: ChatMessage,
+        url: String,
+        type: SavedType,
+        snippet: String,
+        showProgress: Boolean,
+    ) {
+        val app = getApplication<Application>()
+        if (showProgress) {
+            Toast.makeText(app, "שומר…", Toast.LENGTH_SHORT).show()
+        }
+        val fileName = generateSavedMediaFileName(type, message.id, url)
+        val mime = mimeForSavedMedia(type, url)
+        val downloaded = SavedMediaStorage.download(app, url, fileName)
+        if (!downloaded) {
+            SavedMediaStorage.deleteLocal(app, fileName)
+            Toast.makeText(app, "השמירה נכשלה", Toast.LENGTH_LONG).show()
+            return
+        }
+        val ok = runCatching {
+            repo.saveSnippet(
+                snippet = snippet,
+                botId = message.botId,
+                botName = message.botName,
+                publishedAt = message.publishedAt,
+                messageId = message.id,
+                type = type,
+                mediaUrl = url,
+                localFileName = fileName,
+                mime = mime,
+            )
+        }.isSuccess
+        if (ok) {
+            Toast.makeText(app, "נשמר בשמורים", Toast.LENGTH_SHORT).show()
+            reloadSaved()
+        } else {
+            SavedMediaStorage.deleteLocal(app, fileName)
+            Toast.makeText(app, "השמירה נכשלה", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -386,6 +456,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         NotificationCenter.clearBot(getApplication(), botId)
+        reconcileNotificationsForUnread()
     }
 
     fun setTheme(themeId: String) = updateSettings { it.copy(themeId = themeId) }
@@ -451,63 +522,63 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 nonce = System.nanoTime(),
             )
         }
+        reconcileNotificationsForUnread()
     }
 
-    fun closeFullHistory() {
-        _state.update { it.copy(fullHistory = FullHistoryState()) }
-    }
-
-    fun loadAllBotMessages(botId: String, botName: String) {
+    fun loadAllBotMessages(botId: String, @Suppress("UNUSED_PARAMETER") botName: String) {
         if (_state.value.gate !is Gate.Ready || botId.isBlank()) return
+        databaseHistoryBots += botId
         _state.update {
             it.copy(
-                fullHistory = FullHistoryState(
-                    visible = true,
-                    botId = botId,
-                    botName = botName,
-                    loading = true,
-                ),
+                databaseHistoryBotId = botId,
+                databaseHistoryLoading = true,
+                activeBotId = botId,
             )
         }
         viewModelScope.launch {
             val loaded = runCatching { repo.fetchAllBotMessages(botId) }
             if (loaded.isFailure) {
-                _state.update { state ->
-                    state.copy(
-                        fullHistory = state.fullHistory.copy(
-                            loading = false,
-                            error = "לא הצלחתי לטעון מהמסד",
-                        ),
-                    )
+                databaseHistoryBots -= botId
+                _state.update {
+                    it.copy(databaseHistoryBotId = null, databaseHistoryLoading = false)
                 }
+                _toasts.emit("לא הצלחתי לטעון מהמסד")
                 return@launch
             }
-            val messages = loaded.getOrDefault(emptyList())
+            val now = System.currentTimeMillis()
+            val retentionCutoff = now - MESSAGE_RETENTION_MS
+            val messages = loaded.getOrDefault(emptyList()).filter { it.publishedAt > retentionCutoff }
             _state.update { state ->
+                val others = state.messages.filter { it.botId != botId }
                 state.copy(
-                    fullHistory = state.fullHistory.copy(
-                        loading = false,
-                        messages = messages,
-                        error = if (messages.isEmpty()) "אין הודעות במסד לבוט הזה" else null,
-                    ),
+                    messages = (others + messages).sortedBy { it.displayAt() },
+                    databaseHistoryLoading = false,
+                    activeBotId = botId,
                 )
             }
+            if (messages.isEmpty()) {
+                _toasts.emit("אין הודעות במסד לבוט הזה")
+            }
+            positioned -= botId
+            positioned += botId
+            emitScroll(botId)
+            reconcileNotificationsForUnread()
         }
     }
 
-    fun hideFullHistoryMessage(messageId: String) {
-        if (messageId.isBlank()) return
-        deleteMessageLocally(messageId)
+    fun exitBotDatabaseHistory() {
+        val botId = _state.value.databaseHistoryBotId ?: return
+        databaseHistoryBots -= botId
+        val now = System.currentTimeMillis()
         _state.update { state ->
-            val history = state.fullHistory
-            state.copy(
-                fullHistory = history.copy(
-                    sessionHiddenIds = history.sessionHiddenIds + messageId,
-                    messages = history.messages.filter { it.id != messageId },
-                ),
-            )
+            val trimmed = state.messages.filter { msg ->
+                msg.botId != botId || inDisplayWindow(msg.publishedAt, now)
+            }
+            state.copy(messages = trimmed, databaseHistoryBotId = null)
         }
-        viewModelScope.launch { _toasts.emit("ההודעה הוסרה מהתצוגה במכשיר") }
+        positioned -= botId
+        positioned += botId
+        emitScroll(botId)
     }
 
     override fun onCleared() {
@@ -555,6 +626,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         reloadSaved()
         positionIfNeeded()
         refreshNow(fresh.uid, userInitiated = false)
+        reconcileNotificationsForUnread()
     }
 
     private suspend fun refreshNow(uid: String, userInitiated: Boolean) {
@@ -571,7 +643,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             }
             is RefreshOutcome.Success -> {
                 cache.save(outcome.messages, outcome.pages, outcome.hiddenPageIds, now)
-                val shown = mergeExpanded(outcome.messages, now)
+                val shown = mergeDatabaseHistory(mergeExpanded(outcome.messages, now), now)
                 val added = shown.map { it.id }.toSet() - before
                 _state.update {
                     it.copy(
@@ -587,6 +659,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 if (userInitiated && added.isEmpty()) _toasts.emit("אין עדכונים חדשים")
                 positionIfNeeded()
                 applyPendingLaunch()
+                reconcileNotificationsForUnread()
             }
         }
     }
@@ -692,6 +765,24 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         return merged
     }
 
+    private suspend fun mergeDatabaseHistory(base: List<ChatMessage>, now: Long): List<ChatMessage> {
+        if (databaseHistoryBots.isEmpty()) return base
+        var merged = base
+        val cutoff = now - MESSAGE_RETENTION_MS
+        for (botId in databaseHistoryBots.toList()) {
+            val extra = runCatching { repo.fetchAllBotMessages(botId) }.getOrNull() ?: continue
+            val kept = extra.filter { it.publishedAt > cutoff }
+            val others = merged.filter { it.botId != botId }
+            merged = (others + kept).sortedBy { it.displayAt() }
+        }
+        return merged
+    }
+
+    private fun reconcileNotificationsForUnread() {
+        val unreadBots = currentButtons().count { it.hasUnread }
+        NotificationCenter.clearAllWhenFullyRead(getApplication(), unreadBots)
+    }
+
     private fun messagesFor(botId: String): List<ChatMessage> = visibleMessages(
         messages = _state.value.messages,
         clearedBefore = _state.value.settings.clearedBefore,
@@ -721,6 +812,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 store.update { current -> block(current).copy(updatedAt = System.currentTimeMillis()).sanitized() }
             }
             scheduleRemoteWrite()
+            reconcileNotificationsForUnread()
         }
     }
 

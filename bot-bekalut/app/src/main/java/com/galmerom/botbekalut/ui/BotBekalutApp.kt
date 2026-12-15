@@ -97,7 +97,6 @@ private fun ReadyPane(
     val snackbar = remember { SnackbarHostState() }
     var showPages by remember { mutableStateOf(false) }
     var showSaved by remember { mutableStateOf(false) }
-    val fullHistory = state.fullHistory
     val context = LocalContext.current
     LaunchedEffect(launch.botId, launch.openUnread, launch.issuedAt) {
         viewModel.consumeLaunch(launch.botId, launch.openUnread, launch.issuedAt)
@@ -105,10 +104,9 @@ private fun ReadyPane(
     LaunchedEffect(Unit) {
         viewModel.toasts.collect { snackbar.showSnackbar(it) }
     }
-    BackHandler(enabled = showPages || showSaved || fullHistory.visible) {
+    BackHandler(enabled = showPages || showSaved) {
         showPages = false
         showSaved = false
-        if (fullHistory.visible) viewModel.closeFullHistory()
     }
     val notificationsGranted = if (Build.VERSION.SDK_INT < 33) {
         true
@@ -170,19 +168,14 @@ private fun ReadyPane(
                     onDeleteMessage = viewModel::deleteMessageLocally,
                     onSaveSnippet = viewModel::saveSnippet,
                     onSaveFullMessage = viewModel::saveFullMessage,
+                    onSaveImage = viewModel::saveImageToSaved,
+                    onSaveVideo = viewModel::saveVideoToSaved,
                     savedMessageIds = saved.map { it.messageId }.filter { it.isNotBlank() }.toSet(),
+                    databaseHistoryBotId = state.databaseHistoryBotId,
+                    databaseHistoryLoading = state.databaseHistoryLoading,
+                    onExitDatabaseHistory = viewModel::exitBotDatabaseHistory,
                 )
-                if (fullHistory.visible) {
-                    BotFullHistoryScreen(
-                        state = fullHistory,
-                        onBack = viewModel::closeFullHistory,
-                        onDeleteMessage = viewModel::hideFullHistoryMessage,
-                        onSaveSnippet = viewModel::saveSnippet,
-                        onSaveFullMessage = viewModel::saveFullMessage,
-                        savedMessageIds = saved.map { it.messageId }.filter { it.isNotBlank() }.toSet(),
-                        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                    )
-                } else if (showSaved) {
+                if (showSaved) {
                     SavedScreen(
                         snippets = saved,
                         onBack = { showSaved = false },

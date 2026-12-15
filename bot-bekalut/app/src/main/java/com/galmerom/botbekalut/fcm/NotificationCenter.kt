@@ -60,6 +60,12 @@ object NotificationCenter {
         NotificationManagerCompat.from(context).cancelAll()
     }
 
+    /** When the in-app unread count is zero, drop every notification and reset the badge. */
+    fun clearAllWhenFullyRead(context: Context, totalUnreadBots: Int) {
+        if (totalUnreadBots > 0) return
+        clearAll(context)
+    }
+
     private fun post(context: Context, inbox: Map<String, BotNote>) {
         val manager = NotificationManagerCompat.from(context)
         if (inbox.isEmpty()) {

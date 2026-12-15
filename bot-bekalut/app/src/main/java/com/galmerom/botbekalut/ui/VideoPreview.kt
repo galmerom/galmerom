@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,30 +27,42 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.galmerom.botbekalut.domain.canSaveVideoUrlToSaved
 import com.galmerom.botbekalut.domain.youtubeThumbnailUrl
 import com.galmerom.botbekalut.domain.youtubeVideoId
 
 @Composable
-fun VideoPreview(url: String, modifier: Modifier = Modifier) {
+fun VideoPreview(
+    url: String,
+    modifier: Modifier = Modifier,
+    onSave: (() -> Unit)? = null,
+) {
     if (url.isBlank()) return
     val context = LocalContext.current
     val videoId = remember(url) { youtubeVideoId(url) }
     var failed by remember(url) { mutableStateOf(false) }
+    val openLink = {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            // No handler for this link.
+        }
+    }
+    val saveAction = if (canSaveVideoUrlToSaved(url)) onSave else null
+    val shellModifier = modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = 6.dp)
+        .clip(MaterialTheme.shapes.medium)
+        .background(MaterialTheme.colorScheme.surfaceVariant)
+        .aspectRatio(16f / 9f)
+    MediaWithSaveMenu(
+        onClick = openLink,
+        onSave = saveAction,
+        modifier = shellModifier,
+    ) {
     Box(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .aspectRatio(16f / 9f)
-            .clickable {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                try {
-                    context.startActivity(intent)
-                } catch (_: ActivityNotFoundException) {
-                    // No handler for this link.
-                }
-            },
+        Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         if (videoId != null && !failed) {
@@ -72,5 +83,6 @@ fun VideoPreview(url: String, modifier: Modifier = Modifier) {
         ) {
             Icon(Icons.Filled.PlayArrow, contentDescription = "ניגון", tint = Color.White, modifier = Modifier.size(36.dp))
         }
+    }
     }
 }
