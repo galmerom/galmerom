@@ -18,7 +18,7 @@ class PullFeedTest {
         val fresh = msg("new", "ilan", now - 2_000)
         val deleted = msg("gone", "ilan", now - 3_000)
         val settings = AppSettings(
-            readCursors = mapOf("ilan" to now - 500),
+            readCursors = mapOf("ilan" to now - 10_000),
             clearedBefore = mapOf("ilan" to now - 1_000),
             locallyDeletedMessageIds = setOf("gone"),
         )
@@ -32,8 +32,8 @@ class PullFeedTest {
         assertTrue(visibleMessages(result.mergedMessages, result.clearedBefore, now, settings.pulledBefore, locallyDeletedIds = settings.locallyDeletedMessageIds)
             .any { it.id == "new" })
         assertTrue(result.clearedBefore["ilan"]!! < hidden.displayAt())
-        assertTrue(result.readCursors["ilan"]!! < fresh.displayAt())
-        assertTrue(result.readCursors["ilan"]!! <= (settings.readCursors["ilan"] ?: 0L))
+        assertTrue(result.readCursors["ilan"]!! < hidden.displayAt())
+        assertTrue(result.readCursors["ilan"]!! < (settings.readCursors["ilan"] ?: 0L))
     }
 
     @Test
@@ -59,7 +59,7 @@ class PullFeedTest {
         val m1 = msg("a", "ilan", now - 5_000)
         val m2 = msg("b", "groki", now - 6_000)
         val settings = AppSettings(
-            readCursors = mapOf("ilan" to now - 500, "groki" to now - 500),
+            readCursors = mapOf("ilan" to now - 10_000, "groki" to now - 10_000),
             clearedBefore = mapOf("ilan" to now - 1_000, "groki" to now - 1_000),
         )
         val result = applyPullUnreadFromDatabase(emptyList(), listOf(m1, m2), settings, now)
