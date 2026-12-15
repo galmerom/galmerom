@@ -15,9 +15,12 @@ fun ltrIsolate(value: String): String {
     return BIDI_LRI + value + BIDI_PDI
 }
 
-/** Dollar amounts and signed percents inside RTL lines, when not already isolated. */
 /** Signed percents and currency amounts embedded in RTL sentences. */
-val EMBEDDED_LTR_RUN = Regex("""(?:\$[\d,]+(?:\.\d+)?)|(?:₪[\d,]+(?:\.\d+)?)|(?:[+−\-][\d,]+(?:\.\d+)?%?)""")
+val EMBEDDED_LTR_RUN = Regex(
+    """(?:\$[\d,]+(?:\.\d+)?)|(?:₪[\d,]+(?:\.\d+)?)|""" +
+        """(?:[+][\d,]+(?:\.\d+)?%?)|(?:−[\d,]+(?:\.\d+)?%?)|""" +
+        """(?<![\p{L}\p{N}])-[\d,]+(?:\.\d+)?%?)""",
+)
 
 /**
  * Wraps embedded LTR numeric fragments (e.g. `+3.7%`, `$16.5`) in isolates.

@@ -35,8 +35,30 @@ class BidiIsolateTest {
 
     @Test
     fun unicodeAndAsciiMinusPercentsAreWrapped() {
-        val mixed = "שינוי {ירוק}−0.4%{/ירוק} ו -2%."
-        val wrapped = wrapEmbeddedLtrRuns(mixed)
-        assertTrue(wrapped.contains(ltrIsolate("−0.4%")) || wrapped.contains(ltrIsolate("-2%")))
+        assertTrue(wrapEmbeddedLtrRuns("ירד −0.4%").contains(ltrIsolate("−0.4%")))
+        assertTrue(wrapEmbeddedLtrRuns("ירד -2%").contains(ltrIsolate("-2%")))
+        assertTrue(wrapEmbeddedLtrRuns("סכום ₪12").contains(ltrIsolate("₪12")))
+        assertTrue(wrapEmbeddedLtrRuns("שינוי (-0.4%)").contains(ltrIsolate("-0.4%")))
+    }
+
+    @Test
+    fun hyphenInHebrewPrefixOrDateIsNotWrapped() {
+        val cases = listOf(
+            "החל מ-2026",
+            "עד ל-30\$ בלבד",
+            "לכ-5,130 נקודות",
+            "2026-12-15",
+            "03-1234567",
+            "14-12",
+        )
+        cases.forEach { original ->
+            assertEquals("must not wrap: $original", original, wrapEmbeddedLtrRuns(original))
+        }
+    }
+
+    @Test
+    fun negativeAfterSpaceOrParenStillWraps() {
+        assertTrue(wrapEmbeddedLtrRuns("ירד -2% היום").contains(ltrIsolate("-2%")))
+        assertTrue(wrapEmbeddedLtrRuns("כ-+3.7%").contains(ltrIsolate("+3.7%")))
     }
 }
