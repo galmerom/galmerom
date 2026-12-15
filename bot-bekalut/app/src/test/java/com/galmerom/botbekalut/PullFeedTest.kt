@@ -19,7 +19,7 @@ class PullFeedTest {
         val deleted = msg("gone", "ilan", now - 3_000)
         val settings = AppSettings(
             readCursors = mapOf("ilan" to now - 10_000),
-            clearedBefore = mapOf("ilan" to now - 1_000),
+            clearedBefore = mapOf("ilan" to now - 4_000),
             locallyDeletedMessageIds = setOf("gone"),
         )
         val result = applyPullUnreadFromDatabase(
