@@ -39,7 +39,7 @@ class AnalystRenderTest {
 
     @Test
     fun preIsolatedPercentInColorMarkerIsNotDoubleWrapped() {
-        val isolated = "$BIDI_LRI+1.3%$BIDI_PDI"
+        val isolated = "${BIDI_LRI}+1.3%${BIDI_PDI}"
         assertEquals(isolated, ltrIsolate(isolated))
         val wrapped = wrapEmbeddedLtrRuns("עלה $isolated לכ")
         assertEquals(1, countBidiIsolatePairs(wrapped))

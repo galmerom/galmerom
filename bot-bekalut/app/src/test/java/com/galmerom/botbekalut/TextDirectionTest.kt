@@ -42,7 +42,7 @@ class TextDirectionTest {
 
     @Test
     fun ltrIsolateSkipsAlreadyIsolatedRuns() {
-        val isolated = "$BIDI_LRI+1.3%$BIDI_PDI"
+        val isolated = "${BIDI_LRI}+1.3%${BIDI_PDI}"
         assertEquals(isolated, ltrIsolate(isolated))
         assertEquals("${BIDI_LRI}code${BIDI_PDI}", ltrIsolate("code"))
     }
