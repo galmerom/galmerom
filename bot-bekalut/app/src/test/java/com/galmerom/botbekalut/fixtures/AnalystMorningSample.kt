@@ -1,7 +1,7 @@
 package com.galmerom.botbekalut.fixtures
 
 /** Real analyst morning broadcast used as a renderer regression fixture (colors, RTL table, bidi, links). */
-const val ANALYST_MORNING_SAMPLE_MARKDOWN = """
+val ANALYST_MORNING_SAMPLE_MARKDOWN = """
 ## 📰 חדשות האנליסט · 14.12, בוקר
 
 ### 🌏 קוריאה ו-KORU · סנטימנט: {ירוק}חיובי{/ירוק}
