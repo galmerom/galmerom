@@ -29,7 +29,7 @@ Fields:
 - `part_index` (number, optional): 1-based index of this part.
 - `part_count` (number, optional): how many parts. When greater than 1 the app shows `חלק {part_index}/{part_count}`.
 
-The app queries messages with `publishedAt` greater than now minus 24 hours on a normal refresh, or minus 48 hours for one bot when the user taps «הצג הכל». Display order is `publish_at` when set, otherwise `publishedAt`, ascending (older at the top). «משוך הכל עכשיו» is a session-only override that also shows messages whose `publish_at` is still in the future.
+The app queries messages with `publishedAt` greater than now minus 24 hours on a normal refresh; «משוך הכל» fetches up to 48 hours per bot from Firestore. Display order is `publish_at` when set, otherwise `publishedAt`, ascending (older at the top). «שחרר הודעות עתידיות» is a session-only override that also shows messages whose `publish_at` is still in the future.
 
 ### 48-hour deletion
 

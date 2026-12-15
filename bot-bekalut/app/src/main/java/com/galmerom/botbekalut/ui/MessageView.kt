@@ -53,7 +53,8 @@ import com.galmerom.botbekalut.domain.blockDirection
 import com.galmerom.botbekalut.domain.inlineDirectionSource
 import com.galmerom.botbekalut.domain.BIDI_LRI
 import com.galmerom.botbekalut.domain.BIDI_PDI
-import com.galmerom.botbekalut.domain.MARKDOWN_BLOCK_SPACING_DP
+import com.galmerom.botbekalut.domain.blankLinesBeforeEachBlock
+import com.galmerom.botbekalut.domain.markdownBlockTopSpacingDp
 import com.galmerom.botbekalut.domain.ltrIsolate
 import com.galmerom.botbekalut.domain.wrapEmbeddedLtrRuns
 import com.galmerom.botbekalut.domain.parseMarkdown
@@ -70,11 +71,13 @@ fun MarkdownBlocks(
 ) {
     val context = LocalContext.current
     val blocks = remember(markdown) { parseMarkdown(markdown) }
+    val blankGaps = remember(markdown) { blankLinesBeforeEachBlock(markdown) }
     val linkColor = MaterialTheme.colorScheme.primary
     Column(modifier) {
         blocks.forEachIndexed { index, block ->
-            val blockModifier = if (index > 0) {
-                Modifier.padding(top = MARKDOWN_BLOCK_SPACING_DP.dp)
+            val topSpacing = markdownBlockTopSpacingDp(index, blankGaps)
+            val blockModifier = if (topSpacing > 0) {
+                Modifier.padding(top = topSpacing.dp)
             } else {
                 Modifier
             }

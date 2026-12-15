@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Surface
@@ -101,7 +102,8 @@ import com.galmerom.botbekalut.domain.isDirectVideo
 import com.galmerom.botbekalut.domain.isReleased
 import com.galmerom.botbekalut.domain.splitByVideoMarkers
 import com.galmerom.botbekalut.domain.stripVideoMarkers
-import com.galmerom.botbekalut.domain.visibleBots
+import com.galmerom.botbekalut.domain.chatBotButtons
+import com.galmerom.botbekalut.domain.messagesForBotFeed
 import com.galmerom.botbekalut.domain.visibleMessages
 import com.galmerom.botbekalut.domain.formatBroadcastStamp
 import com.galmerom.botbekalut.share.sendSelectionToGrokBot
@@ -146,7 +148,7 @@ fun ChatPane(
     onSaveAnchor: (String, String, Int) -> Unit,
     onMarkRead: (String) -> Unit,
     onClear: (String) -> Unit,
-    onShowAll: (String) -> Unit,
+    onPullAllFromDatabase: () -> Unit,
     onLoadAllFromDatabase: (String, String) -> Unit,
     onDeleteMessage: (String) -> Unit,
     onSaveSnippet: (ChatMessage, String) -> Unit,
@@ -155,6 +157,7 @@ fun ChatPane(
     onSaveVideo: (ChatMessage, String) -> Unit,
     savedMessageIds: Set<String>,
     databaseHistoryBotId: String? = null,
+    databaseHistorySessionDeletedIds: Set<String> = emptySet(),
     databaseHistoryLoading: Boolean = false,
     onExitDatabaseHistory: () -> Unit = {},
 ) {
@@ -171,13 +174,22 @@ fun ChatPane(
             locallyDeletedIds = state.settings.locallyDeletedMessageIds,
         )
     }
-    val bots = visibleBots(
-        messages = shownMessages,
-        order = state.settings.botOrder,
-        readCursors = state.settings.readCursors,
-        now = System.currentTimeMillis(),
-        applyWindow = false,
-    )
+    val bots = remember(
+        shownMessages,
+        state.messages,
+        state.settings.botOrder,
+        state.settings.readCursors,
+        databaseHistoryBotId,
+    ) {
+        chatBotButtons(
+            feedMessages = shownMessages,
+            allMessages = state.messages,
+            order = state.settings.botOrder,
+            readCursors = state.settings.readCursors,
+            databaseHistoryBotId = databaseHistoryBotId,
+            now = System.currentTimeMillis(),
+        )
+    }
     val activeId = state.activeBotId ?: bots.firstOrNull()?.id
     if (bots.isEmpty()) {
         Column(Modifier.fillMaxSize()) {
@@ -281,8 +293,8 @@ fun ChatPane(
                     TextButton(onClick = { onClear(activeId) }) {
                         Text("נקה", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     }
-                    TextButton(onClick = { onShowAll(activeId) }) {
-                        Text("הצג הכל", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    TextButton(onClick = onPullAllFromDatabase) {
+                        Text("משוך הכל", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -304,10 +316,25 @@ fun ChatPane(
                 beyondViewportPageCount = 1,
             ) { page ->
                 val bot = bots[page]
+                val pageMessages = remember(
+                    bot.id,
+                    state.messages,
+                    state.settings,
+                    databaseHistoryBotId,
+                    databaseHistorySessionDeletedIds,
+                ) {
+                    messagesForBotFeed(
+                        botId = bot.id,
+                        allMessages = state.messages,
+                        settings = state.settings,
+                        databaseHistoryBotId = databaseHistoryBotId,
+                        sessionDeletedIds = databaseHistorySessionDeletedIds,
+                    )
+                }
                 val pageIsSettled = pagerState.settledPage == page
                 BotMessageList(
                     botId = bot.id,
-                    messages = shownMessages.filter { it.botId == bot.id }.sortedBy { it.displayAt() },
+                    messages = pageMessages,
                     listState = listStates.getOrPut(bot.id) { LazyListState() },
                     scroll = scroll,
                     onSaveAnchor = onSaveAnchor,
@@ -362,9 +389,13 @@ fun ChatPane(
             confirmLabel = "מחיקה",
             dismissLabel = "ביטול",
             onConfirm = {
-                val before = shownMessages
-                    .filter { it.botId == message.botId }
-                    .sortedBy { it.displayAt() }
+                val before = messagesForBotFeed(
+                    botId = message.botId,
+                    allMessages = state.messages,
+                    settings = state.settings,
+                    databaseHistoryBotId = databaseHistoryBotId,
+                    sessionDeletedIds = databaseHistorySessionDeletedIds,
+                )
                 postDeleteScroll = PostDeleteScrollRequest(
                     botId = message.botId,
                     deletedMessageId = message.id,
@@ -686,6 +717,7 @@ internal fun BotMessageList(
                             fullscreenKey = fullscreenKey,
                             onFullscreen = onFullscreen,
                             onLongPressDelete = onLongPressDelete?.let { callback -> { callback(row.message) } },
+                            onRequestDelete = onLongPressDelete?.let { callback -> { callback(row.message) } },
                             bookmarked = isMessageAlreadySaved(savedMessageIds, row.message.id),
                             onBookmark = { onSaveFullMessage(row.message) },
                             onSaveImage = { url, alt -> onSaveImage(row.message, url, alt) },
@@ -726,6 +758,7 @@ private fun MessageBubble(
     fullscreenKey: String?,
     onFullscreen: (String, ExoPlayer) -> Unit,
     onLongPressDelete: (() -> Unit)? = null,
+    onRequestDelete: (() -> Unit)? = null,
     bookmarked: Boolean = false,
     onBookmark: () -> Unit = {},
     onSaveImage: (String, String) -> Unit = { _, _ -> },
@@ -922,6 +955,25 @@ private fun MessageBubble(
                     null
                 },
             )
+        }
+        if (onRequestDelete != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(Modifier.weight(1f))
+                IconButton(
+                    onClick = onRequestDelete,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.Delete,
+                        contentDescription = "מחק הודעה",
+                    )
+                }
+            }
         }
     }
 }

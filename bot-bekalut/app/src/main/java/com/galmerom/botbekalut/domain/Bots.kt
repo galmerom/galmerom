@@ -60,6 +60,36 @@ fun topicFor(botId: String): String? {
     return "bot_$botId"
 }
 
+/** Bot chips for [ChatScreen], keeping a full-DB history bot visible even when the normal feed is empty. */
+fun chatBotButtons(
+    feedMessages: List<ChatMessage>,
+    allMessages: List<ChatMessage>,
+    order: List<String>,
+    readCursors: Map<String, Long>,
+    databaseHistoryBotId: String?,
+    now: Long,
+): List<BotButton> {
+    val buttons = visibleBots(
+        messages = feedMessages,
+        order = order,
+        readCursors = readCursors,
+        now = now,
+        applyWindow = false,
+    )
+    val historyId = databaseHistoryBotId?.takeIf { it.isNotBlank() } ?: return buttons
+    if (buttons.any { it.id == historyId }) return buttons
+    val sample = allMessages.firstOrNull { it.botId == historyId } ?: return buttons
+    val historyMessages = fullHistoryMessages(allMessages.filter { it.botId == historyId })
+    val cursor = readCursors[historyId] ?: 0L
+    val color = parseHexColor(sample.botColor) ?: fallbackColor(historyId)
+    return buttons + BotButton(
+        id = historyId,
+        name = sample.botName.ifBlank { fallbackName(historyId) },
+        colorRgb = color,
+        hasUnread = historyMessages.any { it.displayAt() > cursor },
+    )
+}
+
 fun visibleBots(
     messages: List<ChatMessage>,
     order: List<String>,

@@ -161,7 +161,7 @@ fun SideMenu(
         }
         TextButton(onClick = onPullScheduled, modifier = Modifier.fillMaxWidth()) {
             Text(
-                "משוך הכל עכשיו",
+                "שחרר הודעות עתידיות",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.fillMaxWidth(),
             )

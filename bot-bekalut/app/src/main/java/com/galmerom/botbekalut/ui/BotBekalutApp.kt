@@ -163,7 +163,7 @@ private fun ReadyPane(
                     onSaveAnchor = viewModel::saveAnchor,
                     onMarkRead = viewModel::markReadToEnd,
                     onClear = viewModel::clearFeed,
-                    onShowAll = viewModel::showAll,
+                    onPullAllFromDatabase = viewModel::pullAllUnreadFromDatabase,
                     onLoadAllFromDatabase = viewModel::loadAllBotMessages,
                     onDeleteMessage = viewModel::deleteMessageLocally,
                     onSaveSnippet = viewModel::saveSnippet,
@@ -172,6 +172,7 @@ private fun ReadyPane(
                     onSaveVideo = viewModel::saveVideoToSaved,
                     savedMessageIds = saved.map { it.messageId }.filter { it.isNotBlank() }.toSet(),
                     databaseHistoryBotId = state.databaseHistoryBotId,
+                    databaseHistorySessionDeletedIds = state.databaseHistorySessionDeletedIds,
                     databaseHistoryLoading = state.databaseHistoryLoading,
                     onExitDatabaseHistory = viewModel::exitBotDatabaseHistory,
                 )

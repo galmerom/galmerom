@@ -99,16 +99,18 @@ Launcher art is the blue Grok-style character reading a book. Source image: `des
 
 ## Features added after the first version
 
-- «הצג הכל» on the open bot reloads that bot from Firestore back to `MESSAGE_RETENTION_MS` (48 hours, `domain/Models.kt`) and clears the local «נקה» cursor for that bot. It does not delete anything and does not change how bots drop documents older than 48 hours. There is still no Firestore TTL.
+- «משוך הכל» in the chat row pulls every unread, non-locally-deleted message still in Firestore (all bots, up to `MESSAGE_RETENTION_MS`) into the feed by lowering per-bot `clearedBefore` and `readCursors` (`domain/PullFeed.kt`). Locally deleted messages never return. «שחרר הודעות עתידיות» in the side menu (was «משוך הכל עכשיו») releases future `publish_at` parts only.
 - «שמורים» in the side menu lists the `saved` collection, newest first. Long-press a message, then «שמור» in the selection menu (next to «העתק הכל») stores only the selected snippet (each link kept as `[text](url)`) plus `botId`, `botName`, `savedAt`, `publishedAt`, and `messageId`. A trash button deletes one saved item after «למחוק את השמור?».
 - `video_url` renders a thumbnail and play button (`ui/VideoPreview.kt`) when it is not a direct file. YouTube ids are derived in `domain/Videos.kt`. Tap uses `ACTION_VIEW`.
 - `videos` plus a `<!--VIDEO:n-->` line in `content` places that video in the text (`domain/VideoSegments.kt`). A direct file plays in-app after a tap (`ui/InlineVideo.kt`); other links keep `VideoPreview`. Unmarked videos follow the text. Drive files are not downloaded.
-- `publish_at`, `group_id`, `part_index`, and `part_count` are read in `FirestoreRepository.toMessage`. Parts not yet due stay hidden until refresh. «משוך הכל עכשיו» releases, once, every message that already exists with a future `publish_at` (all bots, `AppSettings.pulledBefore` = press time) and toasts. A part created after that press follows its own `publish_at`. A part label `חלק i/n` is shown when `part_count` is greater than 1. FCM with a future `publish_at` does not post a notification.
+- `publish_at`, `group_id`, `part_index`, and `part_count` are read in `FirestoreRepository.toMessage`. Parts not yet due stay hidden until refresh. «שחרר הודעות עתידיות» releases, once, every message that already exists with a future `publish_at` (all bots, `AppSettings.pulledBefore` = press time) and toasts. A part created after that press follows its own `publish_at`. A part label `חלק i/n` is shown when `part_count` is greater than 1. FCM with a future `publish_at` does not post a notification.
 - Font sizes in the side menu are בינוני, גדול, גדול מאוד, and ענק. A saved `small` choice maps to בינוני (`FontSizeId.fromId`).
 - Inline color markers `{אדום}`/`{red}`, `{ירוק}`/`{green}`, `{כחול}`/`{blue}`, and `{ורוד}`/`{pink}` (closed with `{/…}`) color that span `#C62828`, `#2E7D32`, `#1565C0`, and `#AD1457`. They work inside table cells and together with bold or links. Unknown or unclosed markers stay as written.
 - Long-press on an image or direct-file video in a message opens «שמור בשמורים»; media is downloaded to app-private `filesDir/saved_media/` and listed in «שמורים» with type `image`/`video` (text snippets unchanged). Deleting a saved row removes its local file.
 - When every bot is read (no unread), the app clears all notifications and the launcher badge (`NotificationCenter.clearAllWhenFullyRead`).
-- «כל ההודעות של בוט» loads that bot’s full DB history into the normal `ChatScreen` (chip «חזרה להודעות האחרונות» returns to the 24-hour view). The separate full-history screen was removed.
+- «כל ההודעות של בוט» loads that bot’s full DB history into the normal `ChatScreen` (chip «חזרה להודעות האחרונות» returns to the 24-hour view). While active, `messagesForBotFeed` uses `fullHistoryMessages` (no clear/local-delete/`publish_at` filters); deletes in that session hide via `databaseHistorySessionDeletedIds` only. The separate full-history screen was removed.
+- Each message has a trash icon (מחק הודעה) that opens the same confirm dialog as long-press delete; scroll-after-delete rules unchanged.
+- Extra blank lines between markdown blocks add spacing (12dp per blank line, cap 48dp); see `domain/MarkdownSpacing.kt`.
 
 ## Build done when
 

@@ -108,7 +108,7 @@ const val DISPLAY_WINDOW_MS = 24L * 60 * 60 * 1000
 
 /**
  * How long bots keep `messages` documents before deleting them on the next publish.
- * This is not a Firestore TTL. «הצג הכל» reads this far back.
+ * This is not a Firestore TTL. «משוך הכל» / retention fetches read this far back.
  */
 const val MESSAGE_RETENTION_MS = 48L * 60 * 60 * 1000
 
@@ -180,7 +180,7 @@ fun stripBroadcastHeader(content: String): String {
 }
 
 /**
- * Due on the clock, or created at or before a «משוך הכל עכשיו» press.
+ * Due on the clock, or created at or before a «שחרר הודעות עתידיות» press.
  * [ChatMessage.publishedAt] is the creation time, so a part written after the press stays on its schedule.
  */
 fun ChatMessage.releasedForFeed(now: Long, pulledBefore: Long): Boolean =
