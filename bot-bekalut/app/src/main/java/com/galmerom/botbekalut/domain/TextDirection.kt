@@ -15,12 +15,46 @@ fun ltrIsolate(value: String): String {
     return BIDI_LRI + value + BIDI_PDI
 }
 
-/** Signed percents and currency amounts embedded in RTL sentences. */
-val EMBEDDED_LTR_RUN = Regex(
-    """(?:\$[\d,]+(?:\.\d+)?)|(?:₪[\d,]+(?:\.\d+)?)|""" +
-        """(?:[+][\d,]+(?:\.\d+)?%?)|(?:−[\d,]+(?:\.\d+)?%?)|""" +
-        """(?<![\p{L}\p{N}])-[\d,]+(?:\.\d+)?%?)""",
-)
+private val EMBEDDED_CURRENCY = Regex("""(?:\$[\d,]+(?:\.\d+)?)|(?:₪[\d,]+(?:\.\d+)?)""")
+private val EMBEDDED_SIGNED = Regex("""[+−][\d,]+(?:\.\d+)?%?""")
+private val EMBEDDED_ASCII_MINUS = Regex("""-[\d,]+(?:\.\d+)?%?""")
+
+private fun isLetterOrDigit(ch: Char): Boolean = ch.isLetter() || ch.isDigit()
+
+private fun wrapSegmentEmbeddedLtr(segment: String): String {
+    val out = StringBuilder()
+    var index = 0
+    while (index < segment.length) {
+        val tail = segment.substring(index)
+        val currency = EMBEDDED_CURRENCY.matchAt(tail, 0)
+        if (currency != null) {
+            out.append(ltrIsolate(currency.value))
+            index += currency.value.length
+            continue
+        }
+        val signed = EMBEDDED_SIGNED.matchAt(tail, 0)
+        if (signed != null) {
+            out.append(ltrIsolate(signed.value))
+            index += signed.value.length
+            continue
+        }
+        val asciiMinus = EMBEDDED_ASCII_MINUS.matchAt(tail, 0)
+        if (asciiMinus != null) {
+            val prev = segment.getOrNull(index - 1)
+            if (prev != null && isLetterOrDigit(prev)) {
+                out.append(segment[index])
+                index++
+            } else {
+                out.append(ltrIsolate(asciiMinus.value))
+                index += asciiMinus.value.length
+            }
+            continue
+        }
+        out.append(segment[index])
+        index++
+    }
+    return out.toString()
+}
 
 /**
  * Wraps embedded LTR numeric fragments (e.g. `+3.7%`, `$16.5`) in isolates.
@@ -41,7 +75,7 @@ fun wrapEmbeddedLtrRuns(text: String): String {
         }
         val nextIsolate = text.indexOf(BIDI_LRI, cursor).let { if (it < 0) text.length else it }
         val segment = text.substring(cursor, nextIsolate)
-        out.append(EMBEDDED_LTR_RUN.replace(segment) { ltrIsolate(it.value) })
+        out.append(wrapSegmentEmbeddedLtr(segment))
         cursor = nextIsolate
     }
     return out.toString()
