@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,8 +54,8 @@ import com.galmerom.botbekalut.domain.inlineDirectionSource
 import com.galmerom.botbekalut.domain.BIDI_LRI
 import com.galmerom.botbekalut.domain.BIDI_PDI
 import com.galmerom.botbekalut.domain.MARKDOWN_BLOCK_SPACING_DP
-import com.galmerom.botbekalut.domain.inlinesForRtlBidi
 import com.galmerom.botbekalut.domain.ltrIsolate
+import com.galmerom.botbekalut.domain.wrapEmbeddedLtrRuns
 import com.galmerom.botbekalut.domain.parseMarkdown
 import com.galmerom.botbekalut.domain.snippetWithLinks
 import com.galmerom.botbekalut.domain.splitInlineLines
@@ -72,8 +71,14 @@ fun MarkdownBlocks(
     val context = LocalContext.current
     val blocks = remember(markdown) { parseMarkdown(markdown) }
     val linkColor = MaterialTheme.colorScheme.primary
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(MARKDOWN_BLOCK_SPACING_DP.dp)) {
-        blocks.forEach { block ->
+    Column(modifier) {
+        blocks.forEachIndexed { index, block ->
+            val blockModifier = if (index > 0) {
+                Modifier.padding(top = MARKDOWN_BLOCK_SPACING_DP.dp)
+            } else {
+                Modifier
+            }
+            Box(blockModifier) {
             when (block) {
                 is Block.Paragraph -> DirectedLines(
                     block.inlines,
@@ -172,6 +177,7 @@ fun MarkdownBlocks(
                         .padding(vertical = 0.5.dp),
                 )
             }
+            }
         }
     }
 }
@@ -216,12 +222,10 @@ private fun InlineText(
     modifier: Modifier = Modifier,
 ) {
     val textDirection = LocalTextDirection.current
-    val renderInlines = remember(inlines, textDirection) {
-        if (textDirection == TextDirection.Rtl) inlinesForRtlBidi(inlines) else inlines
-    }
-    val annotated = remember(renderInlines, linkColor) {
+    val isolateEmbeddedLtr = textDirection == TextDirection.Rtl
+    val annotated = remember(inlines, linkColor, isolateEmbeddedLtr) {
         buildAnnotatedString {
-            appendInlines(renderInlines, linkColor) { url -> openChatLink(context, url) }
+            appendInlines(inlines, linkColor, isolateEmbeddedLtr) { url -> openChatLink(context, url) }
         }
     }
     Text(
@@ -234,11 +238,15 @@ private fun InlineText(
 private fun AnnotatedString.Builder.appendInlines(
     inlines: List<Inline>,
     linkColor: Color,
+    isolateEmbeddedLtr: Boolean,
     open: (String) -> Unit,
 ) {
     inlines.forEach { inline ->
         when (inline) {
-            is Inline.Text -> append(inline.value)
+            is Inline.Text -> {
+                val value = if (isolateEmbeddedLtr) wrapEmbeddedLtrRuns(inline.value) else inline.value
+                append(value)
+            }
             Inline.LineBreak -> append("\n")
             is Inline.Code -> {
                 pushStyle(
@@ -258,7 +266,7 @@ private fun AnnotatedString.Builder.appendInlines(
                         color = inline.color?.let { Color(it.argb) } ?: Color.Unspecified,
                     ),
                 )
-                appendInlines(inline.children, linkColor, open)
+                appendInlines(inline.children, linkColor, isolateEmbeddedLtr, open)
                 pop()
             }
             is Inline.Link -> {
@@ -275,7 +283,7 @@ private fun AnnotatedString.Builder.appendInlines(
                     ),
                 ) {
                     append(BIDI_LRI)
-                    appendInlines(inline.children, linkColor, open)
+                    appendInlines(inline.children, linkColor, isolateEmbeddedLtr, open)
                     append(BIDI_PDI)
                 }
             }

@@ -16,7 +16,8 @@ fun ltrIsolate(value: String): String {
 }
 
 /** Dollar amounts and signed percents inside RTL lines, when not already isolated. */
-private val EMBEDDED_LTR_RUN = Regex("""(?:\$[\d,]+(?:\.\d+)?)|(?:[+−\-][\d,]+(?:\.\d+)?%?)""")
+/** Signed percents and currency amounts embedded in RTL sentences. */
+val EMBEDDED_LTR_RUN = Regex("""(?:\$[\d,]+(?:\.\d+)?)|(?:₪[\d,]+(?:\.\d+)?)|(?:[+−\-][\d,]+(?:\.\d+)?%?)""")
 
 /**
  * Wraps embedded LTR numeric fragments (e.g. `+3.7%`, `$16.5`) in isolates.

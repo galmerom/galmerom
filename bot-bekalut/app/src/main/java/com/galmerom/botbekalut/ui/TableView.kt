@@ -57,6 +57,7 @@ import com.galmerom.botbekalut.domain.inlineDirectionSource
 import com.galmerom.botbekalut.domain.BIDI_LRI
 import com.galmerom.botbekalut.domain.BIDI_PDI
 import com.galmerom.botbekalut.domain.ltrIsolate
+import com.galmerom.botbekalut.domain.wrapEmbeddedLtrRuns
 import com.galmerom.botbekalut.domain.parseInlines
 import com.galmerom.botbekalut.domain.tableColumnWidth
 import com.galmerom.botbekalut.domain.tableIsRtl
@@ -212,14 +213,15 @@ private fun TableCell(
     val context = LocalContext.current
     val linkColor = MaterialTheme.colorScheme.primary
     val inlines = remember(text) { parseInlines(text) }
-    val annotated = remember(inlines, linkColor) {
+    val direction = blockDirection(inlineDirectionSource(inlines).ifBlank { text })
+    val isolateEmbeddedLtr = direction == BlockDirection.Rtl
+    val annotated = remember(inlines, linkColor, isolateEmbeddedLtr) {
         buildAnnotatedString {
             pushStyle(SpanStyle(fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal))
-            appendInlinesForTable(inlines, linkColor, context)
+            appendInlinesForTable(inlines, linkColor, context, isolateEmbeddedLtr)
             pop()
         }
     }
-    val direction = blockDirection(inlineDirectionSource(inlines).ifBlank { text })
     val layout = if (direction == BlockDirection.Ltr) LayoutDirection.Ltr else LayoutDirection.Rtl
     val textDirection = if (direction == BlockDirection.Ltr) TextDirection.Ltr else TextDirection.Rtl
     CompositionLocalProvider(LocalLayoutDirection provides layout) {
@@ -246,10 +248,11 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
     inlines: List<Inline>,
     linkColor: Color,
     context: android.content.Context,
+    isolateEmbeddedLtr: Boolean,
 ) {
     inlines.forEach { inline ->
         when (inline) {
-            is Inline.Text -> append(inline.value)
+            is Inline.Text -> append(if (isolateEmbeddedLtr) wrapEmbeddedLtrRuns(inline.value) else inline.value)
             Inline.LineBreak -> append("\n")
             is Inline.Code -> append(ltrIsolate(inline.value))
             is Inline.Style -> {
@@ -260,7 +263,7 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
                         color = inline.color?.let { Color(it.argb) } ?: Color.Unspecified,
                     ),
                 )
-                appendInlinesForTable(inline.children, linkColor, context)
+                appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr)
                 pop()
             }
             is Inline.Link -> {
@@ -276,9 +279,9 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
                         linkInteractionListener = { openChatLink(context, inline.url) },
                     ),
                 ) {
-                    append("\u2066")
-                    appendInlinesForTable(inline.children, linkColor, context)
-                    append("\u2069")
+                    append(BIDI_LRI)
+                    appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr)
+                    append(BIDI_PDI)
                 }
             }
         }

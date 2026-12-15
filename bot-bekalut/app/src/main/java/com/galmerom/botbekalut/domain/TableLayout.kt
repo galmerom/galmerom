@@ -18,21 +18,21 @@ fun tableColumnWidth(
     minDp: Float = TableMinColumnDp,
 ): Float = (contentWidthDp + paddingDp).coerceIn(minDp, maxOf(minDp, maxDp))
 
+private fun containsHebrewOrArabicLetter(text: String): Boolean =
+    text.any { char ->
+        val block = Character.UnicodeBlock.of(char)
+        block == Character.UnicodeBlock.HEBREW || block == Character.UnicodeBlock.ARABIC
+    }
+
 /**
- * True when the table is mostly Hebrew or Arabic, so it should be laid out right-to-left
+ * True when the header row contains Hebrew or Arabic, so the table is laid out right-to-left
  * (first column on the right, horizontal scroll starting at the right).
- * Only cells that contain a letter vote, each by its own block direction, after color markers are parsed off. Numbers and empty cells are ignored.
+ * Body cells with English tickers do not change this.
  */
 fun tableIsRtl(rows: List<List<String>>): Boolean {
-    var rtl = 0
-    var ltr = 0
-    rows.forEach { row ->
-        row.forEach { cell ->
-            val visible = inlineDirectionSource(parseInlines(cell)).ifBlank { cell }
-            if (visible.any { it.isLetter() }) {
-                if (blockDirection(visible) == BlockDirection.Rtl) rtl++ else ltr++
-            }
-        }
+    val header = rows.firstOrNull() ?: return false
+    return header.any { cell ->
+        val visible = inlineDirectionSource(parseInlines(cell)).ifBlank { cell }
+        containsHebrewOrArabicLetter(visible)
     }
-    return rtl > 0 && rtl >= ltr
 }

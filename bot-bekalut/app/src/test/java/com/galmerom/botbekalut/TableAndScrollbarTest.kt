@@ -55,6 +55,20 @@ class TableAndScrollbarTest {
     }
 
     @Test
+    fun rtlComesFromHeaderRowNotBodyTickers() {
+        val hebrewHeadersEnglishTickers = listOf(
+            listOf("נייר", "מחיר", "שינוי"),
+            listOf("TSLA", "363", "+4.0%"),
+        )
+        assertTrue(tableIsRtl(hebrewHeadersEnglishTickers))
+        val englishHeaderHebrewBody = listOf(
+            listOf("Ticker", "Price"),
+            listOf("נייר", "מחיר"),
+        )
+        assertFalse(tableIsRtl(englishHeaderHebrewBody))
+    }
+
+    @Test
     fun progressFollowsPixelsNotItemCount() {
         // Two long messages of 3000px each, viewport 1000px: scrolling 500px into the first one moves the bar.
         assertEquals(0.1f, feedScrollProgress(500f, 6000f, 1000f, atTop = false, atBottom = false), 0.001f)
