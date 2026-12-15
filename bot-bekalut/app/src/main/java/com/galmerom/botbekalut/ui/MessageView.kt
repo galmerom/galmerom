@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -51,6 +52,10 @@ import com.galmerom.botbekalut.domain.BlockDirection
 import com.galmerom.botbekalut.domain.Inline
 import com.galmerom.botbekalut.domain.blockDirection
 import com.galmerom.botbekalut.domain.inlineDirectionSource
+import com.galmerom.botbekalut.domain.BIDI_LRI
+import com.galmerom.botbekalut.domain.BIDI_PDI
+import com.galmerom.botbekalut.domain.MARKDOWN_BLOCK_SPACING_DP
+import com.galmerom.botbekalut.domain.inlinesForRtlBidi
 import com.galmerom.botbekalut.domain.ltrIsolate
 import com.galmerom.botbekalut.domain.parseMarkdown
 import com.galmerom.botbekalut.domain.snippetWithLinks
@@ -67,7 +72,7 @@ fun MarkdownBlocks(
     val context = LocalContext.current
     val blocks = remember(markdown) { parseMarkdown(markdown) }
     val linkColor = MaterialTheme.colorScheme.primary
-    Column(modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(MARKDOWN_BLOCK_SPACING_DP.dp)) {
         blocks.forEach { block ->
             when (block) {
                 is Block.Paragraph -> DirectedLines(
@@ -86,7 +91,7 @@ fun MarkdownBlocks(
                     linkColor,
                     context,
                 )
-                is Block.Quote -> Column(Modifier.padding(vertical = 4.dp)) {
+                is Block.Quote -> Column {
                     splitInlineLines(block.inlines).forEach { line ->
                         DirectedRow(blockDirection(inlineDirectionSource(line))) {
                             Row(
@@ -112,7 +117,7 @@ fun MarkdownBlocks(
                         }
                     }
                 }
-                is Block.BulletList -> Column(Modifier.padding(vertical = 2.dp)) {
+                is Block.BulletList -> Column {
                     block.items.forEachIndexed { index, item ->
                         DirectedRow(blockDirection(inlineDirectionSource(item))) {
                             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
@@ -162,7 +167,6 @@ fun MarkdownBlocks(
                 )
                 Block.Rule -> Box(
                     Modifier
-                        .padding(vertical = 8.dp)
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.outlineVariant)
                         .padding(vertical = 0.5.dp),
@@ -212,9 +216,12 @@ private fun InlineText(
     modifier: Modifier = Modifier,
 ) {
     val textDirection = LocalTextDirection.current
-    val annotated = remember(inlines, linkColor) {
+    val renderInlines = remember(inlines, textDirection) {
+        if (textDirection == TextDirection.Rtl) inlinesForRtlBidi(inlines) else inlines
+    }
+    val annotated = remember(renderInlines, linkColor) {
         buildAnnotatedString {
-            appendInlines(inlines, linkColor) { url -> openChatLink(context, url) }
+            appendInlines(renderInlines, linkColor) { url -> openChatLink(context, url) }
         }
     }
     Text(
@@ -267,9 +274,9 @@ private fun AnnotatedString.Builder.appendInlines(
                         linkInteractionListener = { open(inline.url) },
                     ),
                 ) {
-                    append("\u2066")
+                    append(BIDI_LRI)
                     appendInlines(inline.children, linkColor, open)
-                    append("\u2069")
+                    append(BIDI_PDI)
                 }
             }
         }

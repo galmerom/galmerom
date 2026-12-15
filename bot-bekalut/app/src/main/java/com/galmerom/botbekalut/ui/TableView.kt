@@ -54,6 +54,8 @@ import com.galmerom.botbekalut.domain.BlockDirection
 import com.galmerom.botbekalut.domain.Inline
 import com.galmerom.botbekalut.domain.blockDirection
 import com.galmerom.botbekalut.domain.inlineDirectionSource
+import com.galmerom.botbekalut.domain.BIDI_LRI
+import com.galmerom.botbekalut.domain.BIDI_PDI
 import com.galmerom.botbekalut.domain.ltrIsolate
 import com.galmerom.botbekalut.domain.parseInlines
 import com.galmerom.botbekalut.domain.tableColumnWidth

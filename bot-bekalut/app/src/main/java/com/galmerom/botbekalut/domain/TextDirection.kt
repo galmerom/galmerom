@@ -5,11 +5,71 @@ enum class BlockDirection {
     Ltr,
 }
 
-private const val LRI = "\u2066"
-private const val PDI = "\u2069"
+const val BIDI_LRI = "\u2066"
+const val BIDI_PDI = "\u2069"
 
 /** Wraps inline code and URLs so they stay left-to-right inside either paragraph direction. */
-fun ltrIsolate(value: String): String = LRI + value + PDI
+fun ltrIsolate(value: String): String {
+    if (value.isEmpty()) return value
+    if (value.startsWith(BIDI_LRI) && value.endsWith(BIDI_PDI)) return value
+    return BIDI_LRI + value + BIDI_PDI
+}
+
+/** Dollar amounts and signed percents inside RTL lines, when not already isolated. */
+private val EMBEDDED_LTR_RUN = Regex("""(?:\$[\d,]+(?:\.\d+)?)|(?:[+−\-][\d,]+(?:\.\d+)?%?)""")
+
+/**
+ * Wraps embedded LTR numeric fragments (e.g. `+3.7%`, `$16.5`) in isolates.
+ * Skips spans that already use LRI/PDI from the bot (e.g. `⁦+1.3%⁩`).
+ */
+fun wrapEmbeddedLtrRuns(text: String): String {
+    if (text.isEmpty()) return text
+    val out = StringBuilder()
+    var cursor = 0
+    while (cursor < text.length) {
+        if (text.startsWith(BIDI_LRI, cursor)) {
+            val close = text.indexOf(BIDI_PDI, cursor + 1)
+            if (close >= 0) {
+                out.append(text, cursor, close + BIDI_PDI.length)
+                cursor = close + BIDI_PDI.length
+                continue
+            }
+        }
+        val nextIsolate = text.indexOf(BIDI_LRI, cursor).let { if (it < 0) text.length else it }
+        val segment = text.substring(cursor, nextIsolate)
+        out.append(EMBEDDED_LTR_RUN.replace(segment) { ltrIsolate(it.value) })
+        cursor = nextIsolate
+    }
+    return out.toString()
+}
+
+/** Applies [wrapEmbeddedLtrRuns] to text nodes when the block is RTL. */
+fun inlinesForRtlBidi(inlines: List<Inline>): List<Inline> =
+    inlines.map { inline ->
+        when (inline) {
+            is Inline.Text -> Inline.Text(wrapEmbeddedLtrRuns(inline.value))
+            is Inline.Style -> inline.copy(children = inlinesForRtlBidi(inline.children))
+            is Inline.Link -> inline.copy(children = inlinesForRtlBidi(inline.children))
+            else -> inline
+        }
+    }
+
+/** Counts consecutive LRI + PDI pairs; used to ensure bot isolates are not re-wrapped. */
+fun countBidiIsolatePairs(text: String): Int {
+    var count = 0
+    var index = 0
+    while (index < text.length) {
+        if (!text.startsWith(BIDI_LRI, index)) {
+            index++
+            continue
+        }
+        val close = text.indexOf(BIDI_PDI, index + 1)
+        if (close < 0) break
+        count++
+        index = close + BIDI_PDI.length
+    }
+    return count
+}
 
 /**
  * Direction of one chat block from its first strong character.
