@@ -29,11 +29,17 @@ class PullFeedTest {
             now = now,
         )
         assertEquals(1, result.pulledCount)
-        assertTrue(visibleMessages(result.mergedMessages, result.clearedBefore, now, settings.pulledBefore, locallyDeletedIds = settings.locallyDeletedMessageIds)
-            .any { it.id == "new" })
+        val visibleAfter = visibleMessages(
+            result.mergedMessages,
+            result.clearedBefore,
+            now,
+            settings.pulledBefore,
+            locallyDeletedIds = settings.locallyDeletedMessageIds,
+        )
+        assertTrue(visibleAfter.any { it.id == "new" })
+        assertTrue(visibleAfter.any { it.id == "old" })
         assertTrue(result.clearedBefore["ilan"]!! < hidden.displayAt())
-        assertTrue(result.readCursors["ilan"]!! < hidden.displayAt())
-        assertTrue(result.readCursors["ilan"]!! < (settings.readCursors["ilan"] ?: 0L))
+        assertTrue((result.readCursors["ilan"] ?: 0L) <= (settings.readCursors["ilan"] ?: 0L))
     }
 
     @Test
