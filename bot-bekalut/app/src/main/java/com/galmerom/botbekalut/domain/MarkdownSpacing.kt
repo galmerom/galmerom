@@ -21,6 +21,7 @@ fun blankLinesBeforeEachBlock(source: String): List<Int> {
                 blanks++
                 index++
             }
+            if (index >= lines.size) break
             gaps += blanks
         }
         if (index >= lines.size) break

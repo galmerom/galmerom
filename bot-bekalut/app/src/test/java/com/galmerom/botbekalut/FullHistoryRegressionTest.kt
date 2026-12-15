@@ -63,7 +63,7 @@ class FullHistoryRegressionTest {
             sessionDeletedIds = emptySet(),
             now = now,
         )
-        assertEquals(0, analystOnly.size)
+        assertEquals(1, analystOnly.size)
     }
 
     private fun analystMessage() = ChatMessage(

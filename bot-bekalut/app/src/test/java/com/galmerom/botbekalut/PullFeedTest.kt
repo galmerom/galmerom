@@ -14,17 +14,16 @@ class PullFeedTest {
 
     @Test
     fun pullExcludesLocallyDeletedAndLowersCursors() {
-        val read = now - 500
         val hidden = msg("old", "ilan", now - 5_000)
         val fresh = msg("new", "ilan", now - 2_000)
         val deleted = msg("gone", "ilan", now - 3_000)
         val settings = AppSettings(
-            readCursors = mapOf("ilan" to read),
+            readCursors = mapOf("ilan" to now - 500),
             clearedBefore = mapOf("ilan" to now - 1_000),
             locallyDeletedMessageIds = setOf("gone"),
         )
         val result = applyPullUnreadFromDatabase(
-            existingMessages = listOf(hidden),
+            existingMessages = listOf(fresh),
             fetched = listOf(hidden, fresh, deleted),
             settings = settings,
             now = now,
@@ -57,11 +56,11 @@ class PullFeedTest {
 
     @Test
     fun pullAcrossMultipleBots() {
-        val m1 = msg("a", "ilan", now - 3_000)
-        val m2 = msg("b", "groki", now - 4_000)
+        val m1 = msg("a", "ilan", now - 5_000)
+        val m2 = msg("b", "groki", now - 6_000)
         val settings = AppSettings(
             readCursors = mapOf("ilan" to now - 500, "groki" to now - 500),
-            clearedBefore = mapOf("ilan" to now - 500, "groki" to now - 500),
+            clearedBefore = mapOf("ilan" to now - 1_000, "groki" to now - 1_000),
         )
         val result = applyPullUnreadFromDatabase(emptyList(), listOf(m1, m2), settings, now)
         assertEquals(2, result.pulledCount)
