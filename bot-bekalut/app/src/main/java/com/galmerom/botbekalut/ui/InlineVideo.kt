@@ -171,14 +171,14 @@ fun InlineVideo(
                 Text("פתח בקישור המקורי")
             }
         } else if (player == null) {
-            val startPlay = {
+            val startPlay: () -> Unit = {
                 onActivate(playbackKey)
                 val created = startPlayer(context, video.url) {
                     failed = true
                 }
                 players.put(playbackKey, created)
                 player = created
-                startAttempt++
+                startAttempt += 1
             }
             MediaWithSaveMenu(
                 onClick = startPlay,
