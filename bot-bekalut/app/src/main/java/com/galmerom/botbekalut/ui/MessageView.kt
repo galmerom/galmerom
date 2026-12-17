@@ -100,10 +100,25 @@ fun MarkdownBlocks(
             Box(blockModifier) {
             when (block) {
                 is Block.Paragraph -> {
-                    if (isLinkOnlyParagraph(block.inlines)) {
-                        LinkChipsRow(linksFromParagraph(block.inlines))
-                    } else {
-                        DirectedLines(
+                    when {
+                        isLinkOnlyParagraph(block.inlines) ->
+                            LinkChipsRow(linksFromParagraph(block.inlines))
+                        block.inlines.singleOrNull() is Inline.ProgressInline -> {
+                            val bar = block.inlines.single() as Inline.ProgressInline
+                            ProgressBarInline(bar.fraction, bar.label)
+                        }
+                        block.inlines.singleOrNull() is Inline.RatingInline -> {
+                            val rating = block.inlines.single() as Inline.RatingInline
+                            RatingBadge(rating.score, rating.outOf)
+                        }
+                        block.inlines.singleOrNull() is Inline.CopyInline -> {
+                            val copy = block.inlines.single() as Inline.CopyInline
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(copy.text, Modifier.weight(1f))
+                                CopyCodeButton(copy.text)
+                            }
+                        }
+                        else -> DirectedLines(
                             block.inlines,
                             MaterialTheme.typography.bodyLarge,
                             linkColor,
