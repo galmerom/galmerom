@@ -13,4 +13,5 @@ data class SavedSnippet(
     val mediaUrl: String? = null,
     val localFileName: String? = null,
     val mime: String? = null,
+    val owner: String? = null,
 )

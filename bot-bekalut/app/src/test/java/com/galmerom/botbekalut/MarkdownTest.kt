@@ -154,5 +154,9 @@ class MarkdownTest {
         Inline.LineBreak -> emptyList()
         is Inline.Style -> inline.children.flatMap { flatten(it) }
         is Inline.Link -> inline.children.flatMap { flatten(it) }
+        is Inline.Badge -> inline.children.flatMap { flatten(it) }
+        is Inline.ProgressInline -> listOf(inline.label)
+        is Inline.RatingInline -> listOf("${inline.score}")
+        is Inline.CopyInline -> listOf(inline.text)
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -53,7 +54,7 @@ fun VideoPreview(
     val saveAction = if (canSaveVideoUrlToSaved(url)) onSave else null
     val shellModifier = modifier
         .fillMaxWidth()
-        .padding(horizontal = 16.dp, vertical = 6.dp)
+        .padding(horizontal = 16.dp, vertical = 14.dp)
         .clip(MaterialTheme.shapes.medium)
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .aspectRatio(16f / 9f)
@@ -71,7 +72,10 @@ fun VideoPreview(
                 model = youtubeThumbnailUrl(videoId),
                 contentDescription = "סרטון",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                alignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds(),
                 onError = { failed = true },
             )
         }

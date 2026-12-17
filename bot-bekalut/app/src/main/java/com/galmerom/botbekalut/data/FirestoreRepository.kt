@@ -14,7 +14,12 @@ import com.galmerom.botbekalut.domain.ChatVideo
 import com.galmerom.botbekalut.domain.isDirectVideo
 import com.galmerom.botbekalut.domain.parseWeather
 import com.galmerom.botbekalut.domain.mergeFetchedMessages
+import com.galmerom.botbekalut.domain.GAL_OWNER_KEY
+import com.galmerom.botbekalut.domain.ownerKeyForEmail
 import com.galmerom.botbekalut.domain.prepareMessages
+import com.galmerom.botbekalut.domain.filterMessagesForOwner
+import com.galmerom.botbekalut.domain.filterPagesForOwner
+import com.galmerom.botbekalut.domain.filterSavedForOwner
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -44,8 +49,9 @@ class FirestoreRepository {
         encodeDefaults = true
     }
 
-    suspend fun refresh(uid: String, now: Long): RefreshOutcome {
+    suspend fun refresh(uid: String, userEmail: String?, now: Long): RefreshOutcome {
         return try {
+            val ownerKey = ownerKeyForEmail(userEmail)
             val cutoff = Timestamp(Date(now - DISPLAY_WINDOW_MS))
             val messageSnap = db.collection("messages")
                 .whereGreaterThan("publishedAt", cutoff)
@@ -55,8 +61,11 @@ class FirestoreRepository {
             val pageSnap = db.collection("pages").get().await()
             val hiddenSnap = db.collection("users").document(uid).collection("hiddenPages").get().await()
             RefreshOutcome.Success(
-                messages = prepareMessages(messageSnap.documents.mapNotNull { it.toMessage() }, now),
-                pages = pageSnap.documents.mapNotNull { it.toPage() },
+                messages = filterMessagesForOwner(
+                    prepareMessages(messageSnap.documents.mapNotNull { it.toMessage() }, now),
+                    ownerKey,
+                ),
+                pages = filterPagesForOwner(pageSnap.documents.mapNotNull { it.toPage() }, ownerKey),
                 hiddenPageIds = hiddenSnap.documents.map { it.id }.toSet(),
             )
         } catch (error: FirebaseFirestoreException) {
@@ -123,8 +132,9 @@ class FirestoreRepository {
     }
 
     /** Every message still in Firestore for [botId], oldest first, with paging until the query is exhausted. */
-    suspend fun fetchAllBotMessages(botId: String): List<ChatMessage> {
+    suspend fun fetchAllBotMessages(botId: String, userEmail: String?): List<ChatMessage> {
         if (botId.isBlank()) return emptyList()
+        val ownerKey = ownerKeyForEmail(userEmail)
         val collected = mutableListOf<ChatMessage>()
         var cursor: DocumentSnapshot? = null
         while (true) {
@@ -139,11 +149,12 @@ class FirestoreRepository {
             cursor = snap.documents.last()
             if (snap.size() < 400) break
         }
-        return mergeFetchedMessages(collected)
+        return filterMessagesForOwner(mergeFetchedMessages(collected), ownerKey)
     }
 
     /** One bot's messages back to [MESSAGE_RETENTION_MS]. Uses the existing botId + publishedAt index. */
-    suspend fun fetchBotRetention(botId: String, now: Long): List<ChatMessage> {
+    suspend fun fetchBotRetention(botId: String, userEmail: String?, now: Long): List<ChatMessage> {
+        val ownerKey = ownerKeyForEmail(userEmail)
         val cutoff = Timestamp(Date(now - MESSAGE_RETENTION_MS))
         val snap = db.collection("messages")
             .whereEqualTo("botId", botId)
@@ -151,7 +162,10 @@ class FirestoreRepository {
             .orderBy("publishedAt", Query.Direction.DESCENDING)
             .get()
             .await()
-        return prepareMessages(snap.documents.mapNotNull { it.toMessage() }, now, MESSAGE_RETENTION_MS)
+        return filterMessagesForOwner(
+            prepareMessages(snap.documents.mapNotNull { it.toMessage() }, now, MESSAGE_RETENTION_MS),
+            ownerKey,
+        )
     }
 
     suspend fun deleteSaved(id: String) {
@@ -159,9 +173,13 @@ class FirestoreRepository {
         db.collection("saved").document(id).delete().await()
     }
 
-    suspend fun loadSaved(): List<SavedSnippet> {
+    suspend fun loadSaved(userEmail: String?): List<SavedSnippet> {
+        val ownerKey = ownerKeyForEmail(userEmail)
         val snap = db.collection("saved").get().await()
-        return snap.documents.mapNotNull { it.toSaved() }.sortedByDescending { it.savedAt }
+        return filterSavedForOwner(
+            snap.documents.mapNotNull { it.toSaved() },
+            ownerKey,
+        ).sortedByDescending { it.savedAt }
     }
 
     suspend fun saveSnippet(
@@ -175,6 +193,7 @@ class FirestoreRepository {
         mediaUrl: String? = null,
         localFileName: String? = null,
         mime: String? = null,
+        ownerKey: String = GAL_OWNER_KEY,
     ) {
         val ref = db.collection("saved").document()
         val fields = linkedMapOf<String, Any>(
@@ -185,6 +204,9 @@ class FirestoreRepository {
             "publishedAt" to Timestamp(Date(publishedAt)),
             "messageId" to messageId,
         )
+        if (ownerKey != GAL_OWNER_KEY) {
+            fields["owner"] = ownerKey
+        }
         if (type != SavedType.TEXT) {
             fields["type"] = type.wire
             mediaUrl?.takeIf { it.isNotBlank() }?.let { fields["mediaUrl"] = it }
@@ -222,6 +244,8 @@ private fun DocumentSnapshot.toMessage(): ChatMessage? {
         partIndex = intField("part_index"),
         partCount = intField("part_count"),
         weather = parseWeather(get("weather")),
+        extendedBody = getString("extended_body")?.takeIf { it.isNotBlank() },
+        owner = getString("owner"),
     )
 }
 
@@ -259,6 +283,7 @@ private fun DocumentSnapshot.toSaved(): SavedSnippet? {
         mediaUrl = getString("mediaUrl")?.takeIf { it.isNotBlank() },
         localFileName = getString("localFileName")?.takeIf { it.isNotBlank() },
         mime = getString("mime")?.takeIf { it.isNotBlank() },
+        owner = getString("owner"),
     )
 }
 
@@ -303,5 +328,6 @@ private fun DocumentSnapshot.toPage(): PageEntry? {
         botName = getString("botName").orEmpty(),
         createdAt = getTimestamp("createdAt")?.toDate()?.time ?: 0L,
         updatedAt = getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
+        owner = getString("owner"),
     )
 }

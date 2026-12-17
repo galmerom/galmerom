@@ -14,6 +14,10 @@ import com.galmerom.botbekalut.data.MessageCache
 import com.galmerom.botbekalut.data.RefreshOutcome
 import com.galmerom.botbekalut.data.SettingsStore
 import com.galmerom.botbekalut.domain.ALLOWED_EMAIL
+import com.galmerom.botbekalut.domain.filterMessagesForOwner
+import com.galmerom.botbekalut.domain.filterPagesForOwner
+import com.galmerom.botbekalut.domain.isAllowedSignInEmail
+import com.galmerom.botbekalut.domain.ownerKeyForEmail
 import com.galmerom.botbekalut.domain.AppSettings
 import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.PageEntry
@@ -283,7 +287,9 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 .distinct()
             val fetched = buildList {
                 for (botId in botIds) {
-                    val batch = runCatching { repo.fetchBotRetention(botId, now) }.getOrDefault(emptyList())
+                    val batch = runCatching {
+                        repo.fetchBotRetention(botId, signedInEmail(), now)
+                    }.getOrDefault(emptyList())
                     addAll(batch)
                 }
             }
@@ -346,6 +352,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                     botName = message.botName,
                     publishedAt = message.publishedAt,
                     messageId = message.id,
+                    ownerKey = ownerKeyForEmail(signedInEmail()),
                 )
             }.isSuccess
             if (ok) {
@@ -369,6 +376,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                     botName = message.botName,
                     publishedAt = message.publishedAt,
                     messageId = message.id,
+                    ownerKey = ownerKeyForEmail(signedInEmail()),
                 )
             }.isSuccess
             if (ok) {
@@ -450,6 +458,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 mediaUrl = url,
                 localFileName = fileName,
                 mime = mime,
+                ownerKey = ownerKeyForEmail(signedInEmail()),
             )
         }.isSuccess
         if (ok) {
@@ -464,7 +473,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     fun reloadSaved() {
         if (_state.value.gate !is Gate.Ready) return
         viewModelScope.launch {
-            val loaded = runCatching { repo.loadSaved() }.getOrNull() ?: return@launch
+            val loaded = runCatching { repo.loadSaved(signedInEmail()) }.getOrNull() ?: return@launch
             _saved.value = loaded
         }
     }
@@ -571,7 +580,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         viewModelScope.launch {
-            val loaded = runCatching { repo.fetchAllBotMessages(botId) }
+            val loaded = runCatching { repo.fetchAllBotMessages(botId, signedInEmail()) }
             if (loaded.isFailure) {
                 databaseHistoryBots -= botId
                 _state.update {
@@ -582,7 +591,9 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             }
             val now = System.currentTimeMillis()
             val retentionCutoff = now - MESSAGE_RETENTION_MS
-            val messages = loaded.getOrDefault(emptyList()).filter { it.publishedAt > retentionCutoff }
+            val messages = loaded.getOrDefault(emptyList())
+                .filter { it.publishedAt > retentionCutoff }
+                .let { filterMessagesForOwner(it, ownerKeyForEmail(signedInEmail())) }
             _state.update { state ->
                 val others = state.messages.filter { it.botId != botId }
                 state.copy(
@@ -637,14 +648,19 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { user.reload().await() }
         val fresh = auth.currentUser ?: user
         val email = fresh.email
-        if (!email.equals(ALLOWED_EMAIL, ignoreCase = true) || !fresh.isEmailVerified) {
+        if (!isAllowedSignInEmail(email) || !fresh.isEmailVerified) {
             activeUid = null
             _state.update { it.copy(gate = Gate.Denied(email), signingIn = false, refreshing = false) }
             return
         }
         activeUid = fresh.uid
         val now = System.currentTimeMillis()
-        val cached = cache.load(now, _state.value.settings)
+        val ownerKey = ownerKeyForEmail(email)
+        val cachedRaw = cache.load(now, _state.value.settings)
+        val cached = cachedRaw.copy(
+            messages = filterMessagesForOwner(cachedRaw.messages, ownerKey),
+            pages = filterPagesForOwner(cachedRaw.pages, ownerKey),
+        )
         val settings = _state.value.settings
         val active = pickBot(cached.messages, settings)
         _state.update {
@@ -672,7 +688,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         val before = _state.value.messages.map { it.id }.toSet()
         _state.update { it.copy(refreshing = true) }
         val now = System.currentTimeMillis()
-        when (val outcome = repo.refresh(uid, now)) {
+        when (val outcome = repo.refresh(uid, signedInEmail(), now)) {
             RefreshOutcome.Denied -> {
                 _state.update { it.copy(gate = Gate.Denied((it.gate as? Gate.Ready)?.email), refreshing = false) }
             }
@@ -814,8 +830,11 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         var merged = base
         val cutoff = now - MESSAGE_RETENTION_MS
         for (botId in databaseHistoryBots.toList()) {
-            val extra = runCatching { repo.fetchAllBotMessages(botId) }.getOrNull() ?: continue
-            val kept = extra.filter { it.publishedAt > cutoff }
+            val extra = runCatching { repo.fetchAllBotMessages(botId, signedInEmail()) }.getOrNull() ?: continue
+            val kept = filterMessagesForOwner(
+                extra.filter { it.publishedAt > cutoff },
+                ownerKeyForEmail(signedInEmail()),
+            )
             val others = merged.filter { it.botId != botId }
             merged = (others + kept).sortedBy { it.displayAt() }
         }
@@ -841,8 +860,9 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     private fun syncTopics(settings: AppSettings) {
         if (_state.value.gate !is Gate.Ready) return
         val known = (settings.botOrder + settings.knownBots.map { it.id }).toSet()
+        val ownerKey = ownerKeyForEmail((_state.value.gate as? Gate.Ready)?.email)
         val desired = known.mapNotNull { id ->
-            if (id in settings.mutedBotIds) null else topicFor(id)
+            if (id in settings.mutedBotIds) null else topicFor(id, ownerKey)
         }.toSet()
         if (desired == appliedTopics) return
         val messaging = FirebaseMessaging.getInstance()
@@ -873,6 +893,8 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { repo.saveSettings(uid, latest) }
         }
     }
+
+    private fun signedInEmail(): String? = (_state.value.gate as? Gate.Ready)?.email
 
     private data class PendingLaunch(val botId: String?, val openUnread: Boolean)
 }

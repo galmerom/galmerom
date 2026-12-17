@@ -55,9 +55,9 @@ fun parseHexColor(raw: String?): Int? {
 
 fun rgbToHex(rgb: Int): String = "#%06X".format(rgb and 0xFFFFFF)
 
-fun topicFor(botId: String): String? {
+fun topicFor(botId: String, ownerKey: String = GAL_OWNER_KEY): String? {
     if (!topicId.matches(botId)) return null
-    return "bot_$botId"
+    return if (ownerKey == RINA_OWNER_KEY) "rina_bot_$botId" else "bot_$botId"
 }
 
 /** Bot chips for [ChatScreen], keeping a full-DB history bot visible even when the normal feed is empty. */

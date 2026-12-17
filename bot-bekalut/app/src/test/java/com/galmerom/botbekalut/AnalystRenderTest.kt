@@ -61,7 +61,7 @@ class AnalystRenderTest {
     @Test
     fun greenSentimentMarkerParsesFromFixtureBullet() {
         val list = parseMarkdown(ANALYST_MORNING_SAMPLE_MARKDOWN).filterIsInstance<Block.BulletList>().first()
-        val firstItem = inlineDirectionSource(list.items.first())
+        val firstItem = inlineDirectionSource(list.items.first().inlines)
         val green = parseInlines("{ירוק}חיובי{/ירוק}").filterIsInstance<Inline.Style>().single()
         assertEquals(MarkerColor.Green, green.color)
         assertTrue(firstItem.contains("KOSPI") || firstItem.contains("המדדים"))

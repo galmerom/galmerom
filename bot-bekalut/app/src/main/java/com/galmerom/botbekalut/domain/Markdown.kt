@@ -8,6 +8,8 @@ enum class MarkerColor(val argb: Long) {
     Pink(0xFFAD1457),
 }
 
+enum class BadgeColor { Green, Red, Blue, Yellow, Gray }
+
 sealed interface Inline {
     data class Text(val value: String) : Inline
     data class Code(val value: String) : Inline
@@ -16,117 +18,50 @@ sealed interface Inline {
         val italic: Boolean,
         val children: List<Inline>,
         val color: MarkerColor? = null,
+        val muted: Boolean = false,
+        val small: Boolean = false,
+        val strike: Boolean = false,
+        val highlight: Boolean = false,
     ) : Inline
-    data class Link(val children: List<Inline>, val url: String) : Inline
+    data class Link(val children: List<Inline>, val url: String, val compactLabel: String? = null) : Inline
+    data class Badge(val color: BadgeColor, val children: List<Inline>) : Inline
+    data class ProgressInline(val fraction: Float, val label: String) : Inline
+    data class RatingInline(val score: Float, val outOf: Float) : Inline
+    data class CopyInline(val text: String) : Inline
     data object LineBreak : Inline
 }
 
+data class BulletItem(
+    val level: Int = 0,
+    val ordered: Boolean = false,
+    val marker: String = "",
+    val inlines: List<Inline> = emptyList(),
+)
+
+enum class CalloutKind { Tip, Warning, Info, Urgent }
+
+data class MetricCell(val label: String, val value: String, val delta: String? = null)
+
 sealed interface Block {
     data class Paragraph(val inlines: List<Inline>) : Block
-    data class Heading(val level: Int, val inlines: List<Inline>) : Block
-    data class BulletList(val ordered: Boolean, val items: List<List<Inline>>) : Block
+    data class Heading(val level: Int, val inlines: List<Inline>, val anchor: String = "") : Block
+    data class BulletList(val ordered: Boolean, val items: List<BulletItem>) : Block
     data class Quote(val inlines: List<Inline>) : Block
-    data class Code(val text: String) : Block
+    data class Callout(val kind: CalloutKind, val inlines: List<Inline>) : Block
+    data class Details(val title: List<Inline>, val bodyMarkdown: String) : Block
+    data class Code(val text: String, val copyable: Boolean = true) : Block
     data class Table(val rows: List<List<String>>) : Block
     data class Image(val alt: String, val url: String) : Block
+    data class ImageCarousel(val images: List<Pair<String, String>>) : Block
+    data class Metrics(val cells: List<MetricCell>) : Block
+    data class KeyValue(val pairs: List<Pair<String, String>>) : Block
+    data class MutedCaption(val inlines: List<Inline>) : Block
     data object Rule : Block
 }
 
-private val imageLine = Regex("""^!\[([^]]*)]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$""")
-private val headingLine = Regex("""^(#{1,6})\s+(.*)$""")
-private val listLine = Regex("""^\s*(?:[-*]|\d+[.)])\s+\S.*$""")
-private val hrLine = Regex("""^(\*\s*){3,}|(-\s*){3,}|(_\s*){3,}$""")
-private val separatorCell = Regex(""":?-{3,}:?""")
-private val urlPattern = Regex("""https?://[^\s<>]+""")
-private val inlineImage = Regex("""!\[([^]]*)]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
+fun parseMarkdown(source: String): List<Block> = finalizeMarkdownBlocks(parseMarkdownRaw(source))
 
-fun parseMarkdown(source: String): List<Block> {
-    val normalized = inlineImage.replace(source.replace("\r\n", "\n").replace('\r', '\n')) { match ->
-        "\n\n![${match.groupValues[1]}](${match.groupValues[2]})\n\n"
-    }
-    val lines = normalized.split('\n')
-    val blocks = mutableListOf<Block>()
-    var index = 0
-    while (index < lines.size) {
-        if (lines[index].isBlank()) {
-            index++
-            continue
-        }
-        if (lines[index].trimStart().startsWith("```")) {
-            val body = StringBuilder()
-            index++
-            while (index < lines.size && !lines[index].trimStart().startsWith("```")) {
-                if (body.isNotEmpty()) body.append('\n')
-                body.append(lines[index])
-                index++
-            }
-            if (index < lines.size) index++
-            blocks += Block.Code(body.toString())
-            continue
-        }
-        if (isTableStart(lines, index)) {
-            val header = splitRow(lines[index])
-            index += 2
-            val rows = mutableListOf(header)
-            while (index < lines.size && lines[index].contains('|') && lines[index].isNotBlank()) {
-                rows += splitRow(lines[index])
-                index++
-            }
-            blocks += Block.Table(normalizeTable(rows))
-            continue
-        }
-        val imageMatch = imageLine.matchEntire(lines[index].trim())
-        if (imageMatch != null) {
-            blocks += Block.Image(imageMatch.groupValues[1], imageMatch.groupValues[2])
-            index++
-            continue
-        }
-        if (isHr(lines[index])) {
-            blocks += Block.Rule
-            index++
-            continue
-        }
-        val headingMatch = headingLine.matchEntire(lines[index].trim())
-        if (headingMatch != null) {
-            blocks += Block.Heading(headingMatch.groupValues[1].length, parseInlines(headingMatch.groupValues[2]))
-            index++
-            continue
-        }
-        if (lines[index].trimStart().startsWith(">")) {
-            val parts = mutableListOf<String>()
-            while (index < lines.size && lines[index].trimStart().startsWith(">")) {
-                parts += lines[index].trimStart().removePrefix(">").trimStart()
-                index++
-            }
-            blocks += Block.Quote(parseInlines(parts.joinToString("\n")))
-            continue
-        }
-        if (isListItem(lines[index])) {
-            val ordered = lines[index].trimStart().first().isDigit()
-            val items = mutableListOf<List<Inline>>()
-            while (index < lines.size && isListItem(lines[index])) {
-                val text = lines[index].trimStart().replace(Regex("""^(?:[-*]|\d+[.)])\s+"""), "")
-                items += parseInlines(text)
-                index++
-            }
-            blocks += Block.BulletList(ordered, items)
-            continue
-        }
-        val paragraph = mutableListOf<String>()
-        while (index < lines.size && lines[index].isNotBlank() && !startsBlock(lines, index)) {
-            paragraph += lines[index].trimEnd()
-            index++
-        }
-        if (paragraph.isEmpty() && index < lines.size) {
-            paragraph += lines[index].trimEnd()
-            index++
-        }
-        if (paragraph.isNotEmpty()) {
-            blocks += Block.Paragraph(parseInlines(paragraph.joinToString("\n")))
-        }
-    }
-    return blocks
-}
+private val urlPattern = Regex("""https?://[^\s<>]+""")
 
 fun messagePlainText(message: ChatMessage): String {
     val blocks = parseMarkdown(message.content)
@@ -147,8 +82,36 @@ fun blocksToPlain(blocks: List<Block>): String = buildString {
             is Block.Code -> append(block.text)
             is Block.BulletList -> block.items.forEachIndexed { index, item ->
                 if (index > 0) append('\n')
-                append(if (block.ordered) "${index + 1}. " else "• ")
-                append(inlinesToPlain(item))
+                append(
+                    item.marker.ifBlank {
+                        if (item.ordered) "${index + 1}. " else if (item.level > 0) "◦ " else "• "
+                    },
+                )
+                append(inlinesToPlain(item.inlines))
+            }
+            is Block.Callout -> append(inlinesToPlain(block.inlines))
+            is Block.Details -> {
+                append(inlinesToPlain(block.title))
+                append('\n')
+                append(block.bodyMarkdown)
+            }
+            is Block.Metrics -> block.cells.forEachIndexed { index, cell ->
+                if (index > 0) append('\n')
+                append(cell.label)
+                append(" | ")
+                append(cell.value)
+                cell.delta?.let { append(" | $it") }
+            }
+            is Block.KeyValue -> block.pairs.forEach { (k, v) ->
+                append(k)
+                append(": ")
+                append(v)
+                append('\n')
+            }
+            is Block.MutedCaption -> append(inlinesToPlain(block.inlines))
+            is Block.ImageCarousel -> block.images.forEach { (alt, url) ->
+                append(alt.ifBlank { url })
+                append('\n')
             }
             is Block.Table -> block.rows.forEachIndexed { index, row ->
                 if (index > 0) append('\n')
@@ -177,6 +140,10 @@ private fun inlinesToPlain(inlines: List<Inline>): String = buildString {
                         append(')')
                     }
                 }
+                is Inline.Badge -> append(inlinesToPlain(inline.children))
+                is Inline.ProgressInline -> append(inline.label)
+                is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
+                is Inline.CopyInline -> append(inline.text)
             }
         }
     }
@@ -306,7 +273,42 @@ internal fun parseInlines(input: String): List<Inline> {
                 continue
             }
         }
+        if (input.startsWith("==", index)) {
+            val end = input.indexOf("==", index + 2)
+            if (end > index) {
+                flush()
+                out += Inline.Style(
+                    bold = false,
+                    italic = false,
+                    highlight = true,
+                    children = parseInlines(input.substring(index + 2, end)),
+                )
+                index = end + 2
+                continue
+            }
+        }
+        if (input.startsWith("~~", index)) {
+            val end = input.indexOf("~~", index + 2)
+            if (end > index) {
+                flush()
+                out += Inline.Style(
+                    bold = false,
+                    italic = false,
+                    strike = true,
+                    children = parseInlines(input.substring(index + 2, end)),
+                )
+                index = end + 2
+                continue
+            }
+        }
         if (char == '{') {
+            val tagged = takeTaggedInline(input, index)
+            if (tagged != null) {
+                flush()
+                out += tagged.first
+                index = tagged.second
+                continue
+            }
             val span = takeColorSpan(input, index)
             if (span != null) {
                 flush()
@@ -337,7 +339,14 @@ private fun appendText(out: MutableList<Inline>, text: String) {
             trailing = url.last() + trailing
             url = url.dropLast(1)
         }
-        if (url.isNotEmpty()) out += Inline.Link(listOf(Inline.Text(url)), url)
+        if (url.isNotEmpty()) {
+            if (url.length > 40) {
+                val label = compactUrlLabel(url)
+                out += Inline.Link(listOf(Inline.Text(label)), url, compactLabel = label)
+            } else {
+                out += Inline.Link(listOf(Inline.Text(url)), url)
+            }
+        }
         if (trailing.isNotEmpty()) out += Inline.Text(trailing)
         last = match.range.last + 1
     }
@@ -374,43 +383,3 @@ private fun findSingle(input: String, from: Int, marker: Char): Int {
     return -1
 }
 
-private fun startsBlock(lines: List<String>, index: Int): Boolean {
-    val line = lines[index]
-    val trimmed = line.trim()
-    if (trimmed.startsWith("```")) return true
-    if (headingLine.matches(trimmed)) return true
-    if (trimmed.startsWith(">")) return true
-    if (isListItem(line)) return true
-    if (imageLine.matches(trimmed)) return true
-    if (isHr(line)) return true
-    if (isTableStart(lines, index)) return true
-    return false
-}
-
-private fun isListItem(line: String): Boolean = listLine.matches(line)
-
-private fun isHr(line: String): Boolean = hrLine.matches(line.trim())
-
-private fun isTableStart(lines: List<String>, index: Int): Boolean {
-    val next = lines.getOrNull(index + 1) ?: return false
-    if (!lines[index].contains('|')) return false
-    return isSeparator(next)
-}
-
-private fun isSeparator(line: String): Boolean {
-    if (!line.contains('-') || !line.contains('|')) return false
-    val cells = splitRow(line)
-    return cells.isNotEmpty() && cells.all { separatorCell.matches(it.replace(" ", "")) }
-}
-
-private fun splitRow(line: String): List<String> {
-    var value = line.trim()
-    if (value.startsWith("|")) value = value.drop(1)
-    if (value.endsWith("|")) value = value.dropLast(1)
-    return value.split('|').map { it.trim() }
-}
-
-private fun normalizeTable(rows: List<List<String>>): List<List<String>> {
-    val width = rows.maxOf { it.size }
-    return rows.map { row -> List(width) { index -> row.getOrElse(index) { "" } } }
-}

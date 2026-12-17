@@ -3,7 +3,10 @@ package com.galmerom.botbekalut.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,8 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -57,6 +61,9 @@ import com.galmerom.botbekalut.domain.blankLinesBeforeEachBlock
 import com.galmerom.botbekalut.domain.markdownBlockTopSpacingDp
 import com.galmerom.botbekalut.domain.ltrIsolate
 import com.galmerom.botbekalut.domain.wrapEmbeddedLtrRuns
+import com.galmerom.botbekalut.domain.headingAnchors
+import com.galmerom.botbekalut.domain.isLinkOnlyParagraph
+import com.galmerom.botbekalut.domain.linksFromParagraph
 import com.galmerom.botbekalut.domain.parseMarkdown
 import com.galmerom.botbekalut.domain.snippetWithLinks
 import com.galmerom.botbekalut.domain.splitInlineLines
@@ -72,8 +79,17 @@ fun MarkdownBlocks(
     val context = LocalContext.current
     val blocks = remember(markdown) { parseMarkdown(markdown) }
     val blankGaps = remember(markdown) { blankLinesBeforeEachBlock(markdown) }
+    val toc = remember(blocks) { headingAnchors(blocks) }
+    val headingRequesters = remember(blocks) {
+        toc.associate { (anchor, _) -> anchor to BringIntoViewRequester() }
+    }
     val linkColor = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier) {
+        if (toc.size >= 4) {
+            MessageTableOfContents(toc, headingRequesters)
+        }
+        var detailsCounter = 0
         blocks.forEachIndexed { index, block ->
             val topSpacing = markdownBlockTopSpacingDp(index, blankGaps)
             val blockModifier = if (topSpacing > 0) {
@@ -83,22 +99,50 @@ fun MarkdownBlocks(
             }
             Box(blockModifier) {
             when (block) {
-                is Block.Paragraph -> DirectedLines(
-                    block.inlines,
-                    MaterialTheme.typography.bodyLarge,
-                    linkColor,
-                    context,
-                )
-                is Block.Heading -> DirectedLines(
-                    block.inlines,
-                    when (block.level) {
-                        1 -> MaterialTheme.typography.headlineSmall
-                        2 -> MaterialTheme.typography.titleLarge
-                        else -> MaterialTheme.typography.titleMedium
-                    },
-                    linkColor,
-                    context,
-                )
+                is Block.Paragraph -> {
+                    if (isLinkOnlyParagraph(block.inlines)) {
+                        LinkChipsRow(linksFromParagraph(block.inlines))
+                    } else {
+                        DirectedLines(
+                            block.inlines,
+                            MaterialTheme.typography.bodyLarge,
+                            linkColor,
+                            context,
+                            mutedColor = muted,
+                        )
+                    }
+                }
+                is Block.Heading -> {
+                    val headingModifier = if (block.level == 2) {
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 6.dp)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f))
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .then(
+                                headingRequesters[block.anchor]?.let {
+                                    Modifier.bringIntoViewRequester(it)
+                                } ?: Modifier,
+                            )
+                    } else {
+                        headingRequesters[block.anchor]?.let {
+                            Modifier.bringIntoViewRequester(it)
+                        } ?: Modifier
+                    }
+                    Box(headingModifier) {
+                        DirectedLines(
+                            block.inlines,
+                            when (block.level) {
+                                1 -> MaterialTheme.typography.headlineSmall
+                                2 -> MaterialTheme.typography.titleLarge
+                                else -> MaterialTheme.typography.titleMedium
+                            },
+                            linkColor,
+                            context,
+                            mutedColor = muted,
+                        )
+                    }
+                }
                 is Block.Quote -> Column {
                     splitInlineLines(block.inlines).forEach { line ->
                         DirectedRow(blockDirection(inlineDirectionSource(line))) {
@@ -120,6 +164,7 @@ fun MarkdownBlocks(
                                     linkColor,
                                     context,
                                     Modifier.weight(1f),
+                                    mutedColor = muted,
                                 )
                             }
                         }
@@ -127,40 +172,86 @@ fun MarkdownBlocks(
                 }
                 is Block.BulletList -> Column {
                     block.items.forEachIndexed { index, item ->
-                        DirectedRow(blockDirection(inlineDirectionSource(item))) {
-                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        DirectedRow(blockDirection(inlineDirectionSource(item.inlines))) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp)
+                                    .padding(start = (item.level * 14).dp),
+                            ) {
+                                val bullet = when {
+                                    item.level > 0 -> "◦"
+                                    block.ordered -> "${index + 1}."
+                                    else -> "•"
+                                }
                                 Text(
-                                    if (block.ordered) "${index + 1}." else "•",
+                                    bullet,
                                     style = MaterialTheme.typography.bodyLarge,
                                     modifier = Modifier.padding(end = 8.dp),
                                 )
                                 InlineText(
-                                    item,
+                                    item.inlines,
                                     MaterialTheme.typography.bodyLarge,
                                     linkColor,
                                     context,
                                     Modifier.weight(1f),
+                                    mutedColor = muted,
                                 )
                             }
                         }
                     }
                 }
+                is Block.Callout -> CalloutCard(kind = block.kind) {
+                    DirectedLines(block.inlines, MaterialTheme.typography.bodyLarge, linkColor, context, mutedColor = muted)
+                }
+                is Block.Details -> {
+                    val detailsId = detailsCounter++
+                    DetailsSection(
+                        id = detailsId,
+                        title = block.title,
+                        body = block,
+                        linkColor = linkColor,
+                        mutedColor = muted,
+                        onImage = onImage,
+                        onTable = onTable,
+                        onSaveImage = onSaveImage,
+                    )
+                }
+                is Block.Metrics -> MetricsRow(block.cells)
+                is Block.KeyValue -> KeyValueCard(block.pairs)
+                is Block.MutedCaption -> DirectedLines(
+                    block.inlines,
+                    MaterialTheme.typography.labelMedium,
+                    linkColor,
+                    context,
+                    mutedColor = muted,
+                    forceSmallMuted = true,
+                )
+                is Block.ImageCarousel -> ImageCarouselRow(
+                    images = block.images,
+                    onImage = onImage,
+                    onSaveImage = onSaveImage,
+                )
                 is Block.Code -> DirectedRow(blockDirection(block.text)) {
                     val textDirection = LocalTextDirection.current
-                    SelectionContainer {
-                        Text(
-                            block.text,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontFamily = FontFamily.Monospace,
-                                textDirection = textDirection,
-                                textAlign = TextAlign.Start,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(12.dp),
-                        )
+                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)) {
+                        SelectionContainer(Modifier.weight(1f)) {
+                            Text(
+                                block.text,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    textDirection = textDirection,
+                                    textAlign = TextAlign.Start,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(12.dp),
+                            )
+                        }
+                        if (block.copyable) {
+                            CopyCodeButton(block.text)
+                        }
                     }
                 }
                 is Block.Table -> MarkdownTable(
@@ -191,12 +282,29 @@ private fun DirectedLines(
     style: androidx.compose.ui.text.TextStyle,
     linkColor: Color,
     context: Context,
+    mutedColor: Color,
+    forceSmallMuted: Boolean = false,
 ) {
     val lines = remember(inlines) { splitInlineLines(inlines) }
+    val effectiveStyle = if (forceSmallMuted) {
+        style.copy(
+            fontSize = style.fontSize * 0.9f,
+            color = mutedColor,
+        )
+    } else {
+        style
+    }
     Column(Modifier.fillMaxWidth()) {
         lines.forEach { line ->
             DirectedRow(blockDirection(inlineDirectionSource(line))) {
-                InlineText(line, style, linkColor, context, Modifier.fillMaxWidth())
+                InlineText(
+                    line,
+                    effectiveStyle,
+                    linkColor,
+                    context,
+                    Modifier.fillMaxWidth(),
+                    mutedColor = mutedColor,
+                )
             }
         }
     }
@@ -223,12 +331,15 @@ private fun InlineText(
     linkColor: Color,
     context: Context,
     modifier: Modifier = Modifier,
+    mutedColor: Color = Color.Unspecified,
 ) {
     val textDirection = LocalTextDirection.current
     val isolateEmbeddedLtr = textDirection == TextDirection.Rtl
-    val annotated = remember(inlines, linkColor, isolateEmbeddedLtr) {
+    val annotated = remember(inlines, linkColor, isolateEmbeddedLtr, mutedColor) {
         buildAnnotatedString {
-            appendInlines(inlines, linkColor, isolateEmbeddedLtr) { url -> openChatLink(context, url) }
+            appendInlines(inlines, linkColor, isolateEmbeddedLtr, mutedColor, context) { url ->
+                openChatLink(context, url)
+            }
         }
     }
     Text(
@@ -242,6 +353,8 @@ private fun AnnotatedString.Builder.appendInlines(
     inlines: List<Inline>,
     linkColor: Color,
     isolateEmbeddedLtr: Boolean,
+    mutedColor: Color,
+    context: Context,
     open: (String) -> Unit,
 ) {
     inlines.forEach { inline ->
@@ -266,12 +379,28 @@ private fun AnnotatedString.Builder.appendInlines(
                     SpanStyle(
                         fontWeight = if (inline.bold) FontWeight.Bold else null,
                         fontStyle = if (inline.italic) FontStyle.Italic else null,
-                        color = inline.color?.let { Color(it.argb) } ?: Color.Unspecified,
+                        color = when {
+                            inline.color != null -> Color(inline.color.argb)
+                            inline.muted || inline.small -> mutedColor
+                            else -> Color.Unspecified
+                        },
+                        textDecoration = if (inline.strike) TextDecoration.LineThrough else null,
+                        background = if (inline.highlight) Color(0xFFFFF59D) else Color.Unspecified,
                     ),
                 )
-                appendInlines(inline.children, linkColor, isolateEmbeddedLtr, open)
+                appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open)
                 pop()
             }
+            is Inline.Badge -> {
+                append(' ')
+                append(inline.children.joinToString("") { child ->
+                    if (child is Inline.Text) child.value else ""
+                })
+                append(' ')
+            }
+            is Inline.ProgressInline -> append(inline.label)
+            is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
+            is Inline.CopyInline -> append(inline.text)
             is Inline.Link -> {
                 withLink(
                     LinkAnnotation.Clickable(
@@ -286,10 +415,53 @@ private fun AnnotatedString.Builder.appendInlines(
                     ),
                 ) {
                     append(BIDI_LRI)
-                    appendInlines(inline.children, linkColor, isolateEmbeddedLtr, open)
+                    appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open)
                     append(BIDI_PDI)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DetailsSection(
+    id: Int,
+    title: List<Inline>,
+    body: Block.Details,
+    linkColor: Color,
+    mutedColor: Color,
+    onImage: (String, String) -> Unit,
+    onTable: (Block.Table) -> Unit,
+    onSaveImage: ((String, String) -> Unit)?,
+) {
+    var open by remember(id) { mutableStateOf(false) }
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (open) "▾" else "▸", style = MaterialTheme.typography.titleMedium)
+            InlineText(
+                title,
+                MaterialTheme.typography.titleMedium,
+                linkColor,
+                context,
+                Modifier.padding(start = 6.dp),
+                mutedColor = mutedColor,
+            )
+        }
+        if (open && body.bodyMarkdown.isNotBlank()) {
+            MarkdownBlocks(
+                markdown = body.bodyMarkdown,
+                onImage = onImage,
+                onTable = onTable,
+                onSaveImage = onSaveImage,
+                modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+            )
         }
     }
 }
@@ -322,7 +494,7 @@ fun ChatImage(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 14.dp),
     ) {
         MediaWithSaveMenu(
             onClick = onClick,
@@ -337,6 +509,14 @@ fun ChatImage(
                     .heightIn(min = 96.dp, max = 360.dp),
                 contentScale = ContentScale.FillWidth,
                 onError = { failed = true },
+            )
+        }
+        if (alt.isNotBlank()) {
+            Text(
+                alt,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
     }
