@@ -70,6 +70,7 @@ private fun takeNamedSpan(input: String, index: Int): Pair<Inline, Int>? {
     val closerKey = if (badgeColor != null) name else name
     val closer = findNamedCloser(input, nameEnd + 1, closerKey) ?: return null
     val body = parseInlines(input.substring(nameEnd + 1, closer.first))
+    if (body.isEmpty()) return null
     val inline: Inline = when {
         badgeColor != null -> Inline.Badge(badgeColor, body)
         muted -> Inline.Style(muted = true, bold = false, italic = false, children = body)

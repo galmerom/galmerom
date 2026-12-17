@@ -9,6 +9,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.galmerom.botbekalut.data.CrashReporter
 import com.galmerom.botbekalut.data.FirestoreRepository
 import com.galmerom.botbekalut.data.MessageCache
 import com.galmerom.botbekalut.data.RefreshOutcome
@@ -55,6 +56,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -107,6 +109,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     private val cache = MessageCache(app)
     private val repo = FirestoreRepository()
     private val auth = FirebaseAuth.getInstance()
+    private val firestore by lazy { FirebaseFirestore.getInstance() }
     private val settingsMutex = Mutex()
     private val settingsReady = CompletableDeferred<Unit>()
 
@@ -232,6 +235,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     fun onBotSettled(botId: String) {
         if (botId.isBlank()) return
         if (_state.value.activeBotId != botId) {
+            CrashReporter.activeBotId = botId
             _state.update { it.copy(activeBotId = botId) }
         }
         if (_state.value.settings.lastBotId != botId) {
@@ -663,6 +667,9 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         )
         val settings = _state.value.settings
         val active = pickBot(cached.messages, settings)
+        CrashReporter.setStage("signed_in")
+        CrashReporter.activeBotId = active
+        CrashReporter.flushPending(getApplication(), firestore)
         _state.update {
             it.copy(
                 gate = Gate.Ready(fresh.uid, email ?: ALLOWED_EMAIL),
@@ -686,6 +693,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun refreshNow(uid: String, userInitiated: Boolean) {
         val before = _state.value.messages.map { it.id }.toSet()
+        CrashReporter.setStage("refresh_start")
         _state.update { it.copy(refreshing = true) }
         val now = System.currentTimeMillis()
         when (val outcome = repo.refresh(uid, signedInEmail(), now)) {
@@ -703,13 +711,16 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 val shown = mergeDatabaseHistory(merged, now)
                 cache.save(shown, outcome.pages, outcome.hiddenPageIds, now, settings)
                 val added = shown.map { it.id }.toSet() - before
+                val nextBot = _state.value.activeBotId ?: pickBot(shown, _state.value.settings)
+                CrashReporter.setStage("refresh_ok")
+                CrashReporter.activeBotId = nextBot
                 _state.update {
                     it.copy(
                         refreshing = false,
                         messages = shown,
                         pages = outcome.pages,
                         hiddenPageIds = outcome.hiddenPageIds,
-                        activeBotId = it.activeBotId ?: pickBot(shown, it.settings),
+                        activeBotId = nextBot,
                     )
                 }
                 rememberBots(outcome.messages)

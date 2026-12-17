@@ -123,7 +123,7 @@ fun blocksToPlain(blocks: List<Block>): String = buildString {
     }
 }
 
-private fun inlinesToPlain(inlines: List<Inline>): String = buildString {
+internal fun inlinesToPlain(inlines: List<Inline>): String = buildString {
     fun walk(list: List<Inline>) {
         list.forEach { inline ->
             when (inline) {
@@ -250,7 +250,8 @@ internal fun parseInlines(input: String): List<Inline> {
             val end = input.indexOf(marker, index + 2)
             if (end > index) {
                 flush()
-                out += Inline.Style(bold = true, italic = false, children = parseInlines(input.substring(index + 2, end)))
+                val children = parseInlines(input.substring(index + 2, end))
+                if (children.isNotEmpty()) out += Inline.Style(bold = true, italic = false, children = children)
                 index = end + 2
                 continue
             }
@@ -259,7 +260,8 @@ internal fun parseInlines(input: String): List<Inline> {
             val end = findSingle(input, index + 1, char)
             if (end > index) {
                 flush()
-                out += Inline.Style(bold = false, italic = true, children = parseInlines(input.substring(index + 1, end)))
+                val children = parseInlines(input.substring(index + 1, end))
+                if (children.isNotEmpty()) out += Inline.Style(bold = false, italic = true, children = children)
                 index = end + 1
                 continue
             }
@@ -277,12 +279,15 @@ internal fun parseInlines(input: String): List<Inline> {
             val end = input.indexOf("==", index + 2)
             if (end > index) {
                 flush()
-                out += Inline.Style(
-                    bold = false,
-                    italic = false,
-                    highlight = true,
-                    children = parseInlines(input.substring(index + 2, end)),
-                )
+                val children = parseInlines(input.substring(index + 2, end))
+                if (children.isNotEmpty()) {
+                    out += Inline.Style(
+                        bold = false,
+                        italic = false,
+                        highlight = true,
+                        children = children,
+                    )
+                }
                 index = end + 2
                 continue
             }
@@ -291,12 +296,15 @@ internal fun parseInlines(input: String): List<Inline> {
             val end = input.indexOf("~~", index + 2)
             if (end > index) {
                 flush()
-                out += Inline.Style(
-                    bold = false,
-                    italic = false,
-                    strike = true,
-                    children = parseInlines(input.substring(index + 2, end)),
-                )
+                val children = parseInlines(input.substring(index + 2, end))
+                if (children.isNotEmpty()) {
+                    out += Inline.Style(
+                        bold = false,
+                        italic = false,
+                        strike = true,
+                        children = children,
+                    )
+                }
                 index = end + 2
                 continue
             }
@@ -312,12 +320,15 @@ internal fun parseInlines(input: String): List<Inline> {
             val span = takeColorSpan(input, index)
             if (span != null) {
                 flush()
-                out += Inline.Style(
-                    bold = false,
-                    italic = false,
-                    children = parseInlines(input.substring(span.bodyStart, span.bodyEnd)),
-                    color = span.color,
-                )
+                val children = parseInlines(input.substring(span.bodyStart, span.bodyEnd))
+                if (children.isNotEmpty()) {
+                    out += Inline.Style(
+                        bold = false,
+                        italic = false,
+                        children = children,
+                        color = span.color,
+                    )
+                }
                 index = span.resume
                 continue
             }

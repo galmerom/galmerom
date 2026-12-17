@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.exoplayer.ExoPlayer
+import com.galmerom.botbekalut.data.CrashReporter
 import com.galmerom.botbekalut.ScrollCommand
 import com.galmerom.botbekalut.UiState
 import com.galmerom.botbekalut.domain.Block
@@ -194,6 +195,12 @@ fun ChatPane(
         )
     }
     val activeId = state.activeBotId ?: bots.firstOrNull()?.id
+    LaunchedEffect(state.messages.size, state.refreshing, activeId) {
+        if (!state.refreshing && state.messages.isNotEmpty()) {
+            CrashReporter.setStage("compose_render")
+            CrashReporter.activeBotId = activeId
+        }
+    }
     if (bots.isEmpty()) {
         Column(Modifier.fillMaxSize()) {
             BotTopBar(
