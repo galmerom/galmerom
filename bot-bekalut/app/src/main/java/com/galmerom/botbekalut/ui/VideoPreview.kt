@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,7 +63,7 @@ fun VideoPreview(
         modifier = shellModifier,
     ) {
     Box(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         if (videoId != null && !failed) {
@@ -70,7 +71,7 @@ fun VideoPreview(
                 model = youtubeThumbnailUrl(videoId),
                 contentDescription = "סרטון",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
                 onError = { failed = true },
             )
         }

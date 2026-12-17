@@ -7,6 +7,7 @@
     <queries>
         <package android:name="com.android.chrome" />
         <package android:name="com.twitter.android" />
+        <package android:name="com.fusionmedia.investing" />
         <package android:name="ai.x.grok.bot" />
         <intent>
             <action android:name="android.intent.action.VIEW" />

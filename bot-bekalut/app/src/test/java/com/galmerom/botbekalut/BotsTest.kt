@@ -6,6 +6,7 @@ import com.galmerom.botbekalut.domain.DEFAULT_BOT_ORDER
 import com.galmerom.botbekalut.domain.buildChatRows
 import com.galmerom.botbekalut.domain.fallbackColor
 import com.galmerom.botbekalut.domain.inDisplayWindow
+import com.galmerom.botbekalut.domain.isInvestingLink
 import com.galmerom.botbekalut.domain.isXLink
 import com.galmerom.botbekalut.domain.prepareMessages
 import com.galmerom.botbekalut.domain.visibleBots
@@ -72,6 +73,15 @@ class BotsTest {
         assertTrue(isXLink("https://www.twitter.com/home"))
         assertTrue(isXLink("https://mobile.x.com/i"))
         assertFalse(isXLink("https://example.com/x.com"))
+    }
+
+    @Test
+    fun investingLinks() {
+        assertTrue(isInvestingLink("https://investing.com/news/stock"))
+        assertTrue(isInvestingLink("https://www.investing.com/indices/nasdaq"))
+        assertTrue(isInvestingLink("https://il.investing.com/equities/apple"))
+        assertFalse(isInvestingLink("https://notinvesting.com/foo"))
+        assertFalse(isInvestingLink("https://example.com/investing.com"))
     }
 
     @Test

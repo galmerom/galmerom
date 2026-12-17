@@ -10,6 +10,11 @@ fun isXLink(url: String): Boolean {
     return bare == "x.com" || bare == "twitter.com" || bare.endsWith(".x.com") || bare.endsWith(".twitter.com")
 }
 
+fun isInvestingLink(url: String): Boolean {
+    val host = runCatching { URI(url).host }.getOrNull()?.lowercase() ?: return false
+    return host == "investing.com" || host.endsWith(".investing.com")
+}
+
 fun isHttpUrl(url: String): Boolean {
     val scheme = runCatching { URI(url).scheme }.getOrNull()?.lowercase() ?: return false
     return scheme == "https" || scheme == "http"

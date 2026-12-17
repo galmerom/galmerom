@@ -6,11 +6,23 @@ import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import com.galmerom.botbekalut.domain.isHttpUrl
+import com.galmerom.botbekalut.domain.isInvestingLink
 import com.galmerom.botbekalut.domain.isXLink
+
+private const val INVESTING_PACKAGE = "com.fusionmedia.investing"
 
 fun openChatLink(context: Context, url: String) {
     if (!isHttpUrl(url)) return
     val uri = Uri.parse(url)
+    if (isInvestingLink(url)) {
+        val investingIntent = Intent(Intent.ACTION_VIEW, uri).setPackage(INVESTING_PACKAGE)
+        try {
+            context.startActivity(investingIntent)
+            return
+        } catch (_: ActivityNotFoundException) {
+            // Fall through to browser.
+        }
+    }
     if (isXLink(url)) {
         val xIntent = Intent(Intent.ACTION_VIEW, uri).setPackage("com.twitter.android")
         if (xIntent.resolveActivity(context.packageManager) != null) {

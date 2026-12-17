@@ -1,9 +1,10 @@
 package com.galmerom.botbekalut.data
 
 import android.content.Context
+import com.galmerom.botbekalut.domain.AppSettings
 import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.PageEntry
-import com.galmerom.botbekalut.domain.prepareMessages
+import com.galmerom.botbekalut.domain.prepareMessagesForCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -25,10 +26,10 @@ class MessageCache(context: Context) {
         encodeDefaults = true
     }
 
-    suspend fun load(now: Long): CacheFile = withContext(Dispatchers.IO) {
+    suspend fun load(now: Long, settings: AppSettings): CacheFile = withContext(Dispatchers.IO) {
         if (!file.exists()) return@withContext CacheFile()
         val decoded = runCatching { json.decodeFromString<CacheFile>(file.readText()) }.getOrDefault(CacheFile())
-        decoded.copy(messages = prepareMessages(decoded.messages, now))
+        decoded.copy(messages = prepareMessagesForCache(decoded.messages, settings, now))
     }
 
     suspend fun save(
@@ -36,10 +37,11 @@ class MessageCache(context: Context) {
         pages: List<PageEntry>,
         hiddenPageIds: Set<String>,
         now: Long,
+        settings: AppSettings,
     ) = withContext(Dispatchers.IO) {
         val payload = CacheFile(
             savedAt = now,
-            messages = prepareMessages(messages, now),
+            messages = prepareMessagesForCache(messages, settings, now),
             pages = pages,
             hiddenPageIds = hiddenPageIds.toList(),
         )
