@@ -349,6 +349,17 @@ private fun InlineText(
     )
 }
 
+private fun inlinesToPlainBadge(inlines: List<Inline>): String = buildString {
+    inlines.forEach { child ->
+        when (child) {
+            is Inline.Text -> append(child.value)
+            is Inline.Code -> append(child.value)
+            is Inline.Style -> append(inlinesToPlainBadge(child.children))
+            else -> Unit
+        }
+    }
+}
+
 private fun AnnotatedString.Builder.appendInlines(
     inlines: List<Inline>,
     linkColor: Color,
@@ -392,11 +403,18 @@ private fun AnnotatedString.Builder.appendInlines(
                 pop()
             }
             is Inline.Badge -> {
+                val (bg, fg) = when (inline.color) {
+                    com.galmerom.botbekalut.domain.BadgeColor.Green -> Color(0xFFE8F5E9) to Color(0xFF2E7D32)
+                    com.galmerom.botbekalut.domain.BadgeColor.Red -> Color(0xFFFFEBEE) to Color(0xFFC62828)
+                    com.galmerom.botbekalut.domain.BadgeColor.Blue -> Color(0xFFE3F2FD) to Color(0xFF1565C0)
+                    com.galmerom.botbekalut.domain.BadgeColor.Yellow -> Color(0xFFFFF8E1) to Color(0xFFF9A825)
+                    com.galmerom.botbekalut.domain.BadgeColor.Gray -> Color(0xFFECEFF1) to Color(0xFF546E7A)
+                }
+                pushStyle(SpanStyle(background = bg, color = fg))
                 append(' ')
-                append(inline.children.joinToString("") { child ->
-                    if (child is Inline.Text) child.value else ""
-                })
+                append(inlinesToPlainBadge(inline.children))
                 append(' ')
+                pop()
             }
             is Inline.ProgressInline -> append(inline.label)
             is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
