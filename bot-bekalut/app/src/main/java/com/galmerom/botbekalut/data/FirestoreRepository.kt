@@ -304,15 +304,21 @@ private fun readVideos(raw: Any?, legacyUrl: String?): List<ChatVideo> {
     return listOf(ChatVideo(url = legacy))
 }
 
-private fun Map<*, *>.string(key: String): String = this[key] as? String ?: ""
+private fun Map<*, *>.string(key: String): String = firestoreString(key).orEmpty()
+
+private fun Map<*, *>.firestoreString(key: String): String? = when (val value = this[key]) {
+    is String -> value
+    is Number -> value.toString()
+    else -> null
+}
 
 private fun readImages(raw: Any?): List<ChatImage> {
     val list = raw as? List<*> ?: return emptyList()
     return list.mapNotNull { item ->
         val map = item as? Map<*, *> ?: return@mapNotNull null
-        val url = map["url"] as? String ?: return@mapNotNull null
+        val url = map.firestoreString("url") ?: return@mapNotNull null
         if (url.isBlank()) return@mapNotNull null
-        ChatImage(url = url, alt = map["alt"] as? String ?: "")
+        ChatImage(url = url, alt = map.firestoreString("alt").orEmpty())
     }
 }
 

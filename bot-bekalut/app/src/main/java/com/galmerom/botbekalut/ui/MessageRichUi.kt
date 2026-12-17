@@ -241,6 +241,7 @@ fun ImageCarouselRow(
     onSaveImage: ((url: String, alt: String) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    if (images.isEmpty()) return
     val pagerState = rememberPagerState(pageCount = { images.size })
     Column(modifier.fillMaxWidth()) {
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->

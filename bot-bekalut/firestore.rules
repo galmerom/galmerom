@@ -36,5 +36,10 @@ service cloud.firestore {
     match /users/{userId}/settings/{docId} {
       allow read, write: if isAllowedUser() && request.auth.uid == userId;
     }
+
+    match /bb_errors/{id} {
+      allow create: if isAllowedUser();
+      allow read, update, delete: if false;
+    }
   }
 }

@@ -1,18 +1,18 @@
 package com.galmerom.botbekalut.domain
 
-private val imageLine = Regex("""^!\[([^]]*)]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$""")
+private val imageLine = Regex("""^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$""")
 private val headingLine = Regex("""^(#{1,6})\s+(.*)$""")
 private val hrLine = Regex("""^(\*\s*){3,}|(-\s*){3,}|(_\s*){3,}$""")
 private val separatorCell = Regex(""":?-{3,}:?""")
-private val inlineImage = Regex("""!\[([^]]*)]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
+private val inlineImage = Regex("""!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
 private val listMarker = Regex("""^(\s*)(?:(\d+)[.)]|([-+*]))\s+(.*)$""")
 private val mutedLine = Regex("""^-#\s+(.*)$""")
 private val detailsStart = Regex("""^:::details\s+(.*)$""", RegexOption.IGNORE_CASE)
 private val detailsEnd = Regex("""^:::\s*$""")
-private val calloutLine = Regex("""^\[!([^\]]+)]\s*(.*)$""", RegexOption.IGNORE_CASE)
-private val copyTag = Regex("""^\{(?:copy|העתק):([^}]*)}""", RegexOption.IGNORE_CASE)
-private val barTag = Regex("""^\{(?:bar|בר):([^}]*)}""", RegexOption.IGNORE_CASE)
-private val ratingTag = Regex("""^\{(?:rating|דירוג):([^}]*)}""", RegexOption.IGNORE_CASE)
+private val calloutLine = Regex("""^\[!([^\]]+)\]\s*(.*)$""", RegexOption.IGNORE_CASE)
+private val copyTag = Regex("""^\{(?:copy|העתק):([^\}]*)\}""", RegexOption.IGNORE_CASE)
+private val barTag = Regex("""^\{(?:bar|בר):([^\}]*)\}""", RegexOption.IGNORE_CASE)
+private val ratingTag = Regex("""^\{(?:rating|דירוג):([^\}]*)\}""", RegexOption.IGNORE_CASE)
 
 private val MUTED_TAGS = setOf("אפור", "gray")
 private val SMALL_TAGS = setOf("קטן", "small")
@@ -70,6 +70,7 @@ private fun takeNamedSpan(input: String, index: Int): Pair<Inline, Int>? {
     val closerKey = if (badgeColor != null) name else name
     val closer = findNamedCloser(input, nameEnd + 1, closerKey) ?: return null
     val body = parseInlines(input.substring(nameEnd + 1, closer.first))
+    if (body.isEmpty()) return null
     val inline: Inline = when {
         badgeColor != null -> Inline.Badge(badgeColor, body)
         muted -> Inline.Style(muted = true, bold = false, italic = false, children = body)

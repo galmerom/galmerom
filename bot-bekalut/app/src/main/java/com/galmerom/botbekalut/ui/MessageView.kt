@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.galmerom.botbekalut.data.CrashReporter
 import com.galmerom.botbekalut.domain.Block
 import com.galmerom.botbekalut.domain.BlockDirection
 import com.galmerom.botbekalut.domain.Inline
@@ -64,9 +66,12 @@ import com.galmerom.botbekalut.domain.wrapEmbeddedLtrRuns
 import com.galmerom.botbekalut.domain.headingAnchors
 import com.galmerom.botbekalut.domain.isLinkOnlyParagraph
 import com.galmerom.botbekalut.domain.linksFromParagraph
+import com.galmerom.botbekalut.domain.blocksToPlain
+import com.galmerom.botbekalut.domain.inlinesToPlain
 import com.galmerom.botbekalut.domain.parseMarkdown
 import com.galmerom.botbekalut.domain.snippetWithLinks
 import com.galmerom.botbekalut.domain.splitInlineLines
+import com.google.firebase.firestore.FirebaseFirestore
 
 @Composable
 fun MarkdownBlocks(
@@ -77,7 +82,13 @@ fun MarkdownBlocks(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val blocks = remember(markdown) { parseMarkdown(markdown) }
+    val firestore = remember { FirebaseFirestore.getInstance() }
+    val blocks = remember(markdown) {
+        runCatching { parseMarkdown(markdown) }.getOrElse { error ->
+            CrashReporter.reportNonFatal(context, firestore, "compose_render", error)
+            emptyList()
+        }
+    }
     val blankGaps = remember(markdown) { blankLinesBeforeEachBlock(markdown) }
     val toc = remember(blocks) { headingAnchors(blocks) }
     val headingRequesters = remember(blocks) {
@@ -98,6 +109,12 @@ fun MarkdownBlocks(
                 Modifier
             }
             Box(blockModifier) {
+            SafeMarkdownBlock(
+                block = block,
+                context = context,
+                firestore = firestore,
+                mutedColor = muted,
+            ) {
             when (block) {
                 is Block.Paragraph -> {
                     when {
@@ -287,7 +304,66 @@ fun MarkdownBlocks(
                 )
             }
             }
+            }
         }
+    }
+}
+
+@Composable
+private fun SafeMarkdownBlock(
+    block: Block,
+    context: Context,
+    firestore: FirebaseFirestore,
+    mutedColor: Color,
+    content: @Composable () -> Unit,
+) {
+    val fallback = remember(block) { blocksToPlain(listOf(block)).trim() }
+    val validationError = remember(block) {
+        runCatching { validateMarkdownBlock(block) }.exceptionOrNull()
+    }
+    LaunchedEffect(block, validationError) {
+        validationError?.let { error ->
+            CrashReporter.reportNonFatal(context, firestore, "compose_render", error)
+        }
+    }
+    if (validationError != null) {
+        if (fallback.isNotBlank()) {
+            Text(
+                fallback,
+                style = MaterialTheme.typography.bodyLarge,
+                color = mutedColor,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        return
+    }
+    content()
+}
+
+private fun validateMarkdownBlock(block: Block) {
+    when (block) {
+        is Block.Paragraph -> validateInlines(block.inlines)
+        is Block.Heading -> validateInlines(block.inlines)
+        is Block.Quote -> validateInlines(block.inlines)
+        is Block.Callout -> validateInlines(block.inlines)
+        is Block.MutedCaption -> validateInlines(block.inlines)
+        is Block.Details -> validateInlines(block.title)
+        is Block.BulletList -> block.items.forEach { validateInlines(it.inlines) }
+        is Block.ImageCarousel -> require(block.images.isNotEmpty()) { "empty image carousel" }
+        else -> Unit
+    }
+}
+
+private fun validateInlines(inlines: List<Inline>) {
+    buildAnnotatedString {
+        appendInlines(
+            inlines = inlines,
+            linkColor = Color.Black,
+            isolateEmbeddedLtr = false,
+            mutedColor = Color.Gray,
+            context = null,
+            open = {},
+        )
     }
 }
 
@@ -351,11 +427,13 @@ private fun InlineText(
     val textDirection = LocalTextDirection.current
     val isolateEmbeddedLtr = textDirection == TextDirection.Rtl
     val annotated = remember(inlines, linkColor, isolateEmbeddedLtr, mutedColor) {
-        buildAnnotatedString {
-            appendInlines(inlines, linkColor, isolateEmbeddedLtr, mutedColor, context) { url ->
-                openChatLink(context, url)
+        runCatching {
+            buildAnnotatedString {
+                appendInlines(inlines, linkColor, isolateEmbeddedLtr, mutedColor, context) { url ->
+                    openChatLink(context, url)
+                }
             }
-        }
+        }.getOrElse { AnnotatedString(inlinesToPlain(inlines)) }
     }
     Text(
         annotated,
@@ -380,7 +458,7 @@ private fun AnnotatedString.Builder.appendInlines(
     linkColor: Color,
     isolateEmbeddedLtr: Boolean,
     mutedColor: Color,
-    context: Context,
+    context: Context?,
     open: (String) -> Unit,
 ) {
     inlines.forEach { inline ->
@@ -401,6 +479,7 @@ private fun AnnotatedString.Builder.appendInlines(
                 pop()
             }
             is Inline.Style -> {
+                if (inline.children.isEmpty()) return@forEach
                 pushStyle(
                     SpanStyle(
                         fontWeight = if (inline.bold) FontWeight.Bold else null,
@@ -418,6 +497,8 @@ private fun AnnotatedString.Builder.appendInlines(
                 pop()
             }
             is Inline.Badge -> {
+                val badgeText = inlinesToPlainBadge(inline.children)
+                if (badgeText.isEmpty()) return@forEach
                 val (bg, fg) = when (inline.color) {
                     com.galmerom.botbekalut.domain.BadgeColor.Green -> Color(0xFFE8F5E9) to Color(0xFF2E7D32)
                     com.galmerom.botbekalut.domain.BadgeColor.Red -> Color(0xFFFFEBEE) to Color(0xFFC62828)
@@ -427,7 +508,7 @@ private fun AnnotatedString.Builder.appendInlines(
                 }
                 pushStyle(SpanStyle(background = bg, color = fg))
                 append(' ')
-                append(inlinesToPlainBadge(inline.children))
+                append(badgeText)
                 append(' ')
                 pop()
             }
