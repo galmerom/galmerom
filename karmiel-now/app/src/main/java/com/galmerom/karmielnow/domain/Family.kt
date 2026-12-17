@@ -19,6 +19,23 @@ const val PLACEHOLDER_API_KEY = "REPLACE_AFTER_FIREBASE_APP_REGISTRATION"
 fun isFamilyEmail(email: String?): Boolean =
     email != null && FAMILY_EMAILS.any { it.equals(email, ignoreCase = true) }
 
+enum class UserRole {
+    FAMILY,
+    RELATIVE,
+}
+
+/** FAMILY_EMAILS always win; otherwise use the `kn_roles` doc role when present. */
+fun resolveRole(email: String?, rolesDocRole: String?): UserRole? {
+    if (isFamilyEmail(email)) return UserRole.FAMILY
+    return when (rolesDocRole?.trim()?.lowercase()) {
+        "family" -> UserRole.FAMILY
+        "relative" -> UserRole.RELATIVE
+        else -> null
+    }
+}
+
+fun canSeeDeals(role: UserRole?): Boolean = role == UserRole.FAMILY
+
 const val MED_EMAIL = "energy2@gmail.com"
 
-fun isMedUser(email: String?): Boolean = isFamilyEmail(email)
+fun isMedUser(role: UserRole?): Boolean = role != null

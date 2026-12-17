@@ -23,8 +23,8 @@ android {
         applicationId = "com.galmerom.karmielnow"
         minSdk = 26
         targetSdk = 37
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 8
+        versionName = "1.0.7"
     }
 
     signingConfigs {

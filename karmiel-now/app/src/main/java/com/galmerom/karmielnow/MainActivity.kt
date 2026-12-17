@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.galmerom.karmielnow.ui.KarmielNowApp
 import com.galmerom.karmielnow.ui.DocInbox
 import com.galmerom.karmielnow.ui.MedInbox
+import com.galmerom.karmielnow.ui.WatchInbox
 import com.galmerom.karmielnow.ui.YnetInbox
 import com.galmerom.karmielnow.ui.theme.BlueBackground
 import com.galmerom.karmielnow.ui.theme.BlueSurface
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
         YnetInbox.offer(intent)
         MedInbox.offer(intent)
         DocInbox.offer(intent)
+        WatchInbox.offer(intent)
         val background = BlueBackground.toArgb()
         val surface = BlueSurface.toArgb()
         enableEdgeToEdge(
@@ -42,6 +44,7 @@ class MainActivity : ComponentActivity() {
         YnetInbox.offer(intent)
         MedInbox.offer(intent)
         DocInbox.offer(intent)
+        WatchInbox.offer(intent)
     }
 }
 

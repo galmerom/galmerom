@@ -3,7 +3,10 @@ package com.galmerom.karmielnow.ui
 import android.app.Application
 import android.content.Intent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -40,8 +46,14 @@ import com.galmerom.karmielnow.data.AppConfigRepository
 import com.galmerom.karmielnow.data.DocSnapshot
 import com.galmerom.karmielnow.data.DoctorRequestRepository
 import com.galmerom.karmielnow.data.SettingsStore
-import com.galmerom.karmielnow.data.WebhookClient
+import com.galmerom.karmielnow.data.WatchRepository
 import com.galmerom.karmielnow.domain.DISTANCES
+import com.galmerom.karmielnow.domain.KnWatch
+import com.galmerom.karmielnow.domain.UserRole
+import com.galmerom.karmielnow.domain.buildDoctorWatchFields
+import com.galmerom.karmielnow.domain.doctorWatchNeedsSpecialty
+import com.galmerom.karmielnow.domain.formatWatchUntil
+import com.galmerom.karmielnow.domain.watchHelpTextDoctor
 import com.galmerom.karmielnow.domain.DocResult
 import com.galmerom.karmielnow.domain.DoctorField
 import com.galmerom.karmielnow.domain.JERUSALEM
@@ -53,6 +65,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -72,7 +85,7 @@ private const val DOC_WAIT_MS = 20L * 60 * 1000
 class DoctorSearchViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = DoctorRequestRepository()
     private val configRepo = AppConfigRepository()
-    private val hooks = WebhookClient()
+    private val watchRepo = WatchRepository()
     private val settings = SettingsStore(app)
     private val _fields = MutableStateFlow<List<DoctorField>>(emptyList())
     val fields = _fields.asStateFlow()
@@ -80,9 +93,13 @@ class DoctorSearchViewModel(app: Application) : AndroidViewModel(app) {
     val requestId = _id.asStateFlow()
     private val _snap = MutableStateFlow(DocSnapshot())
     val snap = _snap.asStateFlow()
-    private val _delivery = MutableStateFlow("")
-    val delivery = _delivery.asStateFlow()
+    private val _activeWatches = MutableStateFlow<List<KnWatch>>(emptyList())
+    val activeWatches = _activeWatches.asStateFlow()
+    private val _endedWatches = MutableStateFlow<List<KnWatch>>(emptyList())
+    val endedWatches = _endedWatches.asStateFlow()
     private var listenJob: kotlinx.coroutines.Job? = null
+    private var watchJob: kotlinx.coroutines.Job? = null
+    private var boundUid: String? = null
 
     init {
         viewModelScope.launch {
@@ -90,6 +107,23 @@ class DoctorSearchViewModel(app: Application) : AndroidViewModel(app) {
             val saved = settings.settings.first().docRequestId
             if (saved.isNotBlank()) open(saved)
         }
+    }
+
+    fun bindUser(uid: String) {
+        if (uid.isBlank() || uid == boundUid) return
+        boundUid = uid
+        watchJob?.cancel()
+        val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+        watchJob = viewModelScope.launch {
+            coroutineScope {
+                launch { watchRepo.listenActive(uid).collect { _activeWatches.value = it } }
+                launch { watchRepo.listenEnded(uid, since).collect { _endedWatches.value = it } }
+            }
+        }
+    }
+
+    fun stopWatch(id: String) {
+        viewModelScope.launch { runCatching { watchRepo.stop(id) } }
     }
 
     fun open(id: String) {
@@ -111,6 +145,10 @@ class DoctorSearchViewModel(app: Application) : AndroidViewModel(app) {
         until: String,
         email: String,
         uid: String,
+        role: UserRole,
+        enableWatch: Boolean,
+        intervalHours: Int,
+        notifyOnMiss: Boolean,
     ) {
         viewModelScope.launch {
             val id = runCatching {
@@ -120,77 +158,114 @@ class DoctorSearchViewModel(app: Application) : AndroidViewModel(app) {
                 _snap.value = DocSnapshot(status = "failed", errorHe = "השליחה נכשלה")
                 return@launch
             }
+            if (enableWatch) {
+                val watchFields = buildDoctorWatchFields(
+                    specialtyName,
+                    specialtyCode,
+                    doctorName,
+                    distance,
+                    pref,
+                    until,
+                    intervalHours,
+                    notifyOnMiss,
+                    email,
+                    uid,
+                    role,
+                )
+                if (watchFields == null) {
+                    _snap.value = DocSnapshot(status = "failed", errorHe = "לא הצלחתי ליצור מעקב")
+                    return@launch
+                }
+                runCatching { watchRepo.create(watchFields) }
+            }
             open(id)
-            deliver(id)
-        }
-    }
-
-    fun retry() {
-        val id = _id.value
-        if (id.isBlank()) return
-        viewModelScope.launch { deliver(id) }
-    }
-
-    private suspend fun deliver(id: String) {
-        val hook = configRepo.load().doc
-        _delivery.value = when {
-            hook.url.isBlank() -> "blank"
-            hooks.post(hook, "kn_doc", id) -> "ok"
-            else -> "fail"
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DoctorSearchScreen(
     email: String,
     uid: String,
+    role: UserRole,
     openedRequest: String?,
+    scrollToWatchId: String? = null,
     model: DoctorSearchViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val fields by model.fields.collectAsState()
     val requestId by model.requestId.collectAsState()
     val snap by model.snap.collectAsState()
-    val delivery by model.delivery.collectAsState()
-    var specialty by remember { mutableStateOf("") }
+    val activeWatches by model.activeWatches.collectAsState()
+    val endedWatches by model.endedWatches.collectAsState()
+  var specialty by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var doctor by remember { mutableStateOf("") }
-    var window by remember { mutableStateOf("month") }
+    var window by remember { mutableStateOf("days2") }
     var customUntil by remember { mutableStateOf("") }
-    var distance by remember { mutableStateOf("") }
-    var distanceMenu by remember { mutableStateOf(false) }
-    var pref by remember { mutableStateOf("") }
+    var distance by remember { mutableStateOf("near") }
+    var pref by remember { mutableStateOf("both") }
     var showDate by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
-    fun clearSearch() {
-        specialty = ""
-        code = ""
-        doctor = ""
-        window = "month"
-        customUntil = ""
-        distance = ""
-        pref = ""
-        editing = true
-    }
+    var watchOn by remember { mutableStateOf(false) }
+    var intervalHours by remember { mutableStateOf(2) }
+    var notifyOnMiss by remember { mutableStateOf(false) }
+    var showIntervalPicker by remember { mutableStateOf(false) }
+    var endedExpanded by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(uid) { model.bindUser(uid) }
     LaunchedEffect(openedRequest) { if (!openedRequest.isNullOrBlank()) model.open(openedRequest) }
     val today = LocalDate.now(JERUSALEM)
     val until = if (window == "date" && customUntil.isNotBlank()) customUntil else untilFor(window, today)
+    val untilChipDays2 = "יומיים · עד ${formatWatchUntil(untilFor("days2", today))}"
     val suggestions = filterFields(specialty, fields).takeIf { specialty.isNotBlank() && code.isBlank() }.orEmpty()
+    val hasSpecialty = doctorWatchNeedsSpecialty(specialty, code)
     val ready = (specialty.isNotBlank() || doctor.isNotBlank()) && distance.isNotBlank() && pref.isNotBlank()
+    val watchAllowed = hasSpecialty
     val waiting = snap.status != "failed" && snap.status != "done"
     val timedOut = waiting && snap.createdAt != null && System.currentTimeMillis() - snap.createdAt!! > DOC_WAIT_MS
     val showResults = requestId.isNotBlank() && !editing
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        if (!showResults) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChipToggle("רופאים", true) { }
+            Text(
+                "מכונים (בקרוב)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        if (showResults) {
+            TextButton(onClick = { editing = true }) { Text("חיפוש חדש") }
+            Text(
+                when {
+                    snap.status == "failed" -> snap.errorHe ?: "הבוט לא זמין כרגע"
+                    snap.status == "checking" -> "מחפש עכשיו במכבי…"
+                    timedOut && snap.status != "done" -> "הבוט לא זמין כרגע"
+                    snap.status == "done" && snap.results.isEmpty() && snap.exceptions.isEmpty() -> "לא נמצא תור מתאים"
+                    snap.status == "done" -> "${snap.resultCount} רופאים · מהתור הקרוב ביותר" +
+                        snap.specialtyUsed.takeIf { it.isNotBlank() }?.let { " · תחום: $it" }.orEmpty()
+                    else -> "הבקשה נשלחה, מחפש…"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+            snap.results.forEach { result -> DocResultCard(result) { openHttp(context, it) } }
+            if (snap.exceptions.isNotEmpty()) {
+                Text("מחוץ לרשימה (תור תוך יומיים)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                snap.exceptions.forEach { result -> DocResultCard(result) { openHttp(context, it) } }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        }
+        if (!showResults || editing) {
             OutlinedTextField(
                 specialty,
                 {
                     specialty = it
                     code = ""
                 },
-                label = { Text("תחום") },
+                label = { Text("תחום רפואי") },
                 modifier = Modifier.fillMaxWidth(),
             )
             if (suggestions.isNotEmpty()) {
@@ -206,78 +281,119 @@ fun DoctorSearchScreen(
                     }
                 }
             }
-            OutlinedTextField(doctor, { doctor = it }, label = { Text("שם רופא (לא חובה)") }, modifier = Modifier.fillMaxWidth())
-            Text("עד מתי", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            Row {
-                TextButton(onClick = { window = "month" }) { Text(if (window == "month") "✓ חודש" else "חודש") }
-                TextButton(onClick = { window = "week" }) { Text(if (window == "week") "✓ שבוע" else "שבוע") }
-                TextButton(onClick = { showDate = true }) { Text(if (window == "date") "✓ $customUntil" else "תאריך אחר…") }
-            }
-            Text("מרחק", style = MaterialTheme.typography.titleMedium)
-            Box(Modifier.fillMaxWidth()) {
-                TextButton(onClick = { distanceMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        DISTANCES.firstOrNull { it.first == distance }?.second ?: "בחר מרחק",
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                DropdownMenu(expanded = distanceMenu, onDismissRequest = { distanceMenu = false }) {
-                    DISTANCES.forEach { (id, label) ->
-                        DropdownMenuItem(
-                            text = { Text(label, maxLines = 1, softWrap = false) },
-                            onClick = {
-                                distance = id
-                                distanceMenu = false
-                            },
-                        )
-                    }
+            OutlinedTextField(
+                doctor,
+                { doctor = it },
+                label = { Text("שם רופא (אופציונלי)") },
+                placeholder = { Text("למשל: ד״ר כהן") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("מרחק", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DISTANCES.forEach { (id, label) ->
+                    FilterChipToggle(label, distance == id) { distance = id }
                 }
             }
-            Text("סוג תור", style = MaterialTheme.typography.titleMedium)
-            Row {
+            Text("עד תאריך", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChipToggle(untilChipDays2, window == "days2") { window = "days2" }
+                FilterChipToggle("שבוע", window == "week") { window = "week" }
+                FilterChipToggle("חודש", window == "month") { window = "month" }
+                FilterChipToggle(if (window == "date") customUntil else "תאריך…", window == "date") { showDate = true }
+            }
+            Text("סוג תור", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 PREFS.forEach { (id, label) ->
-                    TextButton(onClick = { pref = id }) { Text(if (pref == id) "✓ $label" else label) }
+                    FilterChipToggle(label, pref == id) { pref = id }
                 }
+            }
+            WatchToggleCard(
+                enabled = watchOn,
+                onEnabled = { if (watchAllowed) watchOn = it },
+                enabledControl = watchAllowed,
+                hint = if (watchAllowed) null else "למעקב צריך לבחור תחום",
+            ) {
+                Text("תדירות בדיקה", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(1 to "כל שעה", 2 to "כל שעתיים", 4 to "כל 4 שעות", 6 to "כל 6 שעות").forEach { (h, label) ->
+                        FilterChipToggle(label, intervalHours == h) { intervalHours = h }
+                    }
+                    FilterChipToggle("אחר…", intervalHours == 3) { showIntervalPicker = true }
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("התראה גם כשלא נמצא", modifier = Modifier.weight(1f))
+                    Switch(checked = notifyOnMiss, onCheckedChange = { notifyOnMiss = it })
+                }
+                Text(watchHelpTextDoctor(notifyOnMiss), style = MaterialTheme.typography.bodySmall)
             }
             Button(
                 onClick = {
                     editing = false
-                    model.search(specialty, code, doctor, distance, pref, until, email, uid)
+                    model.search(
+                        specialty,
+                        code,
+                        doctor,
+                        distance,
+                        pref,
+                        until,
+                        email,
+                        uid,
+                        role,
+                        watchOn,
+                        intervalHours,
+                        notifyOnMiss,
+                    )
                 },
-                enabled = ready,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("חפש") }
-        }
-        when (delivery) {
-            "blank" -> Text("החיפוש עוד לא הופעל, הבקשה נשמרה")
-            "fail" -> {
-                Text("לא הצלחתי להעביר לבוט")
-                TextButton(onClick = { model.retry() }) { Text("נסה שוב") }
+                enabled = ready && (!watchOn || watchAllowed),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                Text(if (watchOn) "חפש עכשיו (והפעל מעקב)" else "חפש")
             }
         }
-        if (showResults) {
-            TextButton(onClick = { clearSearch() }) { Text("חיפוש חדש") }
-            Text(
-                when {
-                    snap.status == "failed" -> snap.errorHe ?: "הבוט לא זמין כרגע"
-                    snap.status == "checking" -> "מחפש עכשיו במכבי…"
-                    timedOut && snap.status != "done" -> "הבוט לא זמין כרגע"
-                    snap.status == "done" && snap.results.isEmpty() && snap.exceptions.isEmpty() -> "לא נמצא תור מתאים"
-                    snap.status == "done" -> "${snap.resultCount} רופאים · מהתור הקרוב ביותר" +
-                        snap.specialtyUsed.takeIf { it.isNotBlank() }?.let { " · תחום: $it" }.orEmpty()
-                    else -> "הבקשה נשלחה, מחפש…"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            snap.results.forEach { result -> DocResultCard(result) { openHttp(context, it) } }
-            if (snap.exceptions.isNotEmpty()) {
-                Text("מחוץ לרשימה (תור תוך יומיים)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-                snap.exceptions.forEach { result -> DocResultCard(result) { openHttp(context, it) } }
+        if (activeWatches.isNotEmpty()) {
+            WatchSectionTitle(activeWatches.size)
+            activeWatches.forEach { watch ->
+                ActiveWatchCard(
+                    watch = watch,
+                    highlighted = watch.id == scrollToWatchId,
+                    onStop = { model.stopWatch(watch.id) },
+                    resultContent = if (watch.lastResults.isNotEmpty()) {
+                        { DocResultsBlock(watch.lastResults) { openHttp(context, it) } }
+                    } else {
+                        null
+                    },
+                )
             }
-            TextButton(onClick = { clearSearch() }) { Text("חיפוש חדש") }
         }
+        if (endedWatches.isNotEmpty()) {
+            TextButton(onClick = { endedExpanded = !endedExpanded }) {
+                Text(if (endedExpanded) "הסתר מעקבים שהסתיימו" else "מעקבים שהסתיימו (${endedWatches.size})")
+            }
+            if (endedExpanded) {
+                endedWatches.forEach { watch ->
+                    ActiveWatchCard(
+                        watch = watch,
+                        highlighted = false,
+                        onStop = {},
+                        showStop = false,
+                        resultContent = if (watch.lastResults.isNotEmpty()) {
+                            { DocResultsBlock(watch.lastResults) { openHttp(context, it) } }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+        }
+    }
+    if (showIntervalPicker) {
+        AlertDialogLikeInterval(
+            onDismiss = { showIntervalPicker = false },
+            onPick = {
+                intervalHours = it
+                showIntervalPicker = false
+            },
+        )
     }
     if (showDate) {
         val picker = rememberDatePickerState()
@@ -295,6 +411,24 @@ fun DoctorSearchScreen(
             dismissButton = { TextButton(onClick = { showDate = false }) { Text("ביטול") } },
         ) { DatePicker(picker) }
     }
+}
+
+@Composable
+private fun AlertDialogLikeInterval(onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("תדירות בדיקה") },
+        text = {
+            Column {
+                listOf(1, 2, 3, 4, 6).forEach { h ->
+                    TextButton(onClick = { onPick(h) }) {
+                        Text(if (h == 3) "כל 3 שעות" else if (h == 1) "כל שעה" else if (h == 2) "כל שעתיים" else "כל $h שעות")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("סגור") } },
+    )
 }
 
 @Composable
