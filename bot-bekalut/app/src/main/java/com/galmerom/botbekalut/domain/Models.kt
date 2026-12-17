@@ -43,6 +43,10 @@ data class ChatMessage(
     val partCount: Int? = null,
     /** Firestore `weather`. Null on older documents. */
     val weather: WeatherCard? = null,
+    /** Firestore `extended_body`. Optional hidden expansion markdown. */
+    val extendedBody: String? = null,
+    /** Firestore `owner`. Null/blank = Gal; `rina` / mother's email = Rina. */
+    val owner: String? = null,
 )
 
 @Serializable
@@ -101,6 +105,7 @@ data class PageEntry(
     val botName: String = "",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
+    val owner: String? = null,
 )
 
 /** How far back the feed looks on a normal open. */

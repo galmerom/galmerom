@@ -59,6 +59,7 @@ import com.galmerom.botbekalut.domain.BIDI_PDI
 import com.galmerom.botbekalut.domain.ltrIsolate
 import com.galmerom.botbekalut.domain.wrapEmbeddedLtrRuns
 import com.galmerom.botbekalut.domain.parseInlines
+import com.galmerom.botbekalut.domain.tableColumnNumeric
 import com.galmerom.botbekalut.domain.tableColumnWidth
 import com.galmerom.botbekalut.domain.tableIsRtl
 
@@ -97,6 +98,10 @@ fun MarkdownTable(
             tableColumnWidth(contentDp, maxDp).dp
         }
     }
+    val numericColumns = remember(table) {
+        val cols = table.rows.maxOfOrNull { it.size } ?: 0
+        List(cols) { col -> tableColumnNumeric(table.rows, col) }
+    }
     val layout = if (remember(table) { tableIsRtl(table.rows) }) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalLayoutDirection provides layout) {
         Column(
@@ -110,8 +115,9 @@ fun MarkdownTable(
                 MeasuredTableRow(
                     row = row,
                     header = index == 0,
-                    zebra = index % 2 == 0,
+                    zebra = index % 2 == 1,
                     widths = widths,
+                    numericColumns = numericColumns,
                     scroll = scroll,
                     style = style,
                 )
@@ -131,6 +137,7 @@ private fun MeasuredTableRow(
     header: Boolean,
     zebra: Boolean,
     widths: List<Dp>,
+    numericColumns: List<Boolean>,
     scroll: ScrollState,
     style: androidx.compose.ui.text.TextStyle,
 ) {
@@ -151,6 +158,7 @@ private fun MeasuredTableRow(
                     header = header,
                     width = widths.getOrElse(column) { 96.dp },
                     style = style,
+                    numeric = numericColumns.getOrElse(column) { false },
                 )
             }
         }.mapIndexed { column, measurable ->
@@ -170,6 +178,7 @@ private fun MeasuredTableRow(
                     width = widths.getOrElse(0) { 96.dp },
                     modifier = Modifier.fillMaxHeight(),
                     style = style,
+                    numeric = numericColumns.getOrElse(0) { false },
                 )
                 Row(
                     Modifier
@@ -184,6 +193,7 @@ private fun MeasuredTableRow(
                             width = widths.getOrElse(offset + 1) { 96.dp },
                             modifier = Modifier.fillMaxHeight(),
                             style = style,
+                            numeric = numericColumns.getOrElse(offset + 1) { false },
                         )
                     }
                 }
@@ -209,6 +219,7 @@ private fun TableCell(
     width: Dp,
     style: androidx.compose.ui.text.TextStyle,
     modifier: Modifier = Modifier,
+    numeric: Boolean = false,
 ) {
     val context = LocalContext.current
     val linkColor = MaterialTheme.colorScheme.primary
@@ -235,7 +246,10 @@ private fun TableCell(
             Text(
                 annotated,
                 modifier = Modifier.fillMaxWidth(),
-                style = style.copy(textDirection = textDirection, textAlign = TextAlign.Start),
+                style = style.copy(
+                    textDirection = textDirection,
+                    textAlign = if (numeric && !header) TextAlign.End else TextAlign.Start,
+                ),
                 softWrap = true,
                 overflow = TextOverflow.Visible,
                 maxLines = Int.MAX_VALUE,
@@ -284,6 +298,10 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
                     append(BIDI_PDI)
                 }
             }
+            is Inline.Badge -> appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr)
+            is Inline.ProgressInline -> append(inline.label)
+            is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
+            is Inline.CopyInline -> append(inline.text)
         }
     }
 }

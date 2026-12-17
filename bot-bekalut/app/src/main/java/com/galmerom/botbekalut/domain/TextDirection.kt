@@ -152,6 +152,10 @@ fun inlineDirectionSource(inlines: List<Inline>): String = buildString {
                 Inline.LineBreak -> append('\n')
                 is Inline.Style -> walk(inline.children)
                 is Inline.Link -> walk(inline.children)
+                is Inline.Badge -> walk(inline.children)
+                is Inline.ProgressInline -> append(inline.label)
+                is Inline.RatingInline -> append("${inline.score}")
+                is Inline.CopyInline -> append(inline.text)
             }
         }
     }

@@ -37,6 +37,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -69,6 +71,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -770,6 +773,8 @@ private fun MessageBubble(
         animationSpec = tween(400),
         label = "highlight",
     )
+    val extendedBody = message.extendedBody?.takeIf { it.isNotBlank() }
+    var extendedOpen by rememberSaveable(message.id + ":ext") { mutableStateOf(false) }
     val visibleContent = remember(message.content) { stripVideoMarkers(message.content) }
     val plain = remember(visibleContent, message.images) { messagePlainText(message.copy(content = visibleContent)) }
     val segments = remember(message.content, message.videos.size, message.images.size) {
@@ -955,6 +960,24 @@ private fun MessageBubble(
                     null
                 },
             )
+        }
+        if (extendedBody != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = { extendedOpen = !extendedOpen }) {
+                    Icon(
+                        if (extendedOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (extendedOpen) "כווץ" else "הרחב",
+                    )
+                }
+            }
+            if (extendedOpen) {
+                MarkdownBlocks(
+                    markdown = extendedBody,
+                    onImage = onImage,
+                    onTable = onTable,
+                    onSaveImage = { url, alt -> onSaveImage(url, alt) },
+                )
+            }
         }
         if (onRequestDelete != null) {
             Row(

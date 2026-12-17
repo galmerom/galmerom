@@ -48,7 +48,25 @@ private fun snippetPieces(markdown: String): List<SnippetPiece> {
             is Block.Quote -> collectSnippetInlines(block.inlines, blockPieces)
             is Block.BulletList -> block.items.forEachIndexed { index, item ->
                 if (index > 0) snippetNewline(blockPieces)
-                collectSnippetInlines(item, blockPieces)
+                collectSnippetInlines(item.inlines, blockPieces)
+            }
+            is Block.Callout -> collectSnippetInlines(block.inlines, blockPieces)
+            is Block.MutedCaption -> collectSnippetInlines(block.inlines, blockPieces)
+            is Block.Details -> {
+                collectSnippetInlines(block.title, blockPieces)
+                if (block.bodyMarkdown.isNotBlank()) {
+                    snippetNewline(blockPieces)
+                    blockPieces += SnippetPiece(block.bodyMarkdown, null)
+                }
+            }
+            is Block.Metrics -> block.cells.forEach { cell ->
+                blockPieces += SnippetPiece("${cell.label} ${cell.value}", null)
+            }
+            is Block.KeyValue -> block.pairs.forEach { (key, value) ->
+                blockPieces += SnippetPiece("$key: $value", null)
+            }
+            is Block.ImageCarousel -> block.images.forEach { (alt, url) ->
+                blockPieces += SnippetPiece(alt.ifBlank { url }, url)
             }
             is Block.Code -> if (block.text.isNotEmpty()) blockPieces += SnippetPiece(block.text, null)
             is Block.Table -> block.rows.forEachIndexed { rowIndex, row ->
@@ -83,6 +101,10 @@ private fun collectSnippetInlines(inlines: List<Inline>, into: MutableList<Snipp
                 val url = inline.url.takeIf { it.isNotBlank() && it != label }
                 into += SnippetPiece(label, url)
             }
+            is Inline.Badge -> collectSnippetInlines(inline.children, into)
+            is Inline.ProgressInline -> into += SnippetPiece(inline.label, null)
+            is Inline.RatingInline -> into += SnippetPiece("${inline.score}/${inline.outOf}", null)
+            is Inline.CopyInline -> into += SnippetPiece(inline.text, null)
         }
     }
 }

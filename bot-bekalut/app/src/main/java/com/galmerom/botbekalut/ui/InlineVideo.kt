@@ -155,7 +155,7 @@ fun InlineVideo(
         current.addListener(listener)
         onDispose { current.removeListener(listener) }
     }
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
         if (failed) {
             Text("לא ניתן להפעיל", style = MaterialTheme.typography.bodyLarge)
             TextButton(onClick = {
@@ -199,6 +199,7 @@ fun InlineVideo(
                         model = video.thumbUrl,
                         contentDescription = video.name.ifBlank { "סרטון" },
                         contentScale = ContentScale.Crop,
+                        alignment = Alignment.Center,
                         modifier = Modifier.fillMaxSize(),
                         onError = { thumbFailed = true },
                     )
