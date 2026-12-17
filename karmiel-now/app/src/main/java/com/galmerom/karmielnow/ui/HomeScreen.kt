@@ -30,12 +30,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.R
 import com.galmerom.karmielnow.domain.HomeWeatherIcon
+import com.galmerom.karmielnow.domain.UserRole
 import com.galmerom.karmielnow.ui.theme.BadgeRed
 
 data class MenuEntry(val screen: String, val label: String)
 
 /** Home grid. First label of each row is the start (right) side in RTL. */
-fun homeIconRows(): List<List<MenuEntry>> = listOf(
+fun homeIconRows(role: UserRole = UserRole.FAMILY): List<List<MenuEntry>> {
+    val rows = homeIconRowsBase().map { row ->
+        row.map { entry ->
+            if (role == UserRole.RELATIVE && entry.screen == "deals") MenuEntry("info-protocols", "פרוטוקולים")
+            else entry
+        }
+    }
+    if (role != UserRole.RELATIVE) return rows
+    return rows.mapIndexed { index, row ->
+        if (index == rows.lastIndex) row.filter { it.screen != "info-protocols" } else row
+    }.filter { it.isNotEmpty() }
+}
+
+private fun homeIconRowsBase(): List<List<MenuEntry>> = listOf(
     listOf(
         MenuEntry("weather", "מזג אוויר"),
         MenuEntry("food", "מסעדות"),

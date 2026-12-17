@@ -42,7 +42,9 @@ fun filterFields(query: String, fields: List<DoctorField>): List<DoctorField> {
 private val ISO = DateTimeFormatter.ISO_LOCAL_DATE
 
 fun untilFor(window: String, today: LocalDate): String = when (window) {
+    "days2" -> today.plusDays(2).format(ISO)
     "week" -> today.plusDays(7).format(ISO)
+    "month" -> today.plusMonths(1).format(ISO)
     else -> today.plusMonths(1).format(ISO)
 }
 

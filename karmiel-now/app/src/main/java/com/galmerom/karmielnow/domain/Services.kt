@@ -122,6 +122,15 @@ fun motzashServices(items: List<CityService>, kind: String): List<CityService> =
 fun isLeisureService(service: CityService): Boolean =
     service.kind == "leisure" || service.kindHe == "בילוי"
 
+fun serviceDistanceKm(service: CityService, homeLat: Double?, homeLng: Double?): Double =
+    pharmacyDistanceKm(service, homeLat, homeLng)
+
 /** All entertainment venues for «לאן יוצאים» (no Shabbat filter). */
-fun leisureServicesAll(items: List<CityService>): List<CityService> =
-    items.filter(::isLeisureService).sortedBy { it.distanceKm ?: Double.MAX_VALUE }
+fun leisureServicesAll(
+    items: List<CityService>,
+    homeLat: Double? = null,
+    homeLng: Double? = null,
+): List<CityService> = items.filter(::isLeisureService).map { service ->
+    val km = serviceDistanceKm(service, homeLat, homeLng)
+    if (km < Double.MAX_VALUE) service.copy(distanceKm = km) else service
+}.sortedWith(compareBy<CityService> { it.distanceKm ?: Double.MAX_VALUE }.thenBy { it.name })

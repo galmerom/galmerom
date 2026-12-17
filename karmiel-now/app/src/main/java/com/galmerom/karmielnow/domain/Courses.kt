@@ -44,13 +44,11 @@ fun coursesForScreen(
     timeOfDay: String,
     city: String,
     query: String,
-    showMixed: Boolean,
     now: Long,
 ): List<Course> {
     val needle = query.trim()
     return items.filter { course ->
         stillCurrent(course.expireAt, now) &&
-            (showMixed || !course.mixed) &&
             (category.isEmpty() || course.category == category) &&
             (day.isEmpty() || day in course.weekdays) &&
             (timeOfDay.isEmpty() || course.timeOfDay == timeOfDay) &&

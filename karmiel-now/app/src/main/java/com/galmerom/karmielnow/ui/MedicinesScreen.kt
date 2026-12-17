@@ -37,11 +37,24 @@ import com.galmerom.karmielnow.data.AppConfigRepository
 import com.galmerom.karmielnow.data.MedRequestRepository
 import com.galmerom.karmielnow.data.MedSnapshot
 import com.galmerom.karmielnow.data.SettingsStore
+import com.galmerom.karmielnow.data.WatchRepository
 import com.galmerom.karmielnow.data.WebhookClient
+import com.galmerom.karmielnow.domain.KnWatch
 import com.galmerom.karmielnow.domain.MED_BOT_ID
 import com.galmerom.karmielnow.domain.MED_EMAIL
+import com.galmerom.karmielnow.domain.UserRole
+import com.galmerom.karmielnow.domain.buildMedicineWatchFields
+import com.galmerom.karmielnow.domain.defaultMedWatchExpires
 import com.galmerom.karmielnow.domain.medPrompt
+import com.galmerom.karmielnow.domain.roleWire
+import com.galmerom.karmielnow.domain.watchHelpTextMedicine
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.Switch
+import java.time.LocalDate
+import com.galmerom.karmielnow.domain.JERUSALEM
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -65,6 +78,7 @@ class MedicinesViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = MedRequestRepository()
     private val configRepo = AppConfigRepository()
     private val hooks = WebhookClient()
+    private val watchRepo = WatchRepository()
     private val settings = SettingsStore(app)
     private val _id = MutableStateFlow("")
     val requestId = _id.asStateFlow()
@@ -72,8 +86,14 @@ class MedicinesViewModel(app: Application) : AndroidViewModel(app) {
     val snap = _snap.asStateFlow()
     private val _delivery = MutableStateFlow("")
     val delivery = _delivery.asStateFlow()
+    private val _activeWatches = MutableStateFlow<List<KnWatch>>(emptyList())
+    val activeWatches = _activeWatches.asStateFlow()
+    private val _endedWatches = MutableStateFlow<List<KnWatch>>(emptyList())
+    val endedWatches = _endedWatches.asStateFlow()
     private var listenJob: kotlinx.coroutines.Job? = null
+    private var watchJob: kotlinx.coroutines.Job? = null
     private var lastEmail = ""
+    private var lastRole: UserRole = UserRole.FAMILY
 
     init {
         viewModelScope.launch {
@@ -92,16 +112,43 @@ class MedicinesViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun send(query: String, email: String, uid: String, images: List<ByteArray>, area: String) {
+    fun bindUser(uid: String) {
+        if (uid.isBlank()) return
+        watchJob?.cancel()
+        val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+        watchJob = viewModelScope.launch {
+            launch { watchRepo.listenActive(uid).collect { _activeWatches.value = it.filter { w -> w.kind == com.galmerom.karmielnow.domain.WatchKind.MEDICINE } } }
+            launch { watchRepo.listenEnded(uid, since).collect { _endedWatches.value = it.filter { w -> w.kind == com.galmerom.karmielnow.domain.WatchKind.MEDICINE } } }
+        }
+    }
+
+    fun stopWatch(id: String) {
+        viewModelScope.launch { runCatching { watchRepo.stop(id) } }
+    }
+
+    fun send(query: String, email: String, uid: String, images: List<ByteArray>, area: String, role: UserRole) {
         lastEmail = email
+        lastRole = role
         viewModelScope.launch {
-            val id = runCatching { repo.create(query, email, uid, images, area) }.getOrNull()
+            val id = runCatching { repo.create(query, email, uid, images, area, roleWire(role)) }.getOrNull()
             if (id == null) {
                 _snap.update { it.copy(error = "השליחה נכשלה") }
             } else {
                 open(id)
-                deliver(id)
+                if (role == UserRole.FAMILY) deliver(id) else _delivery.value = ""
             }
+        }
+    }
+
+    fun startWatch(query: String, email: String, uid: String, role: UserRole, hours: List<Int>, notifyOnMiss: Boolean, area: String) {
+        viewModelScope.launch {
+            val expires = defaultMedWatchExpires(LocalDate.now(JERUSALEM))
+            val fields = buildMedicineWatchFields(query, area, hours, notifyOnMiss, email, uid, role, expires)
+            if (fields == null) {
+                _snap.update { it.copy(error = "לא הצלחתי ליצור מעקב") }
+                return@launch
+            }
+            runCatching { watchRepo.create(fields) }
         }
     }
 
@@ -122,11 +169,14 @@ class MedicinesViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MedicinesScreen(
     email: String,
     uid: String,
+    role: UserRole,
     openedRequest: String?,
+    scrollToWatchId: String? = null,
     model: MedicinesViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -138,6 +188,14 @@ fun MedicinesScreen(
     var area by remember { mutableStateOf("") }
     var askArea by remember { mutableStateOf(false) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var watchMode by remember { mutableStateOf(false) }
+    var hour10 by remember { mutableStateOf(true) }
+    var hour17 by remember { mutableStateOf(true) }
+    var notifyOnMiss by remember { mutableStateOf(false) }
+    var endedExpanded by remember { mutableStateOf(false) }
+    val activeWatches by model.activeWatches.collectAsState()
+    val endedWatches by model.endedWatches.collectAsState()
+    LaunchedEffect(uid) { model.bindUser(uid) }
     LaunchedEffect(openedRequest) { if (!openedRequest.isNullOrBlank()) model.open(openedRequest) }
     LaunchedEffect(delivery, requestId) {
         if (delivery == "handoff" && requestId.isNotBlank()) handOff(context, medPrompt(name, requestId), photos.firstOrNull())
@@ -169,14 +227,56 @@ fun MedicinesScreen(
             }
         }
         OutlinedTextField(name, { name = it }, label = { Text("או כתוב שם של תרופה") }, modifier = Modifier.fillMaxWidth())
-        Button(
-            onClick = {
-                val bytes = photos.mapNotNull { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
-                model.send(name, email, uid, bytes, "כרמיאל")
-            },
-            enabled = name.isNotBlank() || photos.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        ) { Text("שלח") }
+        if (role == UserRole.RELATIVE) {
+            Text(
+                "החיפוש בודק מלאי בסניפי סופר־פארם",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        FlowRow(modifier = Modifier.padding(top = 8.dp)) {
+            FilterChipToggle("חיפוש חד־פעמי", !watchMode) { watchMode = false }
+            FilterChipToggle("מעקב עד שיימצא", watchMode) { watchMode = true }
+        }
+        if (watchMode) {
+            Text("שעות בדיקה", style = MaterialTheme.typography.titleSmall)
+            FlowRow {
+                FilterChipToggle("10:00", hour10) { hour10 = !hour10 || !hour17 }
+                FilterChipToggle("17:00", hour17) { hour17 = !hour17 || !hour10 }
+            }
+            Row {
+                Text("התראה גם כשלא נמצא", modifier = Modifier.weight(1f))
+                Switch(checked = notifyOnMiss, onCheckedChange = { notifyOnMiss = it })
+            }
+            Text(watchHelpTextMedicine(notifyOnMiss), style = MaterialTheme.typography.bodySmall)
+            val watchHours = listOfNotNull(if (hour10) 10 else null, if (hour17) 17 else null)
+            val watchQuery = name.ifBlank { snap.identifiedName.orEmpty() }
+            Button(
+                onClick = {
+                    model.startWatch(watchQuery, email, uid, role, watchHours, notifyOnMiss, "כרמיאל")
+                },
+                enabled = watchQuery.isNotBlank() && watchHours.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) { Text("הפעל מעקב") }
+            if (watchQuery.isBlank()) {
+                Text("למעקב צריך שם תרופה", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        } else {
+            Button(
+                onClick = {
+                    val bytes = photos.mapNotNull { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
+                    model.send(name, email, uid, bytes, "כרמיאל", role)
+                },
+                enabled = name.isNotBlank() || photos.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) { Text("שלח") }
+        }
+        snap.identifiedName?.takeIf { it.isNotBlank() && name.isBlank() }?.let { identified ->
+            TextButton(onClick = { name = identified; watchMode = true }) {
+                Text("הפעל מעקב על $identified")
+            }
+        }
         Text("התשובה תופיע כאן ותקבל התראה", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
         when (delivery) {
             "unconnected" -> Text("הבוט עוד לא מחובר, הבקשה נשמרה")
@@ -208,9 +308,29 @@ fun MedicinesScreen(
             OutlinedTextField(area, { area = it }, label = { Text("עיר") }, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = {
                 val bytes = photos.mapNotNull { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
-                model.send(name, email, uid, bytes, area.ifBlank { "כרמיאל" })
+                model.send(name, email, uid, bytes, area.ifBlank { "כרמיאל" }, role)
                 askArea = false
             }) { Text("שלח לאזור") }
+        }
+        if (activeWatches.isNotEmpty()) {
+            WatchSectionTitle(activeWatches.size)
+            activeWatches.forEach { watch ->
+                ActiveWatchCard(
+                    watch = watch,
+                    highlighted = watch.id == scrollToWatchId,
+                    onStop = { model.stopWatch(watch.id) },
+                )
+            }
+        }
+        if (endedWatches.isNotEmpty()) {
+            TextButton(onClick = { endedExpanded = !endedExpanded }) {
+                Text(if (endedExpanded) "הסתר מעקבים שהסתיימו" else "מעקבים שהסתיימו (${endedWatches.size})")
+            }
+            if (endedExpanded) {
+                endedWatches.forEach { watch ->
+                    ActiveWatchCard(watch, false, {}, showStop = false)
+                }
+            }
         }
     }
 }

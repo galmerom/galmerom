@@ -39,8 +39,13 @@ import com.galmerom.karmielnow.data.DealsRepository
 import com.galmerom.karmielnow.data.PlacesRepository
 import com.galmerom.karmielnow.data.TrucksRepository
 import com.galmerom.karmielnow.domain.YNET_TOPIC
-import com.galmerom.karmielnow.domain.isFamilyEmail
+import com.galmerom.karmielnow.data.RolesRepository
+import com.galmerom.karmielnow.domain.UserRole
+import com.galmerom.karmielnow.domain.resolveRole
+import com.galmerom.karmielnow.domain.roleWire
 import com.galmerom.karmielnow.domain.isMedUser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.galmerom.karmielnow.domain.migrateTheme
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -63,7 +68,7 @@ sealed interface Gate {
     data object Loading : Gate
     data object SignedOut : Gate
     data class Denied(val email: String?) : Gate
-    data class Ready(val uid: String, val email: String) : Gate
+    data class Ready(val uid: String, val email: String, val role: UserRole) : Gate
 }
 
 data class UiState(
@@ -101,6 +106,7 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
     private val cache = FeedCache(app)
     private val repo = KnRepository()
+    private val rolesRepo = RolesRepository()
     private val airRepo = AirRepository()
     private val meteo = OpenMeteoClient()
     private val auth = FirebaseAuth.getInstance()
@@ -352,18 +358,47 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { user.reload().await() }
         val fresh = auth.currentUser ?: user
         val email = fresh.email
-        if (!isFamilyEmail(email) || !fresh.isEmailVerified) {
+        if (!fresh.isEmailVerified) {
             activeUid = null
             _state.update { it.copy(gate = Gate.Denied(email), signingIn = false, refreshing = false) }
             return
         }
+        val settings = _state.value.settings
+        var role = resolveRole(email, settings.cachedUserRole.ifBlank { null })
+        if (role == null) {
+            val docRole = runCatching { rolesRepo.loadRole(email.orEmpty()) }.getOrNull()
+            role = resolveRole(email, docRole)
+        }
+        if (role == null) {
+            activeUid = null
+            _state.update { it.copy(gate = Gate.Denied(email), signingIn = false, refreshing = false) }
+            return
+        }
+        if (roleWire(role) != settings.cachedUserRole) {
+            store.update { it.copy(cachedUserRole = roleWire(role)) }
+        }
         activeUid = fresh.uid
-        syncMedTopic(fresh.uid, isMedUser(email))
+        syncMedTopic(fresh.uid, isMedUser(role))
         syncDocTopic(fresh.uid, true)
+        viewModelScope.launch {
+            val docRole = runCatching { rolesRepo.loadRole(email.orEmpty()) }.getOrNull()
+            val freshRole = resolveRole(email, docRole)
+            if (freshRole == null) {
+                activeUid = null
+                _state.update { it.copy(gate = Gate.Denied(email), signingIn = false) }
+                return@launch
+            }
+            if (freshRole == role) return@launch
+            store.update { it.copy(cachedUserRole = roleWire(freshRole)) }
+            _state.update { current ->
+                val ready = current.gate as? Gate.Ready ?: return@update current
+                current.copy(gate = ready.copy(role = freshRole))
+            }
+        }
         val cached = cache.load()
         _state.update {
             it.copy(
-                gate = Gate.Ready(fresh.uid, email ?: ""),
+                gate = Gate.Ready(fresh.uid, email ?: "", role),
                 news = cached.news,
                 alerts = cached.alerts,
                 events = cached.events,
@@ -419,9 +454,9 @@ class KarmielNowViewModel(app: Application) : AndroidViewModel(app) {
             persistCache()
         }
         pushAheadCursors(uid, localCursors, bundle.cursors)
-        val places = runCatching { PlacesRepository().load() }.getOrNull()
-        val trucks = runCatching { TrucksRepository().load() }.getOrNull()
-        val deals = runCatching { DealsRepository().load() }.getOrNull()
+        val places = runCatching { withContext(Dispatchers.Default) { PlacesRepository().load() } }.getOrNull()
+        val trucks = runCatching { withContext(Dispatchers.Default) { TrucksRepository().load() } }.getOrNull()
+        val deals = runCatching { withContext(Dispatchers.Default) { DealsRepository().load() } }.getOrNull()
         _state.update {
             it.copy(
                 placeSeen = places?.map { place -> place.firstSeenAt } ?: it.placeSeen,

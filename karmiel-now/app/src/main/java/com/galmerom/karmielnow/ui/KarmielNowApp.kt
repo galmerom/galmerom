@@ -130,7 +130,7 @@ fun KarmielNowApp(viewModel: KarmielNowViewModel = viewModel()) {
                 onSignIn = viewModel::signIn,
             )
             is Gate.Denied -> DeniedPane(email = gate.email, onSignOut = viewModel::signOut)
-            is Gate.Ready -> Home(viewModel = viewModel, email = gate.email, notice = notice)
+            is Gate.Ready -> Home(viewModel = viewModel, email = gate.email, role = gate.role, notice = notice)
         }
         val article = notice
         if (article != null && state.gate !is Gate.Ready) {
@@ -144,7 +144,12 @@ fun KarmielNowApp(viewModel: KarmielNowViewModel = viewModel()) {
 }
 
 @Composable
-private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galmerom.karmielnow.domain.YnetNotice?) {
+private fun Home(
+    viewModel: KarmielNowViewModel,
+    email: String,
+    role: com.galmerom.karmielnow.domain.UserRole,
+    notice: com.galmerom.karmielnow.domain.YnetNotice?,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -156,12 +161,26 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
     val now = System.currentTimeMillis()
     val medId by MedInbox.requestId.collectAsStateWithLifecycle()
     val docId by DocInbox.requestId.collectAsStateWithLifecycle()
+    val watchId by WatchInbox.watchId.collectAsStateWithLifecycle()
+    val watchKind by WatchInbox.watchKind.collectAsStateWithLifecycle()
     var floors by androidx.compose.runtime.remember { mutableStateOf(mapOf<String, Long>()) }
     LaunchedEffect(medId) {
-        if (!medId.isNullOrBlank() && com.galmerom.karmielnow.domain.isMedUser(email)) stackRaw = "home,medicines"
+        if (!medId.isNullOrBlank() && com.galmerom.karmielnow.domain.isMedUser(role)) stackRaw = "home,medicines"
     }
     LaunchedEffect(docId) {
         if (!docId.isNullOrBlank()) stackRaw = "home,doctors"
+    }
+    LaunchedEffect(watchId, watchKind) {
+        if (watchId.isNullOrBlank()) return@LaunchedEffect
+        when (watchKind) {
+            "medicine" -> stackRaw = "home,medicines"
+            else -> stackRaw = "home,doctors"
+        }
+    }
+    LaunchedEffect(role, stackRaw) {
+        if (role == com.galmerom.karmielnow.domain.UserRole.RELATIVE && stackRaw.contains("deals")) {
+            stackRaw = stackRaw.split(",").filter { it != "deals" }.ifEmpty { listOf("home") }.joinToString(",")
+        }
     }
     LaunchedEffect(screen) {
         if (screen != "home") floors = floors + (screen to viewModel.markOpened(screen))
@@ -241,11 +260,17 @@ private fun Home(viewModel: KarmielNowViewModel, email: String, notice: com.galm
                             screen = screen,
                             state = state,
                             email = email,
+                            role = role,
                             now = now,
                             floors = floors,
                             medRequest = medId,
                             docRequest = docId,
-                            onOpen = { id -> stackRaw = (stack + id).joinToString(",") },
+                            watchId = watchId,
+                            watchKind = watchKind,
+                            onOpen = { id ->
+                                if (id == "deals" && role == com.galmerom.karmielnow.domain.UserRole.RELATIVE) return@AppPage
+                                stackRaw = (stack + id).joinToString(",")
+                            },
                             onHide = viewModel::hidePlace,
                             onClearNote = viewModel::clearHideNote,
                             onRememberNew = viewModel::rememberNewEvents,
@@ -262,15 +287,19 @@ private fun AppPage(
     screen: String,
     state: com.galmerom.karmielnow.UiState,
     email: String,
+    role: com.galmerom.karmielnow.domain.UserRole,
     now: Long,
     floors: Map<String, Long>,
     medRequest: String?,
     docRequest: String?,
+    watchId: String?,
+    watchKind: String?,
     onOpen: (String) -> Unit,
     onHide: (String, String, Boolean) -> Unit,
     onClearNote: () -> Unit,
     onRememberNew: (Set<String>, Set<String>) -> Unit,
 ) {
+    val showDeals = com.galmerom.karmielnow.domain.canSeeDeals(role)
     val uid = (state.gate as Gate.Ready).uid
     val name = FirebaseAuth.getInstance().currentUser?.displayName.orEmpty().ifBlank { email }
     val install = state.settings.installTime
@@ -278,7 +307,7 @@ private fun AppPage(
     val card = state.liveWeather?.card ?: state.weather?.card
     when (screen) {
         "home" -> HomeScreen(
-            rows = homeIconRows().map { row ->
+            rows = homeIconRows(role).map { row ->
                 row.map { entry ->
                     val open = { onOpen(entry.screen) }
                     when (entry.screen) {
@@ -309,7 +338,7 @@ private fun AppPage(
             },
         )
         "weather" -> NowScreen(state, now, viewModelRefresh(state))
-        "food" -> FoodScreen(uid, email, name, now, state.refreshing, floors["food"] ?: floor("food"))
+        "food" -> FoodScreen(uid, email, name, now, state.refreshing, floors["food"] ?: floor("food"), showDeals)
         "news" -> NewsScreen(state, now, floors["news"] ?: floor("news"))
         "events" -> EventsScreen(
             state,
@@ -318,7 +347,7 @@ private fun AppPage(
             state.settings.seenNewEventIds.toSet(),
             onRememberNew,
         )
-        "deals" -> DealsScreen(floors["deals"] ?: floor("deals"))
+        "deals" -> if (showDeals) DealsScreen(floors["deals"] ?: floor("deals")) else Text("אין גישה")
         "report" -> Report106Screen()
         "cinema" -> CinemaScreen(state, now, floors["cinema"] ?: floor("cinema"))
         "trucks" -> TrucksScreen(email, now, state.refreshing, floors["trucks"] ?: floor("trucks"))
@@ -341,12 +370,12 @@ private fun AppPage(
         "info-pharmacies" -> PharmacyPage(now)
         "info-vet" -> VetPage(now)
         "shabbat" -> ShabbatMenu { id -> onOpen(if (id == "food") "shabbat-food" else "shabbat-$id") }
-        "shabbat-food" -> ShabbatScreen(uid, email, name, now, state.refreshing)
+        "shabbat-food" -> ShabbatScreen(uid, email, name, now, state.refreshing, showDeals)
         "shabbat-supermarket" -> ShabbatServicePage("supermarket", now)
         "shabbat-pharmacy" -> ShabbatServicePage("pharmacy", now)
         "shabbat-leisure" -> ShabbatServicePage("leisure", now)
-        "medicines" -> MedicinesScreen(email, uid, medRequest)
-        "doctors" -> DoctorSearchScreen(email, uid, docRequest)
+        "medicines" -> MedicinesScreen(email, uid, role, medRequest, watchId.takeIf { watchKind == "medicine" })
+        "doctors" -> DoctorSearchScreen(email, uid, role, docRequest, watchId.takeIf { watchKind != "medicine" })
         else -> Text("אין מסך")
     }
 }

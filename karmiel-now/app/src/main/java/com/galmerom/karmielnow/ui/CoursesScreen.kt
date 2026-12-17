@@ -45,7 +45,6 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
     var time by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    var mixed by remember { mutableStateOf(false) }
     var onlyNew by remember { mutableStateOf(false) }
     var heartsOnly by remember { mutableStateOf(false) }
     var hiddenOnly by remember { mutableStateOf(false) }
@@ -58,13 +57,12 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
             return@Column
         }
         FeedSearchBar(query, { query = it }, "חיפוש לפי שם", heartsOnly, { heartsOnly = !heartsOnly }, Modifier.padding(top = 8.dp))
-        val categories = listOf("" to "הכל") + source.map { it.category }.filter { it.isNotBlank() }.distinct().sorted().map { it to it }
+        val categories = listOf("" to "הכל (כולל נוער)") + source.map { it.category }.filter { it.isNotBlank() }.distinct().sorted().map { it to it }
         FilterBar {
             FilterMenu("סוג חוג", category, categories) { category = it }
             FilterMenu("יום", day, DAYS) { day = it }
-            FilterMenu("בוקר או ערב", time, TIMES) { time = it }
+            FilterMenu("זמן", time, TIMES) { time = it }
             FilterMenu("מקום", city, CITIES) { city = it }
-            FilterChipToggle("הצג גם קבוצות מעורבות עם נוער", mixed) { mixed = !mixed }
             FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
             FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
         }
@@ -73,7 +71,7 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
         val now = System.currentTimeMillis()
         val shown = applyHiddenFeed(
             applyHeartsOnly(
-                applyOnlyNew(coursesForScreen(source, category, day, time, city, query, mixed, now), onlyNew, { it.firstSeenAt }, dotFloor),
+                applyOnlyNew(coursesForScreen(source, category, day, time, city, query, now), onlyNew, { it.firstSeenAt }, dotFloor),
                 heartsOnly,
                 hearts.ids,
             ) { it.id },

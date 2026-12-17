@@ -26,6 +26,8 @@ data class AppSettings(
     val medRequestId: String = "",
     val docRequestId: String = "",
     val seenNewEventIds: List<String> = emptyList(),
+    /** Cached `UserRole` wire (`family` / `relative`) for offline cold start. */
+    val cachedUserRole: String = "",
 ) {
     fun sanitized(): AppSettings = copy(
         themeId = ThemeId.fromId(themeId).id,

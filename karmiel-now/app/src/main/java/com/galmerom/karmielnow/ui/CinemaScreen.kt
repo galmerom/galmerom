@@ -36,7 +36,7 @@ import com.galmerom.karmielnow.domain.formatEventWhen
 import com.galmerom.karmielnow.domain.applyHeartsOnly
 import com.galmerom.karmielnow.domain.groupFilms
 import com.galmerom.karmielnow.domain.splitFilmSections
-import com.galmerom.karmielnow.domain.screeningFlags
+import com.galmerom.karmielnow.domain.compactScreeningsByDay
 
 @Composable
 fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
@@ -169,15 +169,7 @@ private fun FilmRow(
                 card.cinemas.forEach { block ->
                     val where = listOf(cinemaLabel(block.cinema), block.city).filter { it.isNotBlank() }.joinToString(" · ")
                     Text(where, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                    val lines = if (byFilm) {
-                        block.screenings.joinToString("\n") { screening ->
-                            listOf(formatEventWhen(screening.start), screeningFlags(screening)).filter { it.isNotBlank() }.joinToString(" · ")
-                        }
-                    } else {
-                        block.screenings.groupBy { formatEventWhen(it.start).substringBefore(" ") }.entries.joinToString("\n") { (day, rows) ->
-                            "$day " + rows.joinToString(", ") { formatEventWhen(it.start).substringAfter(" ") }
-                        }
-                    }
+                    val lines = compactScreeningsByDay(block.screenings)
                     Text(lines, style = MaterialTheme.typography.bodyMedium)
                 }
             }

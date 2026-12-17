@@ -37,7 +37,9 @@ import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.galmerom.karmielnow.UiState
 import com.galmerom.karmielnow.domain.FEED_NEWS
-import com.galmerom.karmielnow.domain.NEWS_CATEGORIES
+import com.galmerom.karmielnow.domain.NEWS_CHIP_CATEGORIES
+import com.galmerom.karmielnow.domain.newsSummaryCollapsible
+import com.galmerom.karmielnow.domain.newsSummaryVisible
 import com.galmerom.karmielnow.domain.NewsItem
 import com.galmerom.karmielnow.domain.applyHeartsOnly
 import com.galmerom.karmielnow.domain.applyHiddenFeed
@@ -74,7 +76,7 @@ fun NewsScreen(state: UiState, now: Long, dotFloor: Long) {
     ) { it.id }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            NEWS_CATEGORIES.forEach { (id, label) ->
+            NEWS_CHIP_CATEGORIES.forEach { (id, label) ->
                 TextButton(onClick = { category = id }) {
                     Text(if (category == id) "✓ $label" else label)
                 }
@@ -156,6 +158,7 @@ private fun NewsCard(
     onVideo: () -> Unit,
 ) {
     val context = LocalContext.current
+    var summaryExpanded by remember(item.id, item.summary) { mutableStateOf(false) }
     FeedCard(highlighted = false, onClick = { openArticle(context, item) }) {
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         when (item.mediaKind) {
@@ -190,8 +193,13 @@ private fun NewsCard(
         item.summaryLine?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
         }
-        item.summary?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium)
+        item.summary?.let { summary ->
+            Text(newsSummaryVisible(summary, summaryExpanded), style = MaterialTheme.typography.bodyMedium)
+            if (newsSummaryCollapsible(summary)) {
+                TextButton(onClick = { summaryExpanded = !summaryExpanded }) {
+                    Text(if (summaryExpanded) "הסתר טקסט" else "קרא עוד")
+                }
+            }
         }
         Text(formatFeedStamp(item.publishedAt), style = MaterialTheme.typography.labelLarge)
         newsLinks(item).forEach { source ->

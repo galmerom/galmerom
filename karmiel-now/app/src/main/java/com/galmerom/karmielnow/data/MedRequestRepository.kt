@@ -14,6 +14,7 @@ data class MedSnapshot(
     val error: String? = null,
     val answeredAt: Long? = null,
     val createdAt: Long? = null,
+    val identifiedName: String? = null,
 )
 
 class MedRequestRepository {
@@ -25,6 +26,7 @@ class MedRequestRepository {
         uid: String,
         images: List<ByteArray>,
         area: String,
+        roleWire: String? = null,
     ): String {
         val id = db.collection("kn_med_requests").document().id
         images.forEachIndexed { index, bytes ->
@@ -37,17 +39,17 @@ class MedRequestRepository {
                 ),
             ).await()
         }
-        db.collection("kn_med_requests").document(id).set(
-            mapOf(
-                "query" to query.take(300),
-                "image_count" to images.size,
-                "area" to area,
-                "requester_email" to email,
-                "requester_uid" to uid,
-                "created_at" to FieldValue.serverTimestamp(),
-                "status" to "pending",
-            ),
-        ).await()
+        val body = mutableMapOf<String, Any>(
+            "query" to query.take(300),
+            "image_count" to images.size,
+            "area" to area,
+            "requester_email" to email,
+            "requester_uid" to uid,
+            "created_at" to FieldValue.serverTimestamp(),
+            "status" to "pending",
+        )
+        if (!roleWire.isNullOrBlank()) body["role"] = roleWire
+        db.collection("kn_med_requests").document(id).set(body).await()
         return id
     }
 
@@ -64,6 +66,7 @@ class MedRequestRepository {
                     error = snap.getString("error_he"),
                     answeredAt = snap.getTimestamp("answered_at")?.toDate()?.time,
                     createdAt = snap.getTimestamp("created_at")?.toDate()?.time,
+                    identifiedName = snap.getString("identified_name")?.takeIf { it.isNotBlank() },
                 ),
             )
         }

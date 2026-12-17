@@ -25,6 +25,10 @@ class YnetMessagingService : FirebaseMessagingService() {
             showDoc(data["req_id"].orEmpty(), message.notification?.body ?: "תוצאות חיפוש הרופא מוכנות")
             return
         }
+        if (data["kind"] == "kn_watch") {
+            showWatch(data)
+            return
+        }
         if (ynetNotice(data) == null) return
         ensureYnetChannel(this)
         val title = message.notification?.title ?: "ynet כרמיאל"
@@ -75,6 +79,34 @@ class YnetMessagingService : FirebaseMessagingService() {
         getSystemService(NotificationManager::class.java).notify(MED_CHANNEL_ID.hashCode(), notification)
     }
 
+    private fun showWatch(data: Map<String, String>) {
+        ensureWatchChannel(this)
+        val watchId = data["watch_id"].orEmpty()
+        val watchKind = data["watch_kind"].orEmpty()
+        val open = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("kind", "kn_watch")
+            putExtra("watch_id", watchId)
+            putExtra("watch_kind", watchKind)
+        }
+        val pending = PendingIntent.getActivity(
+            this,
+            ("watch:$watchId").hashCode(),
+            open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val title = if (watchKind == "medicine") "תרופות" else "חיפוש רופא"
+        val body = data["body"] ?: "עדכון מעקב"
+        val notification = NotificationCompat.Builder(this, WATCH_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(("watch:$watchId").hashCode(), notification)
+    }
+
     private fun showDoc(requestId: String, body: String) {
         ensureDocChannel(this)
         val open = Intent(this, MainActivity::class.java).apply {
@@ -101,6 +133,15 @@ class YnetMessagingService : FirebaseMessagingService() {
 
 const val MED_CHANNEL_ID = "kn_med"
 const val DOC_CHANNEL_ID = "kn_doc"
+const val WATCH_CHANNEL_ID = "kn_watch"
+
+fun ensureWatchChannel(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val channel = NotificationChannel(WATCH_CHANNEL_ID, "מעקבים", NotificationManager.IMPORTANCE_DEFAULT)
+    channel.description = "עדכוני מעקב רופא ותרופות"
+    manager.createNotificationChannel(channel)
+}
 
 fun ensureDocChannel(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
