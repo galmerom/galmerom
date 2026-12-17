@@ -38,6 +38,7 @@ import com.galmerom.botbekalut.domain.snippetWithLinks
 import com.galmerom.botbekalut.domain.targetMessageIdAfterDelete
 import com.galmerom.botbekalut.domain.topicFor
 import com.galmerom.botbekalut.domain.applyPullUnreadFromDatabase
+import com.galmerom.botbekalut.domain.mergeRetainedPulledMessages
 import com.galmerom.botbekalut.domain.chatBotButtons
 import com.galmerom.botbekalut.domain.messagesForBotFeed
 import com.galmerom.botbekalut.domain.visibleBots
@@ -287,6 +288,10 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             val result = applyPullUnreadFromDatabase(_state.value.messages, fetched, settings, now)
+            val updatedSettings = _state.value.settings.copy(
+                clearedBefore = result.clearedBefore,
+                readCursors = result.readCursors,
+            )
             updateSettings {
                 it.copy(
                     clearedBefore = result.clearedBefore,
@@ -294,6 +299,13 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             _state.update { it.copy(refreshing = false, messages = result.mergedMessages) }
+            cache.save(
+                result.mergedMessages,
+                _state.value.pages,
+                _state.value.hiddenPageIds,
+                now,
+                updatedSettings,
+            )
             _toasts.emit(
                 if (result.pulledCount > 0) {
                     "נמשכו ${result.pulledCount} הודעות"
@@ -632,7 +644,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
         activeUid = fresh.uid
         val now = System.currentTimeMillis()
-        val cached = cache.load(now)
+        val cached = cache.load(now, _state.value.settings)
         val settings = _state.value.settings
         val active = pickBot(cached.messages, settings)
         _state.update {
@@ -669,8 +681,11 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 if (userInitiated) _toasts.emit("לא הצלחתי לרענן")
             }
             is RefreshOutcome.Success -> {
-                cache.save(outcome.messages, outcome.pages, outcome.hiddenPageIds, now)
-                val shown = mergeDatabaseHistory(outcome.messages, now)
+                val settings = _state.value.settings
+                val previous = _state.value.messages
+                val merged = mergeRetainedPulledMessages(outcome.messages, previous, settings, now)
+                val shown = mergeDatabaseHistory(merged, now)
+                cache.save(shown, outcome.pages, outcome.hiddenPageIds, now, settings)
                 val added = shown.map { it.id }.toSet() - before
                 _state.update {
                     it.copy(

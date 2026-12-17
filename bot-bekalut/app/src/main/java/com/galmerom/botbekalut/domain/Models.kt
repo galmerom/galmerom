@@ -146,6 +146,30 @@ fun prepareMessages(
     return kept.values.sortedBy { it.displayAt() }
 }
 
+/** Disk cache: 24h window plus unread messages pulled from the 24–48h retention band. */
+fun prepareMessagesForCache(
+    messages: List<ChatMessage>,
+    settings: AppSettings,
+    now: Long,
+): List<ChatMessage> {
+    val displayCutoff = now - DISPLAY_WINDOW_MS
+    val retentionCutoff = now - MESSAGE_RETENTION_MS
+    val kept = LinkedHashMap<String, ChatMessage>()
+    messages.sortedBy { it.displayAt() }.forEach { message ->
+        if (message.id.isBlank() || message.botId.isBlank()) return@forEach
+        val inDisplayWindow = message.publishedAt > displayCutoff
+        val retainedPull =
+            message.publishedAt > retentionCutoff &&
+                message.publishedAt <= displayCutoff &&
+                message.id !in settings.locallyDeletedMessageIds &&
+                message.displayAt() > (settings.readCursors[message.botId] ?: 0L)
+        if (!inDisplayWindow && !retainedPull) return@forEach
+        val key = message.sourceMessageId?.takeIf { it.isNotBlank() }?.let { "src:$it" } ?: "id:${message.id}"
+        kept[key] = message
+    }
+    return kept.values.sortedBy { it.displayAt() }
+}
+
 /** True when an FCM `publish_at` value (epoch millis or ISO-8601) is still in the future. */
 fun isPublishAtInFuture(raw: String?, now: Long): Boolean {
     if (raw.isNullOrBlank()) return false

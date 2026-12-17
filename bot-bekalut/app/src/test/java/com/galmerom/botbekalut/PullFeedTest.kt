@@ -2,8 +2,11 @@ package com.galmerom.botbekalut
 
 import com.galmerom.botbekalut.domain.AppSettings
 import com.galmerom.botbekalut.domain.ChatMessage
+import com.galmerom.botbekalut.domain.DISPLAY_WINDOW_MS
 import com.galmerom.botbekalut.domain.applyPullUnreadFromDatabase
 import com.galmerom.botbekalut.domain.displayAt
+import com.galmerom.botbekalut.domain.mergeRetainedPulledMessages
+import com.galmerom.botbekalut.domain.prepareMessages
 import com.galmerom.botbekalut.domain.visibleMessages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -72,6 +75,43 @@ class PullFeedTest {
         assertEquals(2, result.pulledCount)
         assertTrue(result.clearedBefore["ilan"]!! < m1.displayAt())
         assertTrue(result.clearedBefore["groki"]!! < m2.displayAt())
+    }
+
+    @Test
+    fun refreshRetainsThirtyHourUnreadPulledMessage() {
+        val recent = msg("recent", "ilan", now - 2_000)
+        val pulledOld = msg("old-unread", "ilan", now - 30L * 60 * 60 * 1000)
+        val settings = AppSettings(
+            readCursors = mapOf("ilan" to now - 40L * 60 * 60 * 1000),
+            clearedBefore = mapOf("ilan" to (pulledOld.displayAt() - 1)),
+        )
+        val afterPull = applyPullUnreadFromDatabase(listOf(recent), listOf(recent, pulledOld), settings, now)
+        val refreshedOnly24h = prepareMessages(listOf(recent), now)
+        val afterRefresh = mergeRetainedPulledMessages(
+            refreshedOnly24h,
+            afterPull.mergedMessages,
+            settings.copy(
+                clearedBefore = afterPull.clearedBefore,
+                readCursors = afterPull.readCursors,
+            ),
+            now,
+        )
+        assertTrue(afterRefresh.any { it.id == "old-unread" })
+        val visible = visibleMessages(
+            afterRefresh,
+            afterPull.clearedBefore,
+            now,
+            settings.pulledBefore,
+            locallyDeletedIds = settings.locallyDeletedMessageIds,
+        )
+        assertTrue(visible.any { it.id == "old-unread" })
+        val readSettings = settings.copy(
+            clearedBefore = afterPull.clearedBefore,
+            readCursors = mapOf("ilan" to now),
+        )
+        val afterRead = mergeRetainedPulledMessages(refreshedOnly24h, afterPull.mergedMessages, readSettings, now)
+        assertTrue(afterRead.none { it.id == "old-unread" })
+        assertTrue(pulledOld.publishedAt <= now - DISPLAY_WINDOW_MS)
     }
 
     @Test

@@ -66,6 +66,28 @@ fun applyPullUnreadFromDatabase(
     )
 }
 
+/**
+ * After a normal 24h refresh, keeps unread messages the user pulled from the 24–48h window so they
+ * stay in memory until read or locally deleted.
+ */
+fun mergeRetainedPulledMessages(
+    refreshed: List<ChatMessage>,
+    previous: List<ChatMessage>,
+    settings: AppSettings,
+    now: Long,
+): List<ChatMessage> {
+    val displayCutoff = now - DISPLAY_WINDOW_MS
+    val retentionCutoff = now - MESSAGE_RETENTION_MS
+    val retained = previous.filter { message ->
+        message.publishedAt > retentionCutoff &&
+            message.publishedAt <= displayCutoff &&
+            message.id !in settings.locallyDeletedMessageIds &&
+            message.displayAt() > (settings.readCursors[message.botId] ?: 0L)
+    }
+    if (retained.isEmpty()) return mergeFetchedMessages(refreshed)
+    return mergeFetchedMessages(refreshed + retained)
+}
+
 /** Chooses which bot messages appear in the chat list (normal feed vs full-DB history mode). */
 fun messagesForBotFeed(
     botId: String,
