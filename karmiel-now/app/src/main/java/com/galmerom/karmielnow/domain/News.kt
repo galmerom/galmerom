@@ -131,6 +131,22 @@ val NEWS_CATEGORIES = listOf(
     "general" to "כללי",
 )
 
+/** Chips shown on the news screen (not every backend category). */
+val NEWS_CHIP_CATEGORIES = listOf(
+    "all" to "הכל",
+    "projects" to "פרויקטים",
+)
+
+const val NEWS_SUMMARY_COLLAPSE_LINES = 5
+
+fun newsSummaryLineCount(text: String): Int = text.lines().size
+
+fun newsSummaryCollapsible(text: String, maxLines: Int = NEWS_SUMMARY_COLLAPSE_LINES): Boolean =
+    newsSummaryLineCount(text) > maxLines
+
+fun newsSummaryVisible(text: String, expanded: Boolean, maxLines: Int = NEWS_SUMMARY_COLLAPSE_LINES): String =
+    if (expanded || !newsSummaryCollapsible(text, maxLines)) text else text.lines().take(maxLines).joinToString("\n")
+
 fun filterNewsCategory(items: List<NewsItem>, category: String): List<NewsItem> = when (category) {
     "all" -> items
     "rail" -> items.filter { isRailNews(it) }

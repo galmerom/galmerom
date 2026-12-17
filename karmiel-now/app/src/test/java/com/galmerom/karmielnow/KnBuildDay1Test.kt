@@ -136,8 +136,8 @@ class KnBuildDay1Test {
         val hit = Course(id = "a", name = "יוגה", category = "גוף-נפש", city = "כרמיאל", weekdays = listOf("sun"), timeOfDay = "evening")
         val other = Course(id = "b", name = "ציור", category = "אמנות ויצירה", city = "משגב", weekdays = listOf("mon"), timeOfDay = "morning")
         val mixed = hit.copy(id = "c", name = "יוגה נוער", mixed = true)
-        assertEquals(listOf("a"), coursesForScreen(listOf(hit, other, mixed), "גוף-נפש", "sun", "evening", "כרמיאל", "", false, 0L).map { it.id })
-        assertTrue(coursesForScreen(listOf(other), "גוף-נפש", "sun", "evening", "כרמיאל", "", true, 0L).isEmpty())
+        assertEquals(listOf("a", "c"), coursesForScreen(listOf(hit, other, mixed), "גוף-נפש", "sun", "evening", "כרמיאל", "", 0L).map { it.id })
+        assertTrue(coursesForScreen(listOf(other), "גוף-נפש", "sun", "evening", "כרמיאל", "", 0L).isEmpty())
     }
 
     @Test

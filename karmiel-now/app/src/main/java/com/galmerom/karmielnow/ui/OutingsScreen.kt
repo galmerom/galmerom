@@ -123,10 +123,10 @@ fun OutingsScreen(
                 }
             }
             if (kind == "attraction") {
-                FilterChipToggle("בלי רייזרים, ג'יפים וטרקטורונים", hideMotor) { hideMotor = !hideMotor }
+                FilterChipToggle("רכבי שטח", hideMotor) { hideMotor = !hideMotor }
             }
             if (kind == "tour") {
-                FilterChipToggle("ללא מלאים", hideFull) { hideFull = !hideFull }
+                FilterChipToggle("זמין", hideFull) { hideFull = !hideFull }
                 DateRangeControls(fromDate, toDate, { fromDate = it }, { toDate = it })
             }
             FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }

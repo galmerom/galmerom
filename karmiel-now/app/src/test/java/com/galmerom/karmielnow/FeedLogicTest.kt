@@ -12,6 +12,7 @@ import com.galmerom.karmielnow.domain.NewsItem
 import com.galmerom.karmielnow.domain.Screening
 import com.galmerom.karmielnow.domain.alertsForFeed
 import com.galmerom.karmielnow.domain.cinemaLists
+import com.galmerom.karmielnow.domain.compactScreeningsByDay
 import com.galmerom.karmielnow.domain.eventsForFeed
 import com.galmerom.karmielnow.domain.filterNewsCategory
 import com.galmerom.karmielnow.domain.firstUnreadIndex
@@ -69,6 +70,24 @@ class FeedLogicTest {
         assertEquals(listOf("k", "q"), shown.map { it.id })
         val withHidden = eventsForFeed(listOf(hidden, karmiel), now, showHidden = true, tier = 1)
         assertEquals(listOf("h", "k"), withHidden.map { it.id })
+    }
+
+    @Test
+    fun compactScreeningsGroupsTimesByDay() {
+        val zone = com.galmerom.karmielnow.domain.JERUSALEM
+        val day = java.time.LocalDate.of(2026, 12, 17)
+        val morning = day.atTime(10, 30).atZone(zone).toInstant().toEpochMilli()
+        val evening = day.atTime(19, 0).atZone(zone).toInstant().toEpochMilli()
+        val tomorrow = day.plusDays(1).atTime(21, 0).atZone(zone).toInstant().toEpochMilli()
+        val text = compactScreeningsByDay(
+            listOf(
+                Screening(start = evening),
+                Screening(start = morning),
+                Screening(start = tomorrow),
+            ),
+        )
+        assertTrue(text.contains(","))
+        assertEquals(2, text.lines().size)
     }
 
     @Test

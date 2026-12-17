@@ -36,6 +36,7 @@ fun ShabbatScreen(
     displayName: String,
     now: Long,
     refreshTick: Boolean,
+    showDeals: Boolean = true,
     viewModel: FoodViewModel = viewModel(),
     trucksModel: TrucksViewModel = viewModel(),
 ) {
@@ -96,8 +97,8 @@ fun ShabbatScreen(
             viewModel = viewModel,
             reviews = state.reviews.filter { it.placeId == place.id },
             onReviews = { sheetFor = place.id },
-            dealChains = com.galmerom.karmielnow.domain.chainsForPlace(place, state.deals),
-            onDeals = { dealPlace = place.id },
+            dealChains = if (showDeals) com.galmerom.karmielnow.domain.chainsForPlace(place, state.dealIndex) else emptyList(),
+            onDeals = { if (showDeals) dealPlace = place.id },
             myUid = uid,
         )
     } else {
@@ -129,8 +130,8 @@ fun ShabbatScreen(
                         viewModel,
                         hearted = "place:${item.id}" in hearts.ids,
                         onHeart = { hearts.toggle("place:${item.id}") },
-                        dealChains = com.galmerom.karmielnow.domain.chainsForPlace(item, state.deals),
-                        onDeals = { dealPlace = item.id },
+                        dealChains = if (showDeals) com.galmerom.karmielnow.domain.chainsForPlace(item, state.dealIndex) else emptyList(),
+                        onDeals = { if (showDeals) dealPlace = item.id },
                     ) { selected = item.id }
                 }
                 if (shabbatTrucks.isNotEmpty()) {
@@ -168,8 +169,8 @@ fun ShabbatScreen(
                         viewModel,
                         hearted = "place:${item.id}" in hearts.ids,
                         onHeart = { hearts.toggle("place:${item.id}") },
-                        dealChains = com.galmerom.karmielnow.domain.chainsForPlace(item, state.deals),
-                        onDeals = { dealPlace = item.id },
+                        dealChains = if (showDeals) com.galmerom.karmielnow.domain.chainsForPlace(item, state.dealIndex) else emptyList(),
+                        onDeals = { if (showDeals) dealPlace = item.id },
                     ) { selected = item.id }
                 }
                 items(motzashTrucks, key = { "motzash-truck:${it.id}" }) { item ->
@@ -219,9 +220,11 @@ fun ShabbatScreen(
             onDelete = { viewModel.deleteReview(it) },
         )
     }
-    val benefitPlace = state.places.firstOrNull { it.id == dealPlace }
-    if (benefitPlace != null) {
-        val chains = com.galmerom.karmielnow.domain.chainsForPlace(benefitPlace, state.deals)
-        if (chains.isNotEmpty()) DealBenefitsDialog(chains) { dealPlace = "" }
+    if (showDeals) {
+        val benefitPlace = state.places.firstOrNull { it.id == dealPlace }
+        if (benefitPlace != null) {
+            val chains = com.galmerom.karmielnow.domain.chainsForPlace(benefitPlace, state.dealIndex)
+            if (chains.isNotEmpty()) DealBenefitsDialog(chains) { dealPlace = "" }
+        }
     }
 }

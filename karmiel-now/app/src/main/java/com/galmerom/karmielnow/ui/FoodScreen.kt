@@ -34,6 +34,7 @@ import com.galmerom.karmielnow.data.RatingsRepository
 import com.galmerom.karmielnow.domain.FamilyRating
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.applyHiddenFeed
+import com.galmerom.karmielnow.domain.DealIndex
 import com.galmerom.karmielnow.domain.chainsForPlace
 import com.galmerom.karmielnow.domain.familyAverages
 import com.galmerom.karmielnow.domain.isOpenNow
@@ -51,10 +52,12 @@ import com.galmerom.karmielnow.domain.priceLabel
 import com.galmerom.karmielnow.domain.ratingsFor
 import com.galmerom.karmielnow.domain.sortByFamily
 import com.galmerom.karmielnow.domain.sortByGoogle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val FOOD_KINDS = listOf(
     "restaurant" to "מסעדות",
@@ -72,6 +75,7 @@ data class FoodState(
     val uploadLabel: String? = null,
     val reviews: List<com.galmerom.karmielnow.domain.Review> = emptyList(),
     val deals: List<com.galmerom.karmielnow.domain.DealChain> = emptyList(),
+    val dealIndex: DealIndex = DealIndex(emptyList()),
 )
 
 class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
@@ -92,12 +96,15 @@ class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
             val reviews = reviewsRepo.load()
             val deals = dealsRepo.load()
             val pending = menuRepo.pendingPlaceIds()
+            val dealChains = deals?.chains ?: _state.value.deals
+            val index = withContext(Dispatchers.Default) { DealIndex(dealChains) }
             _state.update {
                 it.copy(
                     places = places ?: it.places,
                     ratings = ratings ?: it.ratings,
                     reviews = reviews ?: it.reviews,
-                    deals = deals?.chains ?: it.deals,
+                    deals = dealChains,
+                    dealIndex = index,
                     pendingPlaces = pending ?: it.pendingPlaces,
                     loading = false,
                     error = if (places == null && ratings == null && it.places.isEmpty()) "לא הצלחתי לטעון מקומות." else null,
@@ -214,6 +221,7 @@ fun FoodScreen(
     now: Long,
     refreshTick: Boolean,
     dotFloor: Long = 0L,
+    showDeals: Boolean = true,
     viewModel: FoodViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -239,8 +247,17 @@ fun FoodScreen(
         if (!refreshTick) viewModel.refresh()
     }
     val selectedKinds = (if (bars) kinds + ",bar" else kinds).split(",").filter { it.isNotBlank() }.toSet()
-    val dealsByPlace = remember(state.places, state.deals) {
-        state.places.associateWith { chainsForPlace(it, state.deals) }
+    var dealsByPlace by remember { mutableStateOf<Map<String, List<com.galmerom.karmielnow.domain.DealChain>>>(emptyMap()) }
+    LaunchedEffect(state.places, state.dealIndex, showDeals) {
+        if (!showDeals) {
+            dealsByPlace = emptyMap()
+            return@LaunchedEffect
+        }
+        val places = state.places
+        val index = state.dealIndex
+        dealsByPlace = withContext(Dispatchers.Default) {
+            places.associate { it.id to chainsForPlace(it, index) }
+        }
     }
     val family = remember(state.reviews, state.ratings) { familyAverages(state.reviews, state.ratings) }
     val base = state.places.filter { place ->
@@ -257,7 +274,7 @@ fun FoodScreen(
     } else {
         sortByFamily(searched, family, openFirst = !openOnly, now = now)
     }
-    val withDeals = if (!dealsOnly) ranked else ranked.filter { dealsByPlace[it].orEmpty().isNotEmpty() }
+    val withDeals = if (!dealsOnly) ranked else ranked.filter { dealsByPlace[it.id].orEmpty().isNotEmpty() }
     val shown = applyHiddenFeed(
         com.galmerom.karmielnow.domain.applyHeartsOnly(
             com.galmerom.karmielnow.domain.applyOnlyNew(withDeals, onlyNew, { it.firstSeenAt }, dotFloor),
@@ -285,8 +302,8 @@ fun FoodScreen(
             onDish = { dish -> editDish = dish; ratingFor = place.id },
             onReviews = { sheetFor = place.id },
             saving = state.saving,
-            dealChains = dealsByPlace[place].orEmpty(),
-            onDeals = { dealFor = dealsByPlace[place].orEmpty() },
+            dealChains = if (showDeals) dealsByPlace[place.id].orEmpty() else emptyList(),
+            onDeals = { if (showDeals) dealFor = dealsByPlace[place.id].orEmpty() },
             myUid = uid,
         )
     } else {
@@ -303,7 +320,7 @@ fun FoodScreen(
                 FilterChipToggle("הצג ברים", bars) { bars = !bars }
                 FilterChipToggle("פתוח עכשיו", openOnly) { openOnly = !openOnly }
                 FilterChipToggle("יש הזמנה אונליין", onlineOnly) { onlineOnly = !onlineOnly }
-                FilterChipToggle("עם הטבות", dealsOnly) { dealsOnly = !dealsOnly }
+                if (showDeals) FilterChipToggle("עם הטבות", dealsOnly) { dealsOnly = !dealsOnly }
                 FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
                 FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
                 FilterMenu(
@@ -375,8 +392,8 @@ fun FoodScreen(
                             onWrite = { ratingFor = item.id; editDish = "" },
                             hearted = item.id in hearts.ids,
                             onHeart = { hearts.toggle(item.id) },
-                            dealChains = dealsByPlace[item].orEmpty(),
-                            onDeals = { dealFor = dealsByPlace[item].orEmpty() },
+                            dealChains = if (showDeals) dealsByPlace[item.id].orEmpty() else emptyList(),
+                            onDeals = { if (showDeals) dealFor = dealsByPlace[item.id].orEmpty() },
                             hiddenOnly = hiddenOnly,
                             onHide = { hidden.toggle(item.id, !hiddenOnly) },
                         ) { selected = item.id }
@@ -399,8 +416,8 @@ fun FoodScreen(
                         onWrite = { ratingFor = item.id; editDish = "" },
                         hearted = item.id in hearts.ids,
                         onHeart = { hearts.toggle(item.id) },
-                        dealChains = dealsByPlace[item].orEmpty(),
-                        onDeals = { dealFor = dealsByPlace[item].orEmpty() },
+                        dealChains = if (showDeals) dealsByPlace[item.id].orEmpty() else emptyList(),
+                        onDeals = { if (showDeals) dealFor = dealsByPlace[item.id].orEmpty() },
                         hiddenOnly = hiddenOnly,
                         onHide = { hidden.toggle(item.id, !hiddenOnly) },
                     ) { selected = item.id }
@@ -440,7 +457,7 @@ fun FoodScreen(
             },
         )
     }
-    if (dealFor.isNotEmpty()) DealBenefitsDialog(dealFor) { dealFor = emptyList() }
+    if (showDeals && dealFor.isNotEmpty()) DealBenefitsDialog(dealFor) { dealFor = emptyList() }
     val sheetPlace = state.places.firstOrNull { it.id == sheetFor }
     if (sheetPlace != null) {
         ReviewsSheet(

@@ -31,7 +31,8 @@ fun LeisureFeedScreen(now: Long, model: InfoViewModel = viewModel()) {
     var zoom by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { model.load() }
     val needle = query.trim()
-    val source = leisureServicesAll(state.services).filter {
+    val home = state.pharmacies.home
+    val source = leisureServicesAll(state.services, home.lat, home.lng).filter {
         needle.isBlank() || it.name.contains(needle, ignoreCase = true) || it.town.contains(needle, ignoreCase = true)
     }
     val shown = applyHiddenFeed(applyHeartsOnly(source, heartsOnly, hearts.ids) { it.id }, hidden.ids, hiddenOnly) { it.id }
@@ -62,6 +63,8 @@ fun LeisureFeedScreen(now: Long, model: InfoViewModel = viewModel()) {
                     onHeart = { hearts.toggle(service.id) },
                     hiddenOnly = hiddenOnly,
                     onHide = { hidden.toggle(service.id, !hiddenOnly) },
+                    homeLat = home.lat,
+                    homeLng = home.lng,
                 ) { zoom = it }
             }
         }

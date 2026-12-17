@@ -36,9 +36,6 @@ import com.galmerom.karmielnow.domain.eventShareText
 import com.galmerom.karmielnow.domain.eventTypeLabel
 import com.galmerom.karmielnow.domain.formatEventWhen
 import com.galmerom.karmielnow.domain.splitEventFeed
-import com.galmerom.karmielnow.domain.toggleOutsideArea
-
-private val RANGES = listOf("all" to "הכל", "week" to "השבוע", "weekend" to "סוף שבוע", "month" to "החודש")
 private val TYPES = listOf("" to "הכל", "concert" to "הופעות", "theater" to "תיאטרון", "lecture" to "הרצאות", "festival" to "פסטיבלים")
 
 @Composable
@@ -52,9 +49,8 @@ fun EventsScreen(
     val context = LocalContext.current
     val hearts = rememberFeedHearts("events")
     val hidden = rememberFeedHidden("events")
-    var outsideArea by remember { mutableStateOf(false) }
-    val tiers = toggleOutsideArea(setOf(1), outsideArea)
-    var range by remember { mutableStateOf("all") }
+    var karmielOnly by remember { mutableStateOf(true) }
+    val tiers = if (karmielOnly) setOf(1) else setOf(1, 2, 3)
     var type by remember { mutableStateOf("") }
     var showGalleries by remember { mutableStateOf(false) }
     var hideStandup by remember { mutableStateOf(false) }
@@ -74,7 +70,7 @@ fun EventsScreen(
         previouslySeenNew = seenNewIds,
         onlyNew = onlyNew,
         hideStandup = hideStandup,
-        range = range,
+        range = "all",
         type = type,
         fromDate = fromDate,
         toDate = toDate,
@@ -95,16 +91,16 @@ fun EventsScreen(
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
+            DateRangeControls(fromDate, toDate, { fromDate = it }, { toDate = it })
         }
         FilterBar {
-            FilterChipToggle("מחוץ לאזור", outsideArea) { outsideArea = !outsideArea }
-            FilterMenu("טווח", range, RANGES) { range = it }
+            FilterChipToggle("רק כרמיאל", karmielOnly) { karmielOnly = true }
+            FilterChipToggle("כל האירועים", !karmielOnly) { karmielOnly = false }
             FilterMenu("סוג", type, TYPES) { type = it }
-            FilterChipToggle("גלריות וניו אייג׳", showGalleries) { showGalleries = !showGalleries }
+            FilterChipToggle("אחר", showGalleries) { showGalleries = !showGalleries }
             FilterChipToggle("ללא סטנדאפ", hideStandup) { hideStandup = !hideStandup }
             FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
             FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
-            DateRangeControls(fromDate, toDate, { fromDate = it }, { toDate = it })
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
         hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }

@@ -254,6 +254,10 @@ fun PharmacyPage(now: Long, model: InfoViewModel = viewModel()) {
 
 @Composable
 fun ShabbatServicePage(kind: String, now: Long, model: InfoViewModel = viewModel()) {
+    if (kind == "leisure") {
+        LeisureFeedScreen(now, model)
+        return
+    }
     val state by model.state.collectAsState()
     val hearts = rememberFeedHearts("shabbat-$kind")
     var heartsOnly by remember { mutableStateOf(false) }

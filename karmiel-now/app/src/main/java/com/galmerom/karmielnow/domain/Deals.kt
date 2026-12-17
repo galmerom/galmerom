@@ -3,6 +3,10 @@ package com.galmerom.karmielnow.domain
 import java.security.MessageDigest
 import java.text.Normalizer
 
+private val NORM_NIQQUD = '\u0591'..'\u05C7'
+private val NORM_NON_WORD = Regex("[^\\p{L}\\p{N}]+")
+private val NORM_RUN_SPACES = Regex(" +")
+
 data class DealBenefit(
     val club: String = "",
     val clubHe: String = "",
@@ -37,7 +41,7 @@ fun normKey(raw: String): String {
     val folded = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase()
     val bare = buildString {
         folded.forEach { ch ->
-            if (ch in '\u0591'..'\u05C7') return@forEach
+            if (ch in NORM_NIQQUD) return@forEach
             append(
                 when (ch) {
                     'ך' -> 'כ'
@@ -50,28 +54,56 @@ fun normKey(raw: String): String {
             )
         }
     }
-    val spaced = bare.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().replace(Regex(" +"), " ")
+    val spaced = bare.replace(NORM_NON_WORD, " ").trim().replace(NORM_RUN_SPACES, " ")
     return if (spaced.startsWith("רשת ")) spaced.removePrefix("רשת ") else spaced
+}
+
+fun keyMatchesNormalized(haystackNorm: String, needleNorm: String): Boolean {
+    if (needleNorm.isEmpty()) return false
+    return " $haystackNorm ".contains(" $needleNorm ")
 }
 
 fun keyMatches(haystack: String, key: String): Boolean {
     val needle = normKey(key)
     if (needle.isEmpty()) return false
-    return " ${normKey(haystack)} ".contains(" $needle ")
+    return keyMatchesNormalized(normKey(haystack), needle)
 }
 
 fun chainMatchTexts(chain: DealChain): List<String> =
     (chain.keys + listOf(chain.nameHe, chain.nameEn) + chain.aliases).filter { it.isNotBlank() }
 
-fun matchChain(text: String, chains: List<DealChain>): DealChain? {
-    val hits = chains.mapNotNull { chain ->
-        val best = chainMatchTexts(chain).map { normKey(it) }.filter { it.isNotEmpty() && keyMatches(text, it) }
-            .maxByOrNull { it.length }
-        best?.let { chain to it.length }
+fun matchChain(text: String, chains: List<DealChain>): DealChain? =
+    DealIndex(chains).matchChain(text, foodOnly = false)
+
+class DealIndex(private val chains: List<DealChain>) {
+    private data class Entry(val chain: DealChain, val keysNorm: List<String>)
+
+    private val allEntries: List<Entry> = chains.map { chain ->
+        Entry(chain, chainMatchTexts(chain).map(::normKey).filter { it.isNotEmpty() })
     }
-    val longest = hits.maxOfOrNull { it.second } ?: return null
-    val tied = hits.filter { it.second == longest }.map { it.first }
-    return tied.firstOrNull { it.localKarmiel } ?: tied.firstOrNull()
+
+    private val foodEntries: List<Entry> = allEntries.filter { it.chain.category.equals("food", ignoreCase = true) }
+
+    fun matchChain(text: String, foodOnly: Boolean = false): DealChain? {
+        val haystack = normKey(text)
+        if (haystack.isEmpty()) return null
+        val entries = if (foodOnly) foodEntries else allEntries
+        val hits = entries.mapNotNull { entry ->
+            val best = entry.keysNorm.filter { keyMatchesNormalized(haystack, it) }.maxByOrNull { it.length }
+            best?.let { entry.chain to it.length }
+        }
+        val longest = hits.maxOfOrNull { it.second } ?: return null
+        val tied = hits.filter { it.second == longest }.map { it.first }
+        return tied.firstOrNull { it.localKarmiel } ?: tied.firstOrNull()
+    }
+
+    fun chainsForPlace(place: Place): List<DealChain> {
+        if (place.dealChainIds.isNotEmpty()) {
+            val wanted = place.dealChainIds.toSet()
+            return chains.filter { it.chainId in wanted }
+        }
+        return listOfNotNull(matchChain(place.name, foodOnly = true))
+    }
 }
 
 fun foodDealChains(chains: List<DealChain>): List<DealChain> =
@@ -81,13 +113,10 @@ fun foodDealChains(chains: List<DealChain>): List<DealChain> =
  * Explicit `deal_chain_ids` win. When that list is absent, match the place name
  * only against chains whose category is food.
  */
-fun chainsForPlace(place: Place, chains: List<DealChain>): List<DealChain> {
-    if (place.dealChainIds.isNotEmpty()) {
-        val wanted = place.dealChainIds.toSet()
-        return chains.filter { it.chainId in wanted }
-    }
-    return listOfNotNull(matchChain(place.name, foodDealChains(chains)))
-}
+fun chainsForPlace(place: Place, index: DealIndex): List<DealChain> = index.chainsForPlace(place)
+
+fun chainsForPlace(place: Place, chains: List<DealChain>): List<DealChain> =
+    chainsForPlace(place, DealIndex(chains))
 
 fun suggestChains(query: String, chains: List<DealChain>): List<DealChain> {
     val needle = normKey(query)

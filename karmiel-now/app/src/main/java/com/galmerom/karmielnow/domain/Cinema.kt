@@ -198,6 +198,17 @@ fun cinemaLabel(cinema: String): String = when (cinema) {
     else -> cinema
 }
 
+fun compactScreeningsByDay(
+    screenings: List<Screening>,
+    zone: java.time.ZoneId = JERUSALEM,
+): String = screenings.groupBy { screening ->
+    java.time.Instant.ofEpochMilli(screening.start).atZone(zone).toLocalDate()
+}.entries.sortedBy { it.key }.joinToString("\n") { (day, rows) ->
+    val dayLabel = formatEventWhen(rows.minOf { it.start }).substringBefore(' ')
+    val times = rows.sortedBy { it.start }.joinToString(", ") { formatEventWhen(it.start).substringAfter(' ') }
+    "$dayLabel $times"
+}
+
 fun screeningFlags(screening: Screening): String {
     val parts = mutableListOf<String>()
     if (screening.lang.isNotBlank()) parts += screening.lang
