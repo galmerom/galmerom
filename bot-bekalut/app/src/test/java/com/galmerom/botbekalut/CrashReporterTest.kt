@@ -19,10 +19,13 @@ class CrashReporterTest {
     fun stackTraceIncludesCauseChainAndTruncates() {
         val root = IllegalStateException("root", IOException("io"))
         val full = CrashReporter.formatStackTrace(root, 12_000)
+        assertTrue(full.contains(CrashReporter.ROOT_CAUSE_HEADER))
+        assertTrue(full.indexOf(CrashReporter.ROOT_CAUSE_HEADER) < full.indexOf("Caused by"))
+        assertTrue(full.contains("IOException"))
         assertTrue(full.contains("IllegalStateException"))
-        assertTrue(full.contains("Caused by"))
-        val truncated = CrashReporter.formatStackTrace(root, 64)
-        assertTrue(truncated.length <= 64)
+        val truncated = CrashReporter.formatStackTrace(root, 512)
+        assertTrue(truncated.startsWith(CrashReporter.ROOT_CAUSE_HEADER))
+        assertTrue(truncated.length <= 512)
     }
 
     @Test

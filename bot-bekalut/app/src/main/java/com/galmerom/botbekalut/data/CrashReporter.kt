@@ -19,6 +19,7 @@ import java.io.StringWriter
 object CrashReporter {
     private const val PENDING_FILE = "pending_crash.json"
     private const val MAX_STACK_CHARS = 12_000
+    internal const val ROOT_CAUSE_HEADER = "=== ROOT CAUSE ==="
     private const val COLLECTION = "bb_errors"
 
     @Volatile
@@ -109,6 +110,20 @@ object CrashReporter {
         )
 
     internal fun formatStackTrace(throwable: Throwable, maxChars: Int): String {
+        var root: Throwable = throwable
+        while (root.cause != null) {
+            root = root.cause!!
+        }
+        val rootHeader = buildString {
+            appendLine("=== ROOT CAUSE ===")
+            appendLine("${root.javaClass.name}: ${root.message.orEmpty()}")
+            val rootTrace = StringWriter()
+            root.printStackTrace(PrintWriter(rootTrace))
+            rootTrace.toString().lineSequence().drop(1).take(ROOT_CAUSE_FRAME_LIMIT).forEach { line ->
+                appendLine(line)
+            }
+            appendLine()
+        }
         val writer = StringWriter()
         throwable.printStackTrace(PrintWriter(writer))
         var trace = writer.toString()
@@ -121,8 +136,13 @@ object CrashReporter {
             trace += "\nCaused by: ${writer}"
             cause = cause.cause
         }
-        return if (trace.length <= maxChars) trace else trace.take(maxChars)
+        val combined = rootHeader.toString() + trace
+        if (combined.length <= maxChars) return combined
+        val tailBudget = (maxChars - rootHeader.length).coerceAtLeast(0)
+        return (rootHeader.toString() + trace.take(tailBudget)).take(maxChars)
     }
+
+    private const val ROOT_CAUSE_FRAME_LIMIT = 20
 
     private fun pendingFile(context: Context): File = File(context.filesDir, PENDING_FILE)
 

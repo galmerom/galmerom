@@ -58,7 +58,7 @@ private fun indexAfterBlock(lines: List<String>, start: Int): Int {
         while (index < lines.size && lines[index].contains('|') && lines[index].isNotBlank()) index++
         return index
     }
-    val imageLine = Regex("""^!\[([^]]*)]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$""")
+    val imageLine = Regex("""^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$""")
     if (imageLine.matchEntire(lines[index].trim()) != null) return index + 1
     val hrLine = Regex("""^(\*\s*){3,}|(-\s*){3,}|(_\s*){3,}$""")
     if (hrLine.matches(lines[index].trim())) return index + 1
@@ -94,7 +94,7 @@ private fun startsBlockForSpacing(lines: List<String>, index: Int): Boolean {
     if (lines[index].trimStart().startsWith("```")) return true
     if (isTableStartForSpacing(lines, index)) return true
     val line = lines[index].trim()
-    if (Regex("""^!\[([^]]*)]\(([^)\s]+)""").containsMatchIn(line)) return true
+    if (Regex("""^!\[([^\]]*)\]\(([^)\s]+)""").containsMatchIn(line)) return true
     if (Regex("""^(\*\s*){3,}|(-\s*){3,}|(_\s*){3,}$""").matches(line)) return true
     if (Regex("""^(#{1,6})\s+""").containsMatchIn(line)) return true
     if (line.startsWith(">")) return true
