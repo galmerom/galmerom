@@ -1,0 +1,290 @@
+package com.galmerom.karmielnow.ui
+
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil3.compose.AsyncImage
+import com.galmerom.karmielnow.UiState
+import com.galmerom.karmielnow.domain.FEED_NEWS
+import com.galmerom.karmielnow.domain.NEWS_CATEGORIES
+import com.galmerom.karmielnow.domain.NewsItem
+import com.galmerom.karmielnow.domain.applyHeartsOnly
+import com.galmerom.karmielnow.domain.applyHiddenFeed
+import com.galmerom.karmielnow.domain.applyOnlyNew
+import com.galmerom.karmielnow.domain.feedStaleBanner
+import com.galmerom.karmielnow.domain.filterNewsCategory
+import com.galmerom.karmielnow.domain.formatFeedStamp
+import com.galmerom.karmielnow.domain.freshnessLabel
+import com.galmerom.karmielnow.domain.freshnessMillis
+import com.galmerom.karmielnow.domain.newsDisplayTitle
+import com.galmerom.karmielnow.domain.newsForHome
+import com.galmerom.karmielnow.domain.newsLinks
+import com.galmerom.karmielnow.domain.splitNew
+
+@Composable
+fun NewsScreen(state: UiState, now: Long, dotFloor: Long) {
+    val context = LocalContext.current
+    val hearts = rememberFeedHearts("news")
+    val hidden = rememberFeedHidden("news")
+    var category by remember { mutableStateOf("all") }
+    var onlyNew by remember { mutableStateOf(false) }
+    var heartsOnly by remember { mutableStateOf(false) }
+    var hiddenOnly by remember { mutableStateOf(false) }
+    var zoom by remember { mutableStateOf<String?>(null) }
+    var video by remember { mutableStateOf<NewsItem?>(null) }
+    val filtered = applyHiddenFeed(
+        applyHeartsOnly(
+            applyOnlyNew(filterNewsCategory(newsForHome(state.news, now), category), onlyNew, { it.firstSeenAt }, dotFloor),
+            heartsOnly,
+            hearts.ids,
+        ) { it.id },
+        hidden.ids,
+        hiddenOnly,
+    ) { it.id }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            NEWS_CATEGORIES.forEach { (id, label) ->
+                TextButton(onClick = { category = id }) {
+                    Text(if (category == id) "✓ $label" else label)
+                }
+            }
+            FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
+            FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
+            HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
+        }
+        hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+        hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+        MetaLine(freshnessLabel(freshnessMillis(state.meta, FEED_NEWS, filtered.map { it.publishedAt }), now))
+        feedStaleBanner(state.meta, FEED_NEWS, "חלק ממקורות החדשות לא התעדכנו זמנית")?.let { MetaLine(it) }
+        if (filtered.isEmpty()) {
+            EmptyNote(
+                when {
+                    hiddenOnly -> "אין פריטים מוסתרים."
+                    heartsOnly -> "אין לבבות בסינון הזה."
+                    onlyNew -> "אין ידיעות חדשות."
+                    else -> "אין ידיעות להצגה."
+                },
+            )
+        }
+        val (freshRaw, rest) = splitNew(filtered, { it.firstSeenAt }, dotFloor)
+        val fresh = freshRaw.sortedByDescending { it.firstSeenAt ?: 0L }
+        ScrollableFeed(Modifier.weight(1f)) {
+            if (fresh.isNotEmpty()) {
+                item(key = "new-header") { NewSectionHeader() }
+                items(fresh, key = { "new-${it.id}" }) { item ->
+                    NewsCard(
+                        item,
+                        true,
+                        item.id in hearts.ids,
+                        { hearts.toggle(item.id) },
+                        hiddenOnly,
+                        { hidden.toggle(item.id, !hiddenOnly) },
+                        { zoom = item.imageUrl },
+                        { video = item },
+                    )
+                }
+                item(key = "new-end") { NewSectionEnd() }
+            }
+            items(rest, key = { it.id }) { item ->
+                NewsCard(
+                    item,
+                    false,
+                    item.id in hearts.ids,
+                    { hearts.toggle(item.id) },
+                    hiddenOnly,
+                    { hidden.toggle(item.id, !hiddenOnly) },
+                    { zoom = item.imageUrl },
+                    { video = item },
+                )
+            }
+        }
+    }
+    zoom?.let { url ->
+        Dialog(onDismissRequest = { zoom = null }) {
+            androidx.compose.material3.Surface(color = androidx.compose.ui.graphics.Color.White) {
+                AsyncImage(url, contentDescription = "תמונה", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
+            }
+        }
+    }
+    video?.let { item -> VideoDialog(item) { video = null } }
+}
+
+private fun openArticle(context: android.content.Context, item: NewsItem) {
+    if (item.url.isNotBlank()) openHttp(context, item.url)
+}
+
+@Composable
+private fun NewsCard(
+    item: NewsItem,
+    isNew: Boolean,
+    hearted: Boolean,
+    onHeart: () -> Unit,
+    hiddenOnly: Boolean,
+    onHide: () -> Unit,
+    onImage: () -> Unit,
+    onVideo: () -> Unit,
+) {
+    val context = LocalContext.current
+    FeedCard(highlighted = false, onClick = { openArticle(context, item) }) {
+        if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        when (item.mediaKind) {
+            "image" -> {
+                val url = item.imageUrl?.takeIf { it.isNotBlank() }
+                if (url != null) NewsStill(url, newsDisplayTitle(item), onImage)
+            }
+            "video" -> {
+                val thumb = item.videoThumbUrl?.takeIf { it.isNotBlank() } ?: item.imageUrl?.takeIf { it.isNotBlank() }
+                if (thumb == null) {
+                    TextButton(onClick = onVideo) { Text("▶ סרטון") }
+                } else {
+                    NewsStill(thumb, "סרטון", onVideo, playMark = true)
+                }
+            }
+        }
+        if (item.category == "alerts") {
+            Text(
+                "התרעה · ${item.alertKindHe.orEmpty()}",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            item.area?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            item.until?.let { Text("עד ${com.galmerom.karmielnow.domain.formatClock(it)}", style = MaterialTheme.typography.bodyMedium) }
+        }
+        FeedTitleRow(
+            newsDisplayTitle(item),
+            hearted,
+            onHeart,
+            titleModifier = Modifier.clickable { openArticle(context, item) },
+        )
+        item.summaryLine?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
+        }
+        item.summary?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium)
+        }
+        Text(formatFeedStamp(item.publishedAt), style = MaterialTheme.typography.labelLarge)
+        newsLinks(item).forEach { source ->
+            val label = source.name.ifBlank { "מקור" }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = if (source.url.isBlank()) Modifier else Modifier.clickable { openHttp(context, source.url) },
+            )
+        }
+        if (item.url.isNotBlank()) {
+            Text(
+                "לכתבה המלאה ›",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { openArticle(context, item) },
+            )
+        }
+        CardFeedActions(
+            expanded = false,
+            canExpand = false,
+            onExpand = null,
+            hiddenOnly = hiddenOnly,
+            onHide = onHide,
+        )
+    }
+}
+
+@Composable
+private fun NewsStill(url: String, description: String, onClick: () -> Unit, playMark: Boolean = false) {
+    var failed by remember(url) { mutableStateOf(false) }
+    if (failed) {
+        if (playMark) TextButton(onClick = onClick) { Text("▶ סרטון") }
+        return
+    }
+    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(onClick = onClick)) {
+        AsyncImage(
+            url,
+            contentDescription = description,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit,
+            onError = { failed = true },
+        )
+        if (playMark) {
+            Text(
+                "▶",
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoDialog(item: NewsItem, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var failed by remember { mutableStateOf(item.videoUrl.isNullOrBlank()) }
+    val player = remember(item.id) {
+        ExoPlayer.Builder(context).build().apply {
+            item.videoUrl?.let {
+                setMediaItem(MediaItem.fromUri(it))
+                prepare()
+                playWhenReady = true
+            }
+            addListener(object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) { failed = true }
+            })
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    Dialog(onDismissRequest = onClose) {
+        Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.White)) {
+            if (!failed) {
+                AndroidView(
+                    factory = { PlayerView(it).apply { this.player = player } },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                )
+            } else if (!item.embedUrl.isNullOrBlank()) {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            webViewClient = WebViewClient()
+                            settings.javaScriptEnabled = true
+                            loadUrl(item.embedUrl)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                )
+            } else {
+                Text("לא ניתן לנגן את הסרטון.")
+            }
+            TextButton(onClick = onClose) { Text("סגור") }
+        }
+    }
+}
