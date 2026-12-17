@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">פנקס רעיונות קולי</string>
+    <string name="widget_name">הקלט רעיון</string>
+    <string name="widget_idle">הקלט</string>
+    <string name="widget_description">הקשה מתחילה או עוצרת הקלטה</string>
+    <string name="recording_channel">הקלטה</string>
+    <string name="reminder_channel">תזכורות</string>
+    <string name="silent_reminder_channel">תזכורות שקטות</string>
+    <string name="alarm_channel">צלצול תזכורת</string>
+    <string name="reminder_set">נקבעה תזכורת ל-%1$s</string>
+    <string name="cancel_reminder">ביטול</string>
+    <string name="recording_title">מקליט רעיון</string>
+    <string name="recording_text">ההקלטה נשמרת בטלפון</string>
+    <string name="stop">עצור</string>
+    <string name="transcribing_title">מתמלל</string>
+    <string name="transcribing_text">שולח את ההקלטה לתמלול</string>
+    <string name="mic_needed_title">צריך אישור מיקרופון</string>
+    <string name="mic_needed_text">פתחו את פנקס רעיונות קולי ואשרו הקלטה</string>
+    <string name="suggested_category">%1$s (מוצע)</string>
+    <string name="new_category">+ קטגוריה חדשה</string>
+    <string name="new_category_title">קטגוריה חדשה</string>
+    <string name="delete_idea">מחיקה</string>
+    <string name="delete_idea_title">למחוק את הרעיון?</string>
+    <string name="delete_idea_body">הרעיון וההקלטות שלו יימחקו.</string>
+    <string name="delete_category">מחק קטגוריה</string>
+    <string name="delete_category_body">%1$d רעיונות יעברו ל«לא מסווג».</string>
+    <string name="cancel">ביטול</string>
+</resources>
