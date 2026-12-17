@@ -1,0 +1,863 @@
+package com.galmerom.botbekalut
+
+import android.app.Application
+import android.content.Context
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.galmerom.botbekalut.data.FirestoreRepository
+import com.galmerom.botbekalut.data.MessageCache
+import com.galmerom.botbekalut.data.RefreshOutcome
+import com.galmerom.botbekalut.data.SettingsStore
+import com.galmerom.botbekalut.domain.ALLOWED_EMAIL
+import com.galmerom.botbekalut.domain.AppSettings
+import com.galmerom.botbekalut.domain.ChatMessage
+import com.galmerom.botbekalut.domain.PageEntry
+import com.galmerom.botbekalut.domain.ScrollAnchor
+import com.galmerom.botbekalut.domain.WEB_CLIENT_ID
+import com.galmerom.botbekalut.domain.mergeKnownBots
+import com.galmerom.botbekalut.domain.orderedCatalog
+import com.galmerom.botbekalut.domain.SavedSnippet
+import com.galmerom.botbekalut.domain.SavedType
+import com.galmerom.botbekalut.domain.MESSAGE_RETENTION_MS
+import com.galmerom.botbekalut.domain.generateSavedMediaFileName
+import com.galmerom.botbekalut.domain.inDisplayWindow
+import com.galmerom.botbekalut.domain.mimeForSavedMedia
+import com.galmerom.botbekalut.data.SavedMediaStorage
+import android.widget.Toast
+import com.galmerom.botbekalut.domain.displayAt
+import com.galmerom.botbekalut.domain.isReleased
+import com.galmerom.botbekalut.domain.releasedClearCursor
+import com.galmerom.botbekalut.domain.fullMessageBookmarkText
+import com.galmerom.botbekalut.domain.isMessageAlreadySaved
+import com.galmerom.botbekalut.domain.snippetWithLinks
+import com.galmerom.botbekalut.domain.targetMessageIdAfterDelete
+import com.galmerom.botbekalut.domain.topicFor
+import com.galmerom.botbekalut.domain.applyPullUnreadFromDatabase
+import com.galmerom.botbekalut.domain.chatBotButtons
+import com.galmerom.botbekalut.domain.messagesForBotFeed
+import com.galmerom.botbekalut.domain.visibleBots
+import com.galmerom.botbekalut.domain.visibleMessages
+import com.galmerom.botbekalut.fcm.ChatEvents
+import com.galmerom.botbekalut.fcm.NotificationCenter
+import com.galmerom.botbekalut.fcm.TokenStore
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.await
+
+data class ScrollCommand(
+    val botId: String,
+    val messageId: String?,
+    val highlight: Boolean,
+    val offset: Int,
+    val nonce: Long,
+)
+
+sealed interface Gate {
+    data object Loading : Gate
+    data object SignedOut : Gate
+    data class Denied(val email: String?) : Gate
+    data class Ready(val uid: String, val email: String) : Gate
+}
+
+data class UiState(
+    val gate: Gate = Gate.Loading,
+    val messages: List<ChatMessage> = emptyList(),
+    val pages: List<PageEntry> = emptyList(),
+    val hiddenPageIds: Set<String> = emptySet(),
+    val settings: AppSettings = AppSettings(),
+    val refreshing: Boolean = false,
+    val signingIn: Boolean = false,
+    val authError: String? = null,
+    val activeBotId: String? = null,
+    /** When set, [activeBotId] shows every DB message for this bot in the normal chat list. */
+    val databaseHistoryBotId: String? = null,
+    val databaseHistoryLoading: Boolean = false,
+    /** Local deletes while [databaseHistoryBotId] is active (hidden in that view until exit). */
+    val databaseHistorySessionDeletedIds: Set<String> = emptySet(),
+)
+
+class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = SettingsStore(app)
+    private val cache = MessageCache(app)
+    private val repo = FirestoreRepository()
+    private val auth = FirebaseAuth.getInstance()
+    private val settingsMutex = Mutex()
+    private val settingsReady = CompletableDeferred<Unit>()
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val toasts = _toasts.asSharedFlow()
+
+    private val _scroll = MutableStateFlow<ScrollCommand?>(null)
+    val scroll: StateFlow<ScrollCommand?> = _scroll.asStateFlow()
+
+    private val _saved = MutableStateFlow<List<SavedSnippet>>(emptyList())
+    val saved: StateFlow<List<SavedSnippet>> = _saved.asStateFlow()
+
+    /** Bots showing full DB history in the normal chat list (session only). */
+    private val databaseHistoryBots = mutableSetOf<String>()
+
+    private var activeUid: String? = null
+    private var appliedTopics: Set<String>? = null
+    private val positioned = mutableSetOf<String>()
+    private var remoteWrite: Job? = null
+    private var consumedLaunch: String? = null
+    private var pendingLaunch: PendingLaunch? = null
+
+    private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        viewModelScope.launch { onAuth(firebaseAuth.currentUser) }
+    }
+
+    init {
+        viewModelScope.launch {
+            var first = true
+            store.settings.collect { settings ->
+                _state.update { it.copy(settings = settings) }
+                if (first) {
+                    first = false
+                    settingsReady.complete(Unit)
+                }
+                syncTopics(settings)
+            }
+        }
+        viewModelScope.launch {
+            ChatEvents.refreshes.collect { refresh(userInitiated = false) }
+        }
+        viewModelScope.launch {
+            ChatEvents.tokens.collect { token ->
+                val uid = (_state.value.gate as? Gate.Ready)?.uid ?: return@collect
+                runCatching { repo.saveToken(uid, token) }
+            }
+        }
+        auth.addAuthStateListener(authListener)
+    }
+
+    fun signIn(context: Context) {
+        if (_state.value.signingIn) return
+        viewModelScope.launch {
+            _state.update { it.copy(signingIn = true, authError = null) }
+            try {
+                val credentialManager = CredentialManager.create(context)
+                val option = GetSignInWithGoogleOption.Builder(WEB_CLIENT_ID).build()
+                val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+                val result = credentialManager.getCredential(context, request)
+                val credential = result.credential
+                if (
+                    credential !is CustomCredential ||
+                    credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                ) {
+                    _state.update { it.copy(signingIn = false, authError = "הכניסה נכשלה. נסה שוב.") }
+                    return@launch
+                }
+                val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                val firebaseCredential = GoogleAuthProvider.getCredential(idToken, null)
+                auth.signInWithCredential(firebaseCredential).await()
+                _state.update { it.copy(signingIn = false, authError = null) }
+            } catch (_: GetCredentialCancellationException) {
+                _state.update { it.copy(signingIn = false, authError = "הכניסה בוטלה.") }
+            } catch (_: Exception) {
+                _state.update { it.copy(signingIn = false, authError = "הכניסה נכשלה. נסה שוב.") }
+            }
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            val gate = _state.value.gate as? Gate.Ready
+            val token = TokenStore.read(getApplication())
+            if (gate != null && token != null) {
+                runCatching { repo.deleteToken(gate.uid, token) }
+            }
+            appliedTopics.orEmpty().forEach { topic ->
+                FirebaseMessaging.getInstance().unsubscribeFromTopic(topic)
+            }
+            appliedTopics = null
+            NotificationCenter.clearAll(getApplication())
+            cache.clear()
+            runCatching {
+                CredentialManager.create(getApplication()).clearCredentialState(ClearCredentialStateRequest())
+            }
+            activeUid = null
+            positioned.clear()
+            pendingLaunch = null
+            auth.signOut()
+            _state.update {
+                it.copy(
+                    gate = Gate.SignedOut,
+                    messages = emptyList(),
+                    pages = emptyList(),
+                    hiddenPageIds = emptySet(),
+                    refreshing = false,
+                    signingIn = false,
+                    activeBotId = null,
+                )
+            }
+        }
+    }
+
+    fun refresh(userInitiated: Boolean) {
+        val gate = _state.value.gate as? Gate.Ready ?: return
+        if (_state.value.refreshing && !userInitiated) return
+        viewModelScope.launch { refreshNow(gate.uid, userInitiated) }
+    }
+
+    fun onBotSettled(botId: String) {
+        if (botId.isBlank()) return
+        if (_state.value.activeBotId != botId) {
+            _state.update { it.copy(activeBotId = botId) }
+        }
+        if (_state.value.settings.lastBotId != botId) {
+            updateSettings { it.copy(lastBotId = botId) }
+        }
+        if (botId !in positioned && messagesFor(botId).isNotEmpty()) {
+            positioned += botId
+            emitScroll(botId)
+        }
+    }
+
+    fun revealUnread(botId: String) {
+        if (messagesFor(botId).isEmpty()) return
+        emitScroll(botId)
+    }
+
+    fun consumeLaunch(botId: String?, openUnread: Boolean, issuedAt: Long) {
+        val key = "${botId.orEmpty()}|$openUnread|$issuedAt"
+        if (key == consumedLaunch) return
+        consumedLaunch = key
+        if (botId.isNullOrBlank() && !openUnread) return
+        pendingLaunch = PendingLaunch(botId, openUnread)
+        applyPendingLaunch()
+    }
+
+    fun saveAnchor(botId: String, messageId: String, offset: Int) {
+        val current = _state.value.settings.scrollAnchors[botId]
+        if (current?.messageId == messageId && current.offset == offset) return
+        updateSettings { it.copy(scrollAnchors = it.scrollAnchors + (botId to ScrollAnchor(messageId, offset))) }
+    }
+
+    fun markReadToEnd(botId: String) {
+        val latest = messagesFor(botId).maxOfOrNull { it.displayAt() } ?: return
+        val current = _state.value.settings.readCursors[botId] ?: 0L
+        if (latest <= current) return
+        updateSettings { it.copy(readCursors = it.readCursors + (botId to latest)) }
+        NotificationCenter.clearBot(getApplication(), botId)
+        reconcileNotificationsForUnread()
+    }
+
+    fun pullAllUnreadFromDatabase() {
+        if (_state.value.gate !is Gate.Ready) return
+        viewModelScope.launch {
+            _state.update { it.copy(refreshing = true) }
+            val now = System.currentTimeMillis()
+            val settings = _state.value.settings
+            val botIds = (
+                orderedCatalog(settings).map { it.id } +
+                    _state.value.messages.map { it.botId } +
+                    settings.knownBots.map { it.id }
+                )
+                .filter { it.isNotBlank() }
+                .distinct()
+            val fetched = buildList {
+                for (botId in botIds) {
+                    val batch = runCatching { repo.fetchBotRetention(botId, now) }.getOrDefault(emptyList())
+                    addAll(batch)
+                }
+            }
+            val result = applyPullUnreadFromDatabase(_state.value.messages, fetched, settings, now)
+            updateSettings {
+                it.copy(
+                    clearedBefore = result.clearedBefore,
+                    readCursors = result.readCursors,
+                )
+            }
+            _state.update { it.copy(refreshing = false, messages = result.mergedMessages) }
+            _toasts.emit(
+                if (result.pulledCount > 0) {
+                    "נמשכו ${result.pulledCount} הודעות"
+                } else {
+                    "אין הודעות חדשות במסד"
+                },
+            )
+            reconcileNotificationsForUnread()
+        }
+    }
+
+    /**
+     * One shot: release every message that already exists with a future `publish_at`, on every bot.
+     * Parts created after this press follow their own `publish_at` until the next press.
+     */
+    fun pullScheduledNow() {
+        val now = System.currentTimeMillis()
+        val settings = _state.value.settings
+        val upcoming = _state.value.messages.count { message ->
+            message.displayAt() > (settings.clearedBefore[message.botId] ?: 0L) &&
+                !message.isReleased(now) &&
+                message.publishedAt > settings.pulledBefore
+        }
+        updateSettings { it.copy(pulledBefore = now) }
+        viewModelScope.launch {
+            _toasts.emit(if (upcoming > 0) "הוצגו ההודעות העתידיות" else "אין הודעות עתידיות")
+        }
+    }
+
+    fun saveSnippet(message: ChatMessage, snippet: String) {
+        val text = snippetWithLinks(message.content, snippet).trim()
+        if (text.isEmpty() || _state.value.gate !is Gate.Ready) return
+        viewModelScope.launch {
+            val ok = runCatching {
+                repo.saveSnippet(
+                    snippet = text,
+                    botId = message.botId,
+                    botName = message.botName,
+                    publishedAt = message.publishedAt,
+                    messageId = message.id,
+                )
+            }.isSuccess
+            if (ok) {
+                _toasts.emit("נשמר")
+                reloadSaved()
+            } else {
+                _toasts.emit("לא הצלחתי לשמור")
+            }
+        }
+    }
+
+    fun saveFullMessage(message: ChatMessage) {
+        val text = fullMessageBookmarkText(message)
+        if (text.isEmpty() || _state.value.gate !is Gate.Ready) return
+        if (isMessageAlreadySaved(_saved.value, message.id)) return
+        viewModelScope.launch {
+            val ok = runCatching {
+                repo.saveSnippet(
+                    snippet = text,
+                    botId = message.botId,
+                    botName = message.botName,
+                    publishedAt = message.publishedAt,
+                    messageId = message.id,
+                )
+            }.isSuccess
+            if (ok) {
+                _toasts.emit("נשמר לשמורים")
+                reloadSaved()
+            } else {
+                _toasts.emit("לא הצלחתי לשמור")
+            }
+        }
+    }
+
+    fun deleteSaved(snippet: SavedSnippet) {
+        if (snippet.id.isBlank() || _state.value.gate !is Gate.Ready) return
+        viewModelScope.launch {
+            val ok = runCatching { repo.deleteSaved(snippet.id) }.isSuccess
+            if (ok) {
+                SavedMediaStorage.deleteLocal(getApplication(), snippet.localFileName)
+                _toasts.emit("נמחק")
+                reloadSaved()
+            } else {
+                _toasts.emit("לא הצלחתי למחוק")
+            }
+        }
+    }
+
+    fun saveImageToSaved(message: ChatMessage, url: String, alt: String) {
+        if (url.isBlank() || _state.value.gate !is Gate.Ready) return
+        viewModelScope.launch {
+            persistSavedMedia(
+                message = message,
+                url = url,
+                type = SavedType.IMAGE,
+                snippet = alt.trim().ifBlank { "תמונה" },
+                showProgress = false,
+            )
+        }
+    }
+
+    fun saveVideoToSaved(message: ChatMessage, url: String) {
+        if (url.isBlank() || _state.value.gate !is Gate.Ready) return
+        viewModelScope.launch {
+            persistSavedMedia(
+                message = message,
+                url = url,
+                type = SavedType.VIDEO,
+                snippet = "סרטון",
+                showProgress = true,
+            )
+        }
+    }
+
+    private suspend fun persistSavedMedia(
+        message: ChatMessage,
+        url: String,
+        type: SavedType,
+        snippet: String,
+        showProgress: Boolean,
+    ) {
+        val app = getApplication<Application>()
+        if (showProgress) {
+            Toast.makeText(app, "שומר…", Toast.LENGTH_SHORT).show()
+        }
+        val fileName = generateSavedMediaFileName(type, message.id, url)
+        val mime = mimeForSavedMedia(type, url)
+        val downloaded = SavedMediaStorage.download(app, url, fileName)
+        if (!downloaded) {
+            SavedMediaStorage.deleteLocal(app, fileName)
+            Toast.makeText(app, "השמירה נכשלה", Toast.LENGTH_LONG).show()
+            return
+        }
+        val ok = runCatching {
+            repo.saveSnippet(
+                snippet = snippet,
+                botId = message.botId,
+                botName = message.botName,
+                publishedAt = message.publishedAt,
+                messageId = message.id,
+                type = type,
+                mediaUrl = url,
+                localFileName = fileName,
+                mime = mime,
+            )
+        }.isSuccess
+        if (ok) {
+            Toast.makeText(app, "נשמר בשמורים", Toast.LENGTH_SHORT).show()
+            reloadSaved()
+        } else {
+            SavedMediaStorage.deleteLocal(app, fileName)
+            Toast.makeText(app, "השמירה נכשלה", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun reloadSaved() {
+        if (_state.value.gate !is Gate.Ready) return
+        viewModelScope.launch {
+            val loaded = runCatching { repo.loadSaved() }.getOrNull() ?: return@launch
+            _saved.value = loaded
+        }
+    }
+
+    fun clearFeed(botId: String) {
+        val now = System.currentTimeMillis()
+        val latest = releasedClearCursor(
+            _state.value.messages,
+            botId,
+            now,
+            _state.value.settings.pulledBefore,
+        ) ?: return
+        updateSettings {
+            it.copy(
+                clearedBefore = it.clearedBefore + (botId to maxOf(latest, it.clearedBefore[botId] ?: 0L)),
+                readCursors = it.readCursors + (botId to maxOf(latest, it.readCursors[botId] ?: 0L)),
+            )
+        }
+        NotificationCenter.clearBot(getApplication(), botId)
+        reconcileNotificationsForUnread()
+    }
+
+    fun setTheme(themeId: String) = updateSettings { it.copy(themeId = themeId) }
+
+    fun setFont(fontId: String) = updateSettings { it.copy(fontScale = fontId) }
+
+    fun setMuted(botId: String, muted: Boolean) {
+        updateSettings { settings ->
+            val next = if (muted) settings.mutedBotIds + botId else settings.mutedBotIds - botId
+            settings.copy(mutedBotIds = next.distinct())
+        }
+    }
+
+    fun moveBot(botId: String, delta: Int) {
+        val ids = orderedCatalog(_state.value.settings).map { it.id }.toMutableList()
+        val index = ids.indexOf(botId)
+        val target = index + delta
+        if (index < 0 || target !in ids.indices) return
+        val item = ids.removeAt(index)
+        ids.add(target, item)
+        updateSettings { it.copy(botOrder = ids) }
+    }
+
+    fun setPageHidden(canvasId: String, hidden: Boolean) {
+        val gate = _state.value.gate as? Gate.Ready ?: return
+        val before = _state.value.hiddenPageIds
+        val after = if (hidden) before + canvasId else before - canvasId
+        _state.update { it.copy(hiddenPageIds = after) }
+        viewModelScope.launch {
+            val ok = runCatching {
+                if (hidden) repo.hidePage(gate.uid, canvasId) else repo.unhidePage(gate.uid, canvasId)
+            }.isSuccess
+            if (!ok) {
+                _state.update { it.copy(hiddenPageIds = before) }
+                _toasts.emit("לא הצלחתי לעדכן")
+            } else {
+                cache.saveHidden(after, System.currentTimeMillis())
+            }
+        }
+    }
+
+    fun markNotificationAsked() = updateSettings { it.copy(askedNotificationPermission = true) }
+
+    fun deleteMessageLocally(messageId: String) {
+        if (messageId.isBlank()) return
+        val message = _state.value.messages.find { it.id == messageId }
+        val botId = message?.botId.orEmpty()
+        val messagesBefore = if (botId.isNotBlank()) messagesFor(botId) else emptyList()
+        val anchorMessageId = targetMessageIdAfterDelete(messagesBefore, messageId)
+        val inDatabaseHistory = _state.value.databaseHistoryBotId == botId
+        updateSettings { settings ->
+            var next = settings.copy(locallyDeletedMessageIds = settings.locallyDeletedMessageIds + messageId)
+            if (anchorMessageId != null && botId.isNotBlank()) {
+                next = next.copy(scrollAnchors = next.scrollAnchors + (botId to ScrollAnchor(anchorMessageId, 0)))
+            }
+            next
+        }
+        if (inDatabaseHistory) {
+            _state.update {
+                it.copy(databaseHistorySessionDeletedIds = it.databaseHistorySessionDeletedIds + messageId)
+            }
+        }
+        if (anchorMessageId != null && botId.isNotBlank()) {
+            _scroll.value = ScrollCommand(
+                botId = botId,
+                messageId = anchorMessageId,
+                highlight = false,
+                offset = 0,
+                nonce = System.nanoTime(),
+            )
+        }
+        reconcileNotificationsForUnread()
+    }
+
+    fun loadAllBotMessages(botId: String, @Suppress("UNUSED_PARAMETER") botName: String) {
+        if (_state.value.gate !is Gate.Ready || botId.isBlank()) return
+        databaseHistoryBots += botId
+        _state.update {
+            it.copy(
+                databaseHistoryBotId = botId,
+                databaseHistoryLoading = true,
+                activeBotId = botId,
+                databaseHistorySessionDeletedIds = emptySet(),
+            )
+        }
+        viewModelScope.launch {
+            val loaded = runCatching { repo.fetchAllBotMessages(botId) }
+            if (loaded.isFailure) {
+                databaseHistoryBots -= botId
+                _state.update {
+                    it.copy(databaseHistoryBotId = null, databaseHistoryLoading = false)
+                }
+                _toasts.emit("לא הצלחתי לטעון מהמסד")
+                return@launch
+            }
+            val now = System.currentTimeMillis()
+            val retentionCutoff = now - MESSAGE_RETENTION_MS
+            val messages = loaded.getOrDefault(emptyList()).filter { it.publishedAt > retentionCutoff }
+            _state.update { state ->
+                val others = state.messages.filter { it.botId != botId }
+                state.copy(
+                    messages = (others + messages).sortedBy { it.displayAt() },
+                    databaseHistoryLoading = false,
+                    activeBotId = botId,
+                )
+            }
+            if (messages.isEmpty()) {
+                _toasts.emit("אין הודעות במסד לבוט הזה")
+            }
+            positioned -= botId
+            positioned += botId
+            emitScroll(botId)
+            reconcileNotificationsForUnread()
+        }
+    }
+
+    fun exitBotDatabaseHistory() {
+        val botId = _state.value.databaseHistoryBotId ?: return
+        databaseHistoryBots -= botId
+        val now = System.currentTimeMillis()
+        _state.update { state ->
+            val trimmed = state.messages.filter { msg ->
+                msg.botId != botId || inDisplayWindow(msg.publishedAt, now)
+            }
+            state.copy(
+                messages = trimmed,
+                databaseHistoryBotId = null,
+                databaseHistorySessionDeletedIds = emptySet(),
+            )
+        }
+        positioned -= botId
+        positioned += botId
+        emitScroll(botId)
+    }
+
+    override fun onCleared() {
+        auth.removeAuthStateListener(authListener)
+    }
+
+    private suspend fun onAuth(user: FirebaseUser?) {
+        settingsReady.await()
+        if (user == null) {
+            if (_state.value.gate !is Gate.SignedOut) {
+                activeUid = null
+                _state.update { it.copy(gate = Gate.SignedOut, refreshing = false, signingIn = false) }
+            }
+            return
+        }
+        if (user.uid == activeUid && _state.value.gate is Gate.Ready) return
+        runCatching { user.reload().await() }
+        val fresh = auth.currentUser ?: user
+        val email = fresh.email
+        if (!email.equals(ALLOWED_EMAIL, ignoreCase = true) || !fresh.isEmailVerified) {
+            activeUid = null
+            _state.update { it.copy(gate = Gate.Denied(email), signingIn = false, refreshing = false) }
+            return
+        }
+        activeUid = fresh.uid
+        val now = System.currentTimeMillis()
+        val cached = cache.load(now)
+        val settings = _state.value.settings
+        val active = pickBot(cached.messages, settings)
+        _state.update {
+            it.copy(
+                gate = Gate.Ready(fresh.uid, email ?: ALLOWED_EMAIL),
+                messages = cached.messages,
+                pages = cached.pages,
+                hiddenPageIds = cached.hiddenPageIds.toSet(),
+                signingIn = false,
+                authError = null,
+                activeBotId = active,
+            )
+        }
+        rememberBots(cached.messages)
+        syncTopics(_state.value.settings)
+        uploadToken(fresh.uid)
+        pullRemoteSettings(fresh.uid)
+        reloadSaved()
+        positionIfNeeded()
+        refreshNow(fresh.uid, userInitiated = false)
+        reconcileNotificationsForUnread()
+    }
+
+    private suspend fun refreshNow(uid: String, userInitiated: Boolean) {
+        val before = _state.value.messages.map { it.id }.toSet()
+        _state.update { it.copy(refreshing = true) }
+        val now = System.currentTimeMillis()
+        when (val outcome = repo.refresh(uid, now)) {
+            RefreshOutcome.Denied -> {
+                _state.update { it.copy(gate = Gate.Denied((it.gate as? Gate.Ready)?.email), refreshing = false) }
+            }
+            RefreshOutcome.Failed -> {
+                _state.update { it.copy(refreshing = false) }
+                if (userInitiated) _toasts.emit("לא הצלחתי לרענן")
+            }
+            is RefreshOutcome.Success -> {
+                cache.save(outcome.messages, outcome.pages, outcome.hiddenPageIds, now)
+                val shown = mergeDatabaseHistory(outcome.messages, now)
+                val added = shown.map { it.id }.toSet() - before
+                _state.update {
+                    it.copy(
+                        refreshing = false,
+                        messages = shown,
+                        pages = outcome.pages,
+                        hiddenPageIds = outcome.hiddenPageIds,
+                        activeBotId = it.activeBotId ?: pickBot(shown, it.settings),
+                    )
+                }
+                rememberBots(outcome.messages)
+                syncTopics(_state.value.settings)
+                if (userInitiated && added.isEmpty()) _toasts.emit("אין עדכונים חדשים")
+                positionIfNeeded()
+                applyPendingLaunch()
+                reconcileNotificationsForUnread()
+            }
+        }
+    }
+
+    private fun rememberBots(messages: List<ChatMessage>) {
+        val merged = mergeKnownBots(_state.value.settings.knownBots, messages)
+        if (merged != _state.value.settings.knownBots) {
+            updateSettings { it.copy(knownBots = merged) }
+        }
+    }
+
+    private suspend fun pullRemoteSettings(uid: String) {
+        val remote = repo.loadSettings(uid) ?: return
+        if (remote.updatedAt > _state.value.settings.updatedAt) {
+            settingsMutex.withLock { store.update { remote.sanitized() } }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun uploadToken(uid: String) {
+        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+            TokenStore.save(getApplication(), token)
+            viewModelScope.launch { runCatching { repo.saveToken(uid, token) } }
+        }
+    }
+
+    private fun positionIfNeeded() {
+        val buttons = currentButtons()
+        if (buttons.isEmpty()) return
+        val preferred = _state.value.activeBotId ?: _state.value.settings.lastBotId
+        val target = buttons.firstOrNull { it.id == preferred }?.id ?: buttons.first().id
+        if (_state.value.activeBotId != target) {
+            _state.update { it.copy(activeBotId = target) }
+        }
+        if (messagesFor(target).isEmpty()) return
+        if (target !in positioned) {
+            positioned += target
+            emitScroll(target)
+        }
+        applyPendingLaunch()
+    }
+
+    private fun applyPendingLaunch() {
+        val pending = pendingLaunch ?: return
+        val buttons = currentButtons()
+        if (buttons.isEmpty()) return
+        val resolved = when {
+            !pending.botId.isNullOrBlank() && buttons.any { it.id == pending.botId } -> pending.botId
+            pending.openUnread -> buttons.firstOrNull { it.hasUnread }?.id ?: buttons.first().id
+            else -> buttons.firstOrNull { it.hasUnread }?.id ?: buttons.first().id
+        }
+        pendingLaunch = null
+        _state.update { it.copy(activeBotId = resolved) }
+        updateSettings { it.copy(lastBotId = resolved) }
+        positioned += resolved
+        emitScroll(resolved)
+    }
+
+    private fun emitScroll(botId: String) {
+        val messages = messagesFor(botId)
+        if (messages.isEmpty()) return
+        val cursor = _state.value.settings.readCursors[botId] ?: 0L
+        val firstUnread = messages.firstOrNull { it.displayAt() > cursor }
+        val anchor = _state.value.settings.scrollAnchors[botId]
+        _scroll.value = when {
+            firstUnread != null -> ScrollCommand(botId, firstUnread.id, highlight = true, offset = 0, nonce = System.nanoTime())
+            !anchor?.messageId.isNullOrBlank() -> ScrollCommand(
+                botId,
+                anchor.messageId,
+                highlight = false,
+                offset = anchor.offset,
+                nonce = System.nanoTime(),
+            )
+            else -> ScrollCommand(botId, messageId = null, highlight = false, offset = 0, nonce = System.nanoTime())
+        }
+    }
+
+    private fun pickBot(messages: List<ChatMessage>, settings: AppSettings): String? {
+        val buttons = visibleBots(
+            messages = messages,
+            order = settings.botOrder,
+            readCursors = settings.readCursors,
+            now = System.currentTimeMillis(),
+        )
+        return buttons.firstOrNull { it.id == settings.lastBotId }?.id ?: buttons.firstOrNull()?.id
+    }
+
+    private fun currentButtons(): List<com.galmerom.botbekalut.domain.BotButton> {
+        val now = System.currentTimeMillis()
+        val settings = _state.value.settings
+        val feed = visibleMessages(
+            messages = _state.value.messages,
+            clearedBefore = settings.clearedBefore,
+            now = now,
+            pulledBefore = settings.pulledBefore,
+            locallyDeletedIds = settings.locallyDeletedMessageIds,
+        )
+        return chatBotButtons(
+            feedMessages = feed,
+            allMessages = _state.value.messages,
+            order = settings.botOrder,
+            readCursors = settings.readCursors,
+            databaseHistoryBotId = _state.value.databaseHistoryBotId,
+            now = now,
+        )
+    }
+
+    private suspend fun mergeDatabaseHistory(base: List<ChatMessage>, now: Long): List<ChatMessage> {
+        if (databaseHistoryBots.isEmpty()) return base
+        var merged = base
+        val cutoff = now - MESSAGE_RETENTION_MS
+        for (botId in databaseHistoryBots.toList()) {
+            val extra = runCatching { repo.fetchAllBotMessages(botId) }.getOrNull() ?: continue
+            val kept = extra.filter { it.publishedAt > cutoff }
+            val others = merged.filter { it.botId != botId }
+            merged = (others + kept).sortedBy { it.displayAt() }
+        }
+        return merged
+    }
+
+    private fun reconcileNotificationsForUnread() {
+        val unreadBots = currentButtons().count { it.hasUnread }
+        NotificationCenter.clearAllWhenFullyRead(getApplication(), unreadBots)
+    }
+
+    private fun messagesFor(botId: String): List<ChatMessage> {
+        val state = _state.value
+        return messagesForBotFeed(
+            botId = botId,
+            allMessages = state.messages,
+            settings = state.settings,
+            databaseHistoryBotId = state.databaseHistoryBotId,
+            sessionDeletedIds = state.databaseHistorySessionDeletedIds,
+        )
+    }
+
+    private fun syncTopics(settings: AppSettings) {
+        if (_state.value.gate !is Gate.Ready) return
+        val known = (settings.botOrder + settings.knownBots.map { it.id }).toSet()
+        val desired = known.mapNotNull { id ->
+            if (id in settings.mutedBotIds) null else topicFor(id)
+        }.toSet()
+        if (desired == appliedTopics) return
+        val messaging = FirebaseMessaging.getInstance()
+        val previous = appliedTopics
+        val removed = previous.orEmpty() - desired
+        val added = if (previous == null) desired else desired - previous
+        added.forEach { messaging.subscribeToTopic(it) }
+        removed.forEach { messaging.unsubscribeFromTopic(it) }
+        appliedTopics = desired
+    }
+
+    private fun updateSettings(block: (AppSettings) -> AppSettings) {
+        viewModelScope.launch {
+            settingsMutex.withLock {
+                store.update { current -> block(current).copy(updatedAt = System.currentTimeMillis()).sanitized() }
+            }
+            scheduleRemoteWrite()
+            reconcileNotificationsForUnread()
+        }
+    }
+
+    private fun scheduleRemoteWrite() {
+        val uid = (_state.value.gate as? Gate.Ready)?.uid ?: return
+        remoteWrite?.cancel()
+        remoteWrite = viewModelScope.launch {
+            delay(1_500)
+            val latest = _state.value.settings
+            runCatching { repo.saveSettings(uid, latest) }
+        }
+    }
+
+    private data class PendingLaunch(val botId: String?, val openUnread: Boolean)
+}

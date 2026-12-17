@@ -1,0 +1,50 @@
+package com.galmerom.botbekalut.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun MediaWithSaveMenu(
+    onClick: () -> Unit,
+    onSave: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier.then(
+            if (onSave != null) {
+                Modifier.combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { menuOpen = true },
+                )
+            } else {
+                Modifier.combinedClickable(onClick = onClick)
+            },
+        ),
+    ) {
+        content()
+        if (onSave != null) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("שמור בשמורים") },
+                    onClick = {
+                        menuOpen = false
+                        onSave()
+                    },
+                )
+            }
+        }
+    }
+}
