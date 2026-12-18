@@ -10,6 +10,7 @@ private val fallbackNames = mapOf(
     "analyst" to "האנליסט",
     "ayelet" to "איילת",
     "groki" to "גרוקי",
+    "shahar" to "שחר",
 )
 
 private val fallbackColors = mapOf(
@@ -17,6 +18,7 @@ private val fallbackColors = mapOf(
     "analyst" to 0x2E7D32,
     "ayelet" to 0x6A1B9A,
     "groki" to 0xEF6C00,
+    "shahar" to 0x00838F,
 )
 
 private val derivedPalette = listOf(
@@ -57,7 +59,10 @@ fun rgbToHex(rgb: Int): String = "#%06X".format(rgb and 0xFFFFFF)
 
 fun topicFor(botId: String, ownerKey: String = GAL_OWNER_KEY): String? {
     if (!topicId.matches(botId)) return null
-    return if (ownerKey == RINA_OWNER_KEY) "rina_bot_$botId" else "bot_$botId"
+    return when (ownerKey) {
+        GAL_OWNER_KEY -> "bot_$botId"
+        else -> "${ownerKey}_bot_$botId"
+    }
 }
 
 /** Bot chips for [ChatScreen], keeping a full-DB history bot visible even when the normal feed is empty. */
