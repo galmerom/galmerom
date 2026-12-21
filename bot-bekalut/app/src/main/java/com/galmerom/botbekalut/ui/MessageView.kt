@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,12 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -94,10 +90,7 @@ import com.galmerom.botbekalut.domain.newsItemPlainText
 import com.galmerom.botbekalut.domain.splitInlineLines
 import com.galmerom.botbekalut.domain.splitNewsItems
 import kotlin.math.PI
-import kotlin.math.hypot
 import kotlin.math.sin
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
 import com.google.firebase.firestore.FirebaseFirestore
 
 @Composable
@@ -134,7 +127,6 @@ fun MarkdownBlocks(
         if (onSaveSnippet == null) emptyList() else splitNewsItems(blocks)
     }
     var selectedItemStart by remember(markdown) { mutableStateOf<Int?>(null) }
-    val haptics = LocalHapticFeedback.current
     val selectedItem = newsItems.firstOrNull { it.startBlockIndex == selectedItemStart }
     Column(modifier) {
         if (toc.size >= 4) {
@@ -150,14 +142,12 @@ fun MarkdownBlocks(
             }
             val item = newsItems.firstOrNull { index in it }
             val itemSelected = item != null && item.startBlockIndex == selectedItemStart
-            // Long press selects the whole news item. The observer runs in the
-            // Initial pointer pass and does not consume the gesture, so a tap on a
-            // link still opens it, scrolling still works, and the SelectionContainer
-            // manual selection starts on the same long press: its handles can be
-            // dragged to narrow the selection to part of the text, which brings back
-            // the existing «העתק הכל» / «שמור» / «שלח לבוט» menu. Media and table
-            // blocks keep their own tap/long-press behavior, and blocks outside any
-            // item (preamble, messages without items) keep manual selection as before.
+            // Long press selects the whole news item. The handler is not installed on
+            // the already-selected item, so a second long press there falls through to
+            // the SelectionContainer and starts manual selection with handles (the
+            // existing «העתק הכל» / «שמור» / «שלח לבוט» menu). Media and table blocks
+            // keep their own tap/long-press behavior, and blocks outside any item
+            // (preamble, messages without items) keep manual selection as before.
             val selectableBlock = block !is Block.Image && block !is Block.ImageCarousel &&
                 block !is Block.Table && block !is Block.Code && block !is Block.Rule
             val blockModifier = topModifier
@@ -170,9 +160,10 @@ fun MarkdownBlocks(
                 )
                 .then(
                     if (item != null && !itemSelected && selectableBlock) {
-                        Modifier.newsItemLongPress(markdown, index) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            selectedItemStart = item.startBlockIndex
+                        Modifier.pointerInput(markdown, index, item.startBlockIndex) {
+                            detectTapGestures(
+                                onLongPress = { selectedItemStart = item.startBlockIndex },
+                            )
                         }
                     } else {
                         Modifier
@@ -394,53 +385,6 @@ fun MarkdownBlocks(
     }
 }
 
-/**
- * Observes for a long press in the Initial pointer pass without consuming the
- * gesture (see the call site). Only the release after a fired long press is
- * consumed, so it does not also click a link under the finger.
- */
-private fun Modifier.newsItemLongPress(
-    key: Any,
-    blockIndex: Int,
-    onLongPress: () -> Unit,
-): Modifier = pointerInput(key, blockIndex) {
-    awaitPointerEventScope {
-        while (true) {
-            val down = awaitPointerEvent(PointerEventPass.Initial).changes
-                .firstOrNull { it.changedToDown() } ?: continue
-            val downPosition = down.position
-            var fired = false
-            try {
-                withTimeout(viewConfiguration.longPressTimeoutMillis) {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: continue
-                        if (change.changedToUpOrCanceled()) return@withTimeout
-                        val moved = hypot(
-                            change.position.x - downPosition.x,
-                            change.position.y - downPosition.y,
-                        )
-                        if (moved > viewConfiguration.touchSlop) return@withTimeout
-                    }
-                }
-            } catch (_: TimeoutCancellationException) {
-                fired = true
-            }
-            if (fired) {
-                onLongPress()
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val up = event.changes.firstOrNull { it.id == down.id }
-                    if (up == null || up.changedToUpOrCanceled()) {
-                        up?.consume()
-                        break
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun NewsItemActionBar(
     item: NewsItem,
@@ -456,7 +400,7 @@ private fun NewsItemActionBar(
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Text(
-            "אפשר לגרור את ידיות הבחירה לבחירת חלק מהטקסט",
+            "לחיצה ארוכה נוספת על הפריט לבחירה ידנית",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -828,9 +772,7 @@ fun ChatImage(
             DirectedRow(blockDirection(alt)) {
                 Text(
                     alt,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        textDirection = LocalTextDirection.current,
-                    ),
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Start,
                     modifier = Modifier

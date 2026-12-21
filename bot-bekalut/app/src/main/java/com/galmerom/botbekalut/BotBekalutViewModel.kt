@@ -568,14 +568,6 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             var next = settings.copy(locallyDeletedMessageIds = settings.locallyDeletedMessageIds + messageId)
             if (anchorMessageId != null && botId.isNotBlank()) {
                 next = next.copy(scrollAnchors = next.scrollAnchors + (botId to ScrollAnchor(anchorMessageId, 0)))
-                // The user was reading at the deleted message. Advance the read
-                // cursor to it (never past it), so on reopening emitScroll does
-                // not jump to an earlier unread message instead of the saved
-                // anchor at the start of the next message.
-                val deletedAt = message?.displayAt() ?: 0L
-                if (deletedAt > (next.readCursors[botId] ?: 0L)) {
-                    next = next.copy(readCursors = next.readCursors + (botId to deletedAt))
-                }
             }
             next
         }

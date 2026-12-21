@@ -115,7 +115,7 @@ class NewsItemsTest {
     }
 
     @Test
-    fun textAfterSeparatorBeforeNextTitleBelongsToPreviousItem() {
+    fun textAfterSeparatorWithoutTitleBelongsToNoItem() {
         val markdown = """
             **א**
 
@@ -131,10 +131,8 @@ class NewsItemsTest {
         """.trimIndent()
         val items = splitNewsItems(parseMarkdown(markdown))
         assertEquals(2, items.size)
-        val first = newsItemPlainText(items[0].blocks, includeLinkUrls = true)
-        assertTrue(first.contains("טקסט בלי כותרת"))
-        assertFalse(first.contains("---"))
-        assertFalse(newsItemPlainText(items[1].blocks, true).contains("טקסט בלי כותרת"))
+        val all = items.joinToString("\n") { newsItemPlainText(it.blocks, includeLinkUrls = true) }
+        assertFalse(all.contains("טקסט בלי כותרת"))
     }
 
     @Test

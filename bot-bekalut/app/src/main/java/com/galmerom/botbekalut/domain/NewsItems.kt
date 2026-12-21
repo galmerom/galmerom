@@ -4,7 +4,7 @@ package com.galmerom.botbekalut.domain
  * One news item inside a message: the blocks from its title block up to (but not
  * including) the next item title, a `---` separator, or the end of the message.
  * [endBlockIndex] is exclusive. Blocks before the first item (message title, date)
- * belong to no item, and a trailing `---` separator is excluded.
+ * and blocks after a `---` separator that have no title of their own belong to no item.
  */
 data class NewsItem(
     val startBlockIndex: Int,
@@ -22,16 +22,27 @@ data class NewsItem(
  * returns an empty list, so a long press there keeps manual text selection.
  */
 fun splitNewsItems(blocks: List<Block>): List<NewsItem> {
-    val starts = blocks.indices.filter { isNewsItemStart(blocks[it]) }
-    if (starts.isEmpty()) return emptyList()
-    return starts.mapIndexed { position, start ->
-        var end = starts.getOrNull(position + 1) ?: blocks.size
-        // A `---` separator right before the next item (or at the end of the
-        // message) is part of neither item. Content after a separator and
-        // before the next title still belongs to this item.
-        while (end > start + 1 && blocks[end - 1] is Block.Rule) end--
-        NewsItem(start, end, blocks.subList(start, end).toList())
+    val items = mutableListOf<NewsItem>()
+    var start: Int? = null
+    fun close(endExclusive: Int) {
+        val from = start ?: return
+        if (endExclusive > from) {
+            items += NewsItem(from, endExclusive, blocks.subList(from, endExclusive).toList())
+        }
+        start = null
     }
+    blocks.forEachIndexed { index, block ->
+        when {
+            block is Block.Rule -> close(index)
+            isNewsItemStart(block) -> {
+                close(index)
+                start = index
+            }
+            else -> Unit
+        }
+    }
+    close(blocks.size)
+    return items
 }
 
 fun isNewsItemStart(block: Block): Boolean = when (block) {

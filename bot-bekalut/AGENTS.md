@@ -66,10 +66,10 @@ Debug (and the sideload APK) are signed with the committed key `app/bot-bekalut-
 - Timestamps like a chat.
 - No in-app search.
 - No in-app notification banner. Phone notifications only (FCM).
-- Long-press a message to show text-selection handles so the user can copy part of it, plus an «העתק הכל» action.
+- Long-press a news item (a heading, or a bold title line optionally followed by a badge, up to the next item or a `---` separator; `domain/NewsItems.kt`) to select the whole item, highlighted, with «שמור» / «העתק» / «שיתוף» actions. A second long press on the selected item, or a long press outside any item, shows manual text-selection handles plus an «העתק הכל» action. A long press never deletes a message.
 - Links open in Chrome (`chrome` / Custom Tabs / `ACTION_VIEW` preferring Chrome). Links to X (`x.com` or `twitter.com`) open in the X app if installed, otherwise Chrome.
 - Tables: horizontal scroll, slightly smaller font, sticky first column. Tapping a table opens it full screen, also with a sticky first column.
-- Images: show them when the message includes them; tap to enlarge with pinch zoom and pan. Back closes the viewer.
+- Images: show them when the message includes them, caption (`alt`) below the image in its own direction; tap to enlarge with pinch zoom, 1:1 pan clamped to the image edges (`domain/ZoomPan.kt`), and double-tap to toggle zoom. Back closes the viewer.
 - «עמודים» in the side menu opens a catalog of all bot-created Grok Bot Pages, grouped by bot, each with name and short description. Tapping a row opens the official Page URL (`https://cursor.com/canvas/...`) in the browser or the official Grok Bot app — do not re-render the Page inside this app. Back returns to the chat. New pages just appear; do not badge or notify for new or updated pages. The user can hide a page and unhide it later (store hidden ids under `users/{uid}/hiddenPages`). The pages screen may include bots that are not in the 24-hour chat button row.
 
 ## Side menu
@@ -109,7 +109,9 @@ Launcher art is the blue Grok-style character reading a book. Source image: `des
 - Long-press on an image or direct-file video in a message opens «שמור בשמורים»; media is downloaded to app-private `filesDir/saved_media/` and listed in «שמורים» with type `image`/`video` (text snippets unchanged). Deleting a saved row removes its local file.
 - When every bot is read (no unread), the app clears all notifications and the launcher badge (`NotificationCenter.clearAllWhenFullyRead`).
 - «כל ההודעות של בוט» loads that bot’s full DB history into the normal `ChatScreen` (chip «חזרה להודעות האחרונות» returns to the 24-hour view). While active, `messagesForBotFeed` uses `fullHistoryMessages` (no clear/local-delete/`publish_at` filters); deletes in that session hide via `databaseHistorySessionDeletedIds` only. The separate full-history screen was removed.
-- Each message has a trash icon (מחק הודעה) that opens the same confirm dialog as long-press delete; scroll-after-delete rules unchanged.
+- Each message has a 48dp trash icon (מחק הודעה) at its end; it is the only way to delete a message, after the «מחיקת הודעה» confirm dialog. After deletion the feed scrolls to the start of the next message (previous when the last was deleted) and the saved anchor is reset to that message with offset 0; the reset runs only once the deletion is reflected in the list.
+- «קריאה מאוחרת» (read later, 1.0.11): a clock icon at the start of each message header marks it for a temporary local queue, separate from «שמורים». The side-menu entry opens one combined feed of marked messages from all bots, without bot names or routine headers, with its own saved anchor. Deleting there (trash, unmarking, or «נקה הכל») removes only the entry; deleting a message from its bot feed also removes its read-later entry. Entries are full local snapshots in a separate DataStore (`data/ReadLaterStore.kt`, `domain/ReadLater.kt`) — never in `AppSettings`, which syncs to Firestore, and never in Firestore itself. Signing out clears the queue.
+- Decorative heading lines (1.0.11): a `{קו}` / `{line}` marker on the line right after a heading draws a line under it — `{קו:עבה}` thick, `{קו:גל}` wave, `{קו:קשת}` arc, `{קו:גרדיאנט}` gradient, optional color (`{קו:כחול}`, `{קו:גל-ירוק}`; אדום/ירוק/כחול/צהוב/אפור or red/green/blue/yellow/gray; English `{line:wave}` etc.). No color means the theme accent. A marker not right after a heading stays plain text; `---` rules are unchanged. Parsing is regex-free in `domain/DecorativeLine.kt`.
 - Extra blank lines between markdown blocks add spacing (12dp per blank line, cap 48dp); see `domain/MarkdownSpacing.kt`.
 
 ## Build done when
