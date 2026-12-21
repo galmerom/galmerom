@@ -97,6 +97,7 @@ private fun ReadyPane(
     val snackbar = remember { SnackbarHostState() }
     var showPages by remember { mutableStateOf(false) }
     var showSaved by remember { mutableStateOf(false) }
+    var showReadLater by remember { mutableStateOf(false) }
     val context = LocalContext.current
     LaunchedEffect(launch.botId, launch.openUnread, launch.issuedAt) {
         viewModel.consumeLaunch(launch.botId, launch.openUnread, launch.issuedAt)
@@ -104,9 +105,10 @@ private fun ReadyPane(
     LaunchedEffect(Unit) {
         viewModel.toasts.collect { snackbar.showSnackbar(it) }
     }
-    BackHandler(enabled = showPages || showSaved) {
+    BackHandler(enabled = showPages || showSaved || showReadLater) {
         showPages = false
         showSaved = false
+        showReadLater = false
     }
     val notificationsGranted = if (Build.VERSION.SDK_INT < 33) {
         true
@@ -126,15 +128,24 @@ private fun ReadyPane(
                     onMove = viewModel::moveBot,
                     onPages = {
                         showSaved = false
+                        showReadLater = false
                         showPages = true
                         scope.launch { drawerState.close() }
                     },
                     onSaved = {
                         showPages = false
+                        showReadLater = false
                         showSaved = true
                         viewModel.reloadSaved()
                         scope.launch { drawerState.close() }
                     },
+                    onReadLater = {
+                        showPages = false
+                        showSaved = false
+                        showReadLater = true
+                        scope.launch { drawerState.close() }
+                    },
+                    readLaterCount = state.readLater.entries.size,
                     onPullScheduled = {
                         viewModel.pullScheduledNow()
                         scope.launch { drawerState.close() }
@@ -171,12 +182,31 @@ private fun ReadyPane(
                     onSaveImage = viewModel::saveImageToSaved,
                     onSaveVideo = viewModel::saveVideoToSaved,
                     savedMessageIds = saved.map { it.messageId }.filter { it.isNotBlank() }.toSet(),
+                    readLaterIds = state.readLater.entries.map { it.message.id }.toSet(),
+                    onToggleReadLater = viewModel::toggleReadLater,
                     databaseHistoryBotId = state.databaseHistoryBotId,
                     databaseHistorySessionDeletedIds = state.databaseHistorySessionDeletedIds,
                     databaseHistoryLoading = state.databaseHistoryLoading,
                     onExitDatabaseHistory = viewModel::exitBotDatabaseHistory,
                 )
-                if (showSaved) {
+                if (showReadLater) {
+                    ReadLaterScreen(
+                        readLater = state.readLater,
+                        savedMessageIds = saved.map { it.messageId }
+                            .filter { it.isNotBlank() }.toSet(),
+                        onBack = { showReadLater = false },
+                        onToggleReadLater = viewModel::toggleReadLater,
+                        onRemoveFromReadLater = viewModel::removeFromReadLater,
+                        onClearReadLater = viewModel::clearReadLaterFeed,
+                        onSaveReadLaterAnchor = viewModel::saveReadLaterAnchor,
+                        onSaveSnippet = viewModel::saveSnippet,
+                        onSaveFullMessage = viewModel::saveFullMessage,
+                        onSaveImage = viewModel::saveImageToSaved,
+                        onSaveVideo = viewModel::saveVideoToSaved,
+                        modifier = Modifier.fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                    )
+                } else if (showSaved) {
                     SavedScreen(
                         snippets = saved,
                         onBack = { showSaved = false },

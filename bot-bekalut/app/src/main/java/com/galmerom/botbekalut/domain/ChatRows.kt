@@ -11,6 +11,7 @@ sealed interface ChatRow {
 fun buildChatRows(
     messages: List<ChatMessage>,
     zone: ZoneId = ZoneId.systemDefault(),
+    includeRoutineHeaders: Boolean = true,
 ): List<ChatRow> {
     val rows = mutableListOf<ChatRow>()
     var lastDay: String? = null
@@ -22,11 +23,13 @@ fun buildChatRows(
             lastDay = day
             lastRoutine = null
         }
-        val routineKey = message.routineId.ifBlank { message.routineName }
-        if (routineKey != lastRoutine) {
-            val title = message.routineName.ifBlank { routineKey }
-            rows += ChatRow.Routine(key = "$routineKey-$day-${message.id}", title = title)
-            lastRoutine = routineKey
+        if (includeRoutineHeaders) {
+            val routineKey = message.routineId.ifBlank { message.routineName }
+            if (routineKey != lastRoutine) {
+                val title = message.routineName.ifBlank { routineKey }
+                rows += ChatRow.Routine(key = "$routineKey-$day-${message.id}", title = title)
+                lastRoutine = routineKey
+            }
         }
         rows += ChatRow.Message(message)
     }
@@ -62,10 +65,21 @@ fun computePostDeleteScrollTarget(
     messagesAfter: List<ChatMessage>,
     deletedMessageId: String,
     zone: ZoneId = ZoneId.systemDefault(),
+    includeRoutineHeaders: Boolean = true,
 ): PostDeleteScrollTarget? {
     val messageId = targetMessageIdAfterDelete(messagesBefore, deletedMessageId) ?: return null
-    val rows = buildChatRows(messagesAfter, zone)
+    val rows = buildChatRows(messagesAfter, zone, includeRoutineHeaders)
     val rowIndex = rows.indexOfFirst { it is ChatRow.Message && it.message.id == messageId }
     if (rowIndex < 0) return null
     return PostDeleteScrollTarget(rowIndex, messageId)
 }
+
+/**
+ * The post-delete scroll reset must only run once the deletion is reflected in the
+ * list. Running it on the stale list (deleted message still present) computed the
+ * row index with the deleted message still counted, scrolled, and cleared the
+ * request; the removal then landed with no reset left, and the list kept its old
+ * pixel offset in the middle of the next message.
+ */
+fun shouldApplyPostDeleteScroll(messagesAfter: List<ChatMessage>, deletedMessageId: String): Boolean =
+    messagesAfter.none { it.id == deletedMessageId }

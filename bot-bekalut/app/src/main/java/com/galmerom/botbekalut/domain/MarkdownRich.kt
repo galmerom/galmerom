@@ -182,8 +182,17 @@ internal fun parseMarkdownRaw(source: String): List<Block> {
         if (headingMatch != null) {
             val level = headingMatch.groupValues[1].length
             val text = headingMatch.groupValues[2]
-            blocks += Block.Heading(level, parseInlines(text), anchor = headingAnchor(text))
-            index++
+            // A {קו...} / {line...} marker on the line right after the heading draws a
+            // decorative line under it and is not rendered as text. The same marker
+            // anywhere else stays a plain paragraph, unchanged.
+            val decorative = lines.getOrNull(index + 1)?.let { parseDecorativeLineMarker(it) }
+            blocks += Block.Heading(
+                level,
+                parseInlines(text),
+                anchor = headingAnchor(text),
+                decorativeLine = decorative,
+            )
+            index += if (decorative != null) 2 else 1
             continue
         }
         if (lines[index].trimStart().startsWith(">")) {

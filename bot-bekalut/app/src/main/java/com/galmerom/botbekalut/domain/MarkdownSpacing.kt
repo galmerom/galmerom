@@ -63,7 +63,12 @@ private fun indexAfterBlock(lines: List<String>, start: Int): Int {
     val hrLine = Regex("""^(\*\s*){3,}|(-\s*){3,}|(_\s*){3,}$""")
     if (hrLine.matches(lines[index].trim())) return index + 1
     val headingLine = Regex("""^(#{1,6})\s+(.*)$""")
-    if (headingLine.matchEntire(lines[index].trim()) != null) return index + 1
+    if (headingLine.matchEntire(lines[index].trim()) != null) {
+        // A decorative-line marker right after the heading belongs to the heading
+        // block, so it must not shift the blank-line gaps of the following blocks.
+        val marker = lines.getOrNull(index + 1)?.let { parseDecorativeLineMarker(it) }
+        return index + if (marker != null) 2 else 1
+    }
     if (lines[index].trimStart().startsWith(">")) {
         while (index < lines.size && lines[index].trimStart().startsWith(">")) index++
         return index

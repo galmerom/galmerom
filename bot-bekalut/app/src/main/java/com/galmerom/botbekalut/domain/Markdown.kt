@@ -44,7 +44,13 @@ data class MetricCell(val label: String, val value: String, val delta: String? =
 
 sealed interface Block {
     data class Paragraph(val inlines: List<Inline>) : Block
-    data class Heading(val level: Int, val inlines: List<Inline>, val anchor: String = "") : Block
+    data class Heading(
+        val level: Int,
+        val inlines: List<Inline>,
+        val anchor: String = "",
+        /** Decorative line from a `{קו...}` / `{line...}` marker on the line right after the heading. */
+        val decorativeLine: DecorativeLine? = null,
+    ) : Block
     data class BulletList(val ordered: Boolean, val items: List<BulletItem>) : Block
     data class Quote(val inlines: List<Inline>) : Block
     data class Callout(val kind: CalloutKind, val inlines: List<Inline>) : Block

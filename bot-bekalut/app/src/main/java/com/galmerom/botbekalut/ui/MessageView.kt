@@ -3,13 +3,17 @@ package com.galmerom.botbekalut.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -32,9 +37,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUpOrCanceled
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -54,6 +71,9 @@ import coil.compose.AsyncImage
 import com.galmerom.botbekalut.data.CrashReporter
 import com.galmerom.botbekalut.domain.Block
 import com.galmerom.botbekalut.domain.BlockDirection
+import com.galmerom.botbekalut.domain.DecorativeLine
+import com.galmerom.botbekalut.domain.DecorativeLineStyle
+import com.galmerom.botbekalut.domain.NewsItem
 import com.galmerom.botbekalut.domain.Inline
 import com.galmerom.botbekalut.domain.blockDirection
 import com.galmerom.botbekalut.domain.inlineDirectionSource
@@ -70,7 +90,14 @@ import com.galmerom.botbekalut.domain.blocksToPlain
 import com.galmerom.botbekalut.domain.inlinesToPlain
 import com.galmerom.botbekalut.domain.parseMarkdown
 import com.galmerom.botbekalut.domain.snippetWithLinks
+import com.galmerom.botbekalut.domain.newsItemPlainText
 import com.galmerom.botbekalut.domain.splitInlineLines
+import com.galmerom.botbekalut.domain.splitNewsItems
+import kotlin.math.PI
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import com.google.firebase.firestore.FirebaseFirestore
 
 @Composable
@@ -80,6 +107,13 @@ fun MarkdownBlocks(
     onTable: (Block.Table) -> Unit,
     onSaveImage: ((url: String, alt: String) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /**
+     * When set, a long press on a news item (bold title line or heading, up to the
+     * next item) selects the whole item and offers «שמור» / «העתק» / «שיתוף».
+     * «שמור» receives the snippet text (links kept) for the saved-snippet path.
+     * Null (for example in «שמורים») keeps only manual text selection.
+     */
+    onSaveSnippet: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val firestore = remember { FirebaseFirestore.getInstance() }
@@ -96,6 +130,12 @@ fun MarkdownBlocks(
     }
     val linkColor = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val newsItems = remember(blocks, onSaveSnippet == null) {
+        if (onSaveSnippet == null) emptyList() else splitNewsItems(blocks)
+    }
+    var selectedItemStart by remember(markdown) { mutableStateOf<Int?>(null) }
+    val haptics = LocalHapticFeedback.current
+    val selectedItem = newsItems.firstOrNull { it.startBlockIndex == selectedItemStart }
     Column(modifier) {
         if (toc.size >= 4) {
             MessageTableOfContents(toc, headingRequesters)
@@ -103,11 +143,41 @@ fun MarkdownBlocks(
         var detailsCounter = 0
         blocks.forEachIndexed { index, block ->
             val topSpacing = markdownBlockTopSpacingDp(index, blankGaps)
-            val blockModifier = if (topSpacing > 0) {
+            val topModifier = if (topSpacing > 0) {
                 Modifier.padding(top = topSpacing.dp)
             } else {
                 Modifier
             }
+            val item = newsItems.firstOrNull { index in it }
+            val itemSelected = item != null && item.startBlockIndex == selectedItemStart
+            // Long press selects the whole news item. The observer runs in the
+            // Initial pointer pass and does not consume the gesture, so a tap on a
+            // link still opens it, scrolling still works, and the SelectionContainer
+            // manual selection starts on the same long press: its handles can be
+            // dragged to narrow the selection to part of the text, which brings back
+            // the existing «העתק הכל» / «שמור» / «שלח לבוט» menu. Media and table
+            // blocks keep their own tap/long-press behavior, and blocks outside any
+            // item (preamble, messages without items) keep manual selection as before.
+            val selectableBlock = block !is Block.Image && block !is Block.ImageCarousel &&
+                block !is Block.Table && block !is Block.Code && block !is Block.Rule
+            val blockModifier = topModifier
+                .then(
+                    if (itemSelected) {
+                        Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(
+                    if (item != null && !itemSelected && selectableBlock) {
+                        Modifier.newsItemLongPress(markdown, index) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            selectedItemStart = item.startBlockIndex
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
             Box(blockModifier) {
             SafeMarkdownBlock(
                 block = block,
@@ -161,18 +231,23 @@ fun MarkdownBlocks(
                             Modifier.bringIntoViewRequester(it)
                         } ?: Modifier
                     }
-                    Box(headingModifier) {
-                        DirectedLines(
-                            block.inlines,
-                            when (block.level) {
-                                1 -> MaterialTheme.typography.headlineSmall
-                                2 -> MaterialTheme.typography.titleLarge
-                                else -> MaterialTheme.typography.titleMedium
-                            },
-                            linkColor,
-                            context,
-                            mutedColor = muted,
-                        )
+                    Column(Modifier.fillMaxWidth()) {
+                        Box(headingModifier) {
+                            DirectedLines(
+                                block.inlines,
+                                when (block.level) {
+                                    1 -> MaterialTheme.typography.headlineSmall
+                                    2 -> MaterialTheme.typography.titleLarge
+                                    else -> MaterialTheme.typography.titleMedium
+                                },
+                                linkColor,
+                                context,
+                                mutedColor = muted,
+                            )
+                        }
+                        block.decorativeLine?.let { line ->
+                            DecorativeHeadingLine(line)
+                        }
                     }
                 }
                 is Block.Quote -> Column {
@@ -304,6 +379,121 @@ fun MarkdownBlocks(
                 )
             }
             }
+            }
+            if (selectedItem != null && onSaveSnippet != null &&
+                index == selectedItem.endBlockIndex - 1
+            ) {
+                NewsItemActionBar(
+                    item = selectedItem,
+                    markdown = markdown,
+                    onSaveSnippet = onSaveSnippet,
+                    onClose = { selectedItemStart = null },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Observes for a long press in the Initial pointer pass without consuming the
+ * gesture (see the call site). Only the release after a fired long press is
+ * consumed, so it does not also click a link under the finger.
+ */
+private fun Modifier.newsItemLongPress(
+    key: Any,
+    blockIndex: Int,
+    onLongPress: () -> Unit,
+): Modifier = pointerInput(key, blockIndex) {
+    awaitPointerEventScope {
+        while (true) {
+            val down = awaitPointerEvent(PointerEventPass.Initial).changes
+                .firstOrNull { it.changedToDown() } ?: continue
+            val downPosition = down.position
+            var fired = false
+            try {
+                withTimeout(viewConfiguration.longPressTimeoutMillis) {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: continue
+                        if (change.changedToUpOrCanceled()) return@withTimeout
+                        val moved = hypot(
+                            change.position.x - downPosition.x,
+                            change.position.y - downPosition.y,
+                        )
+                        if (moved > viewConfiguration.touchSlop) return@withTimeout
+                    }
+                }
+            } catch (_: TimeoutCancellationException) {
+                fired = true
+            }
+            if (fired) {
+                onLongPress()
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val up = event.changes.firstOrNull { it.id == down.id }
+                    if (up == null || up.changedToUpOrCanceled()) {
+                        up?.consume()
+                        break
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewsItemActionBar(
+    item: NewsItem,
+    markdown: String,
+    onSaveSnippet: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text(
+            "אפשר לגרור את ידיות הבחירה לבחירת חלק מהטקסט",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(
+                onClick = {
+                    val plain = newsItemPlainText(item.blocks, includeLinkUrls = false)
+                    val snippet = selectionSnippet(markdown, listOf(plain)).ifBlank { plain }
+                    if (snippet.isNotBlank()) onSaveSnippet(snippet)
+                    onClose()
+                },
+            ) {
+                Text("שמור", style = MaterialTheme.typography.titleMedium)
+            }
+            TextButton(
+                onClick = {
+                    copyPlainText(context, newsItemPlainText(item.blocks, includeLinkUrls = true))
+                    Toast.makeText(context, "הועתק", Toast.LENGTH_SHORT).show()
+                    onClose()
+                },
+            ) {
+                Text("העתק", style = MaterialTheme.typography.titleMedium)
+            }
+            TextButton(
+                onClick = {
+                    val text = newsItemPlainText(item.blocks, includeLinkUrls = true)
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "שיתוף"))
+                },
+            ) {
+                Text("שיתוף", style = MaterialTheme.typography.titleMedium)
+            }
+            TextButton(onClick = onClose) {
+                Text("ביטול", style = MaterialTheme.typography.titleMedium)
             }
         }
     }
@@ -601,11 +791,20 @@ fun ChatImage(
     var failed by remember(url) { mutableStateOf(false) }
     if (url.isBlank() || failed) {
         if (alt.isNotBlank()) {
-            Text(alt, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DirectedRow(blockDirection(alt)) {
+                Text(
+                    alt,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         return
     }
-    Box(
+    // Column, not Box: in a Box the caption child overlapped the top of the image.
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 14.dp),
@@ -626,12 +825,106 @@ fun ChatImage(
             )
         }
         if (alt.isNotBlank()) {
-            Text(
-                alt,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            DirectedRow(blockDirection(alt)) {
+                Text(
+                    alt,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        textDirection = LocalTextDirection.current,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Decorative line under a heading, from a `{קו...}` / `{line...}` marker. Spans the
+ * heading width, follows the layout direction for the gradient fade, and scales
+ * with the font-size setting (LocalDensity fontScale includes the app multiplier).
+ */
+@Composable
+private fun DecorativeHeadingLine(line: DecorativeLine) {
+    val accent = MaterialTheme.colorScheme.primary
+    val color = line.color?.let { Color(it.argb) } ?: accent
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val scale = LocalDensity.current.fontScale.coerceIn(0.8f, 2f)
+    val heightDp = when (line.style) {
+        DecorativeLineStyle.Thin -> 6f
+        DecorativeLineStyle.Thick -> 10f
+        DecorativeLineStyle.Wave -> 14f
+        DecorativeLineStyle.Arc -> 14f
+        DecorativeLineStyle.Gradient -> 8f
+    } * scale
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(heightDp.dp)
+            .padding(top = 2.dp, bottom = 4.dp),
+    ) {
+        val strokeWidth = when (line.style) {
+            DecorativeLineStyle.Thin -> 2f
+            DecorativeLineStyle.Thick -> 5f
+            DecorativeLineStyle.Wave -> 2.5f
+            DecorativeLineStyle.Arc -> 2.5f
+            DecorativeLineStyle.Gradient -> 3.5f
+        } * scale * density
+        val midY = size.height / 2f
+        when (line.style) {
+            DecorativeLineStyle.Thin, DecorativeLineStyle.Thick -> {
+                drawLine(
+                    color = color,
+                    start = Offset(0f, midY),
+                    end = Offset(size.width, midY),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round,
+                )
+            }
+            DecorativeLineStyle.Gradient -> {
+                val startX = if (rtl) size.width else 0f
+                val endX = if (rtl) 0f else size.width
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(color, color.copy(alpha = 0.12f)),
+                        startX = startX,
+                        endX = endX,
+                    ),
+                    start = Offset(0f, midY),
+                    end = Offset(size.width, midY),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round,
+                )
+            }
+            DecorativeLineStyle.Wave -> {
+                val amplitude = size.height * 0.32f
+                val wavelength = 28f * scale * density
+                val path = Path()
+                var x = 0f
+                path.moveTo(0f, midY)
+                while (x <= size.width) {
+                    val y = midY + amplitude * sin(2f * PI.toFloat() * x / wavelength)
+                    path.lineTo(x, y)
+                    x += 4f
+                }
+                drawPath(path, color = color, style = Stroke(width = strokeWidth, cap = StrokeCap.Round))
+            }
+            DecorativeLineStyle.Arc -> {
+                // Sampled parabola: ends low, peak in the middle.
+                val path = Path()
+                val steps = 48
+                for (step in 0..steps) {
+                    val fraction = step.toFloat() / steps
+                    val x = size.width * fraction
+                    val lift = 1f - (2f * fraction - 1f) * (2f * fraction - 1f)
+                    val y = size.height * (0.85f - 0.7f * lift)
+                    if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, color = color, style = Stroke(width = strokeWidth, cap = StrokeCap.Round))
+            }
         }
     }
 }

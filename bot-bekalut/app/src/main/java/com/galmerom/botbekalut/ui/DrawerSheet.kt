@@ -48,6 +48,8 @@ fun SideMenu(
     onMove: (String, Int) -> Unit,
     onPages: () -> Unit,
     onSaved: () -> Unit,
+    onReadLater: () -> Unit,
+    readLaterCount: Int = 0,
     onPullScheduled: () -> Unit,
     onBotFullHistory: (String, String) -> Unit,
     onSignOut: () -> Unit,
@@ -149,6 +151,18 @@ fun SideMenu(
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        TextButton(onClick = onReadLater, modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("קריאה מאוחרת", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                if (readLaterCount > 0) {
+                    Text(
+                        readLaterCount.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
         TextButton(onClick = onSaved, modifier = Modifier.fillMaxWidth()) {
             Text("שמורים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth())
         }

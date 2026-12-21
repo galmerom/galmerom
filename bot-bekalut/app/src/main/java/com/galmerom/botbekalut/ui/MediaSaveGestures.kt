@@ -3,7 +3,6 @@ package com.galmerom.botbekalut.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -35,7 +34,11 @@ fun MediaWithSaveMenu(
             },
         ),
     ) {
-        Box(Modifier.fillMaxSize()) {
+        // Wrap the content instead of fillMaxSize, so inside a Column (image caption
+        // below the image) this is measured to the media height, not the column height.
+        // Callers that need a fixed box (video 16:9) size it through [modifier], and
+        // their content still fills that box.
+        Box {
             content()
         }
         if (onSave != null) {

@@ -1,0 +1,207 @@
+package com.galmerom.botbekalut.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.media3.exoplayer.ExoPlayer
+import com.galmerom.botbekalut.ScrollCommand
+import com.galmerom.botbekalut.domain.ChatMessage
+import com.galmerom.botbekalut.domain.ReadLaterState
+import com.galmerom.botbekalut.domain.readLaterIds
+import com.galmerom.botbekalut.domain.readLaterMessages
+
+/** Pseudo bot id for the combined feed; not a real bot, never shown. */
+internal const val READ_LATER_FEED_ID = "read-later"
+
+/**
+ * Combined «קריאה מאוחרת» feed: marked messages from all bots, without bot names
+ * or routine headers, with the same reading/scrolling behavior as a bot feed
+ * (saved local anchor, post-delete scroll reset, scrollbar). Deleting here only
+ * removes the read-later entry; the message stays in its bot feed. Separate from
+ * the permanent «שמורים» screen.
+ */
+@Composable
+fun ReadLaterScreen(
+    readLater: ReadLaterState,
+    savedMessageIds: Set<String>,
+    onBack: () -> Unit,
+    onToggleReadLater: (ChatMessage) -> Unit,
+    onRemoveFromReadLater: (String) -> Unit,
+    onClearReadLater: () -> Unit,
+    onSaveReadLaterAnchor: (String, Int) -> Unit,
+    onSaveSnippet: (ChatMessage, String) -> Unit,
+    onSaveFullMessage: (ChatMessage) -> Unit,
+    onSaveImage: (ChatMessage, String, String) -> Unit,
+    onSaveVideo: (ChatMessage, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val messages = remember(readLater) { readLaterMessages(readLater) }
+    val listState = rememberLazyListState()
+    var pendingDelete by remember { mutableStateOf<ChatMessage?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var postDeleteScroll by remember { mutableStateOf<PostDeleteScrollRequest?>(null) }
+    var initialScroll by remember { mutableStateOf<ScrollCommand?>(null) }
+    LaunchedEffect(messages.isEmpty()) {
+        if (initialScroll == null && messages.isNotEmpty()) {
+            val anchorValid = messages.any { it.id == readLater.anchorMessageId }
+            initialScroll = ScrollCommand(
+                botId = READ_LATER_FEED_ID,
+                messageId = if (anchorValid) readLater.anchorMessageId else messages.first().id,
+                highlight = false,
+                offset = if (anchorValid) readLater.anchorOffset else 0,
+                nonce = System.nanoTime(),
+            )
+        }
+    }
+    var playingVideo by remember { mutableStateOf<String?>(null) }
+    val videoPlayers = remember { InlinePlayers() }
+    var fullscreenSession by remember { mutableStateOf<Pair<String, ExoPlayer>?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { videoPlayers.releaseAll() }
+    }
+
+    fun requestRemoval(message: ChatMessage, action: () -> Unit) {
+        postDeleteScroll = PostDeleteScrollRequest(
+            botId = READ_LATER_FEED_ID,
+            deletedMessageId = message.id,
+            messagesBefore = messages,
+            nonce = System.nanoTime(),
+        )
+        action()
+    }
+
+    Column(modifier.fillMaxSize()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(4.dp),
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "חזרה")
+            }
+            Text(
+                "קריאה מאוחרת",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.weight(1f),
+            )
+            if (messages.isNotEmpty()) {
+                TextButton(onClick = { confirmClear = true }) {
+                    Text("נקה הכל", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+        if (messages.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "אין הודעות בקריאה מאוחרת.\nסמן הודעה עם אייקון השעון בתחילתה.",
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(24.dp),
+                )
+            }
+        } else {
+            BotMessageList(
+                botId = READ_LATER_FEED_ID,
+                messages = messages,
+                listState = listState,
+                scroll = initialScroll,
+                onSaveAnchor = { _, messageId, offset ->
+                    onSaveReadLaterAnchor(messageId, offset)
+                },
+                onMarkRead = {},
+                onSaveSnippet = onSaveSnippet,
+                revealPullAt = 0L,
+                playingVideo = playingVideo,
+                onPlayVideo = { key ->
+                    playingVideo = key
+                    if (videoPlayers.fullscreenKey != null &&
+                        videoPlayers.fullscreenKey != key
+                    ) {
+                        videoPlayers.fullscreenKey = null
+                        fullscreenSession = null
+                    }
+                    videoPlayers.releaseExcept(key)
+                },
+                videoPlayers = videoPlayers,
+                fullscreenKey = fullscreenSession?.first,
+                onFullscreen = { key, player ->
+                    videoPlayers.fullscreenKey = key
+                    fullscreenSession = key to player
+                },
+                onReadingBot = null,
+                onRequestDeleteMessage = { message -> pendingDelete = message },
+                readLaterIds = readLater.readLaterIds(),
+                onToggleReadLater = { message ->
+                    // Unmarking from inside the feed removes the message from it;
+                    // reset scroll to the next message like a deletion.
+                    requestRemoval(message) { onToggleReadLater(message) }
+                },
+                showRoutineHeaders = false,
+                postDeleteScroll = postDeleteScroll,
+                onPostDeleteScrollHandled = { postDeleteScroll = null },
+                savedMessageIds = savedMessageIds,
+                onSaveFullMessage = onSaveFullMessage,
+                onSaveImage = onSaveImage,
+                onSaveVideo = onSaveVideo,
+            )
+        }
+    }
+    fullscreenSession?.let { (key, player) ->
+        FullscreenVideo(
+            player = player,
+            onDismiss = {
+                videoPlayers.fullscreenKey = null
+                fullscreenSession = null
+                if (!videoPlayers.isComposed(key)) videoPlayers.release(key)
+            },
+        )
+    }
+    pendingDelete?.let { message ->
+        OpaqueConfirmDialog(
+            title = "הסרה מקריאה מאוחרת",
+            text = "להסיר את ההודעה מקריאה מאוחרת? היא תישאר בפיד של הבוט.",
+            confirmLabel = "הסרה",
+            dismissLabel = "ביטול",
+            onConfirm = {
+                requestRemoval(message) { onRemoveFromReadLater(message.id) }
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
+    if (confirmClear) {
+        OpaqueConfirmDialog(
+            title = "לנקות את קריאה מאוחרת?",
+            text = "כל ההודעות המסומנות יוסרו מהרשימה. ההודעות עצמן יישארו בפידים של הבוטים.",
+            confirmLabel = "נקה הכל",
+            dismissLabel = "ביטול",
+            onConfirm = {
+                confirmClear = false
+                postDeleteScroll = null
+                onClearReadLater()
+            },
+            onDismiss = { confirmClear = false },
+        )
+    }
+}

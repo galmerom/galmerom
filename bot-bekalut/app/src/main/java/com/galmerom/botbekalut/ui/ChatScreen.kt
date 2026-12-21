@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,8 +42,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Surface
@@ -74,11 +75,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -98,6 +99,7 @@ import com.galmerom.botbekalut.domain.computePostDeleteScrollTarget
 import com.galmerom.botbekalut.domain.computeWeekElapsedPercent
 import com.galmerom.botbekalut.domain.isMessageAlreadySaved
 import com.galmerom.botbekalut.domain.messageIdNear
+import com.galmerom.botbekalut.domain.shouldApplyPostDeleteScroll
 import com.galmerom.botbekalut.domain.messagePlainText
 import com.galmerom.botbekalut.domain.parseMarkdown
 import com.galmerom.botbekalut.domain.VideoSegment
@@ -160,6 +162,8 @@ fun ChatPane(
     onSaveImage: (ChatMessage, String, String) -> Unit,
     onSaveVideo: (ChatMessage, String) -> Unit,
     savedMessageIds: Set<String>,
+    readLaterIds: Set<String> = emptySet(),
+    onToggleReadLater: (ChatMessage) -> Unit = {},
     databaseHistoryBotId: String? = null,
     databaseHistorySessionDeletedIds: Set<String> = emptySet(),
     databaseHistoryLoading: Boolean = false,
@@ -255,6 +259,10 @@ fun ChatPane(
     var sawStoredPull by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ChatMessage?>(null) }
     var postDeleteScroll by remember { mutableStateOf<PostDeleteScrollRequest?>(null) }
+    LaunchedEffect(bots.joinToString { it.id }, postDeleteScroll?.nonce) {
+        val request = postDeleteScroll ?: return@LaunchedEffect
+        if (bots.none { it.id == request.botId }) postDeleteScroll = null
+    }
     LaunchedEffect(state.settings.pulledBefore) {
         if (!sawStoredPull) {
             sawStoredPull = true
@@ -366,7 +374,9 @@ fun ChatPane(
                         videoPlayers.fullscreenKey = key
                         fullscreenSession = key to player
                     },
-                    onLongPressDelete = { message -> pendingDelete = message },
+                    onRequestDeleteMessage = { message -> pendingDelete = message },
+                    readLaterIds = readLaterIds,
+                    onToggleReadLater = onToggleReadLater,
                     postDeleteScroll = postDeleteScroll?.takeIf { it.botId == bot.id },
                     onPostDeleteScrollHandled = { postDeleteScroll = null },
                     savedMessageIds = savedMessageIds,
@@ -610,7 +620,10 @@ internal fun BotMessageList(
     fullscreenKey: String?,
     onFullscreen: (String, ExoPlayer) -> Unit,
     onReadingBot: ((String) -> Unit)?,
-    onLongPressDelete: ((ChatMessage) -> Unit)? = null,
+    onRequestDeleteMessage: ((ChatMessage) -> Unit)? = null,
+    readLaterIds: Set<String> = emptySet(),
+    onToggleReadLater: (ChatMessage) -> Unit = {},
+    showRoutineHeaders: Boolean = true,
     postDeleteScroll: PostDeleteScrollRequest? = null,
     onPostDeleteScrollHandled: () -> Unit = {},
     savedMessageIds: Set<String> = emptySet(),
@@ -618,7 +631,9 @@ internal fun BotMessageList(
     onSaveImage: (ChatMessage, String, String) -> Unit = { _, _, _ -> },
     onSaveVideo: (ChatMessage, String) -> Unit = { _, _ -> },
 ) {
-    val rows = remember(messages) { buildChatRows(messages) }
+    val rows = remember(messages, showRoutineHeaders) {
+        buildChatRows(messages, includeRoutineHeaders = showRoutineHeaders)
+    }
     if (onReadingBot != null) {
         val reading by remember(rows, botId) {
             derivedStateOf { botIdAtTop(rows, listState.firstVisibleItemIndex, botId) }
@@ -659,19 +674,46 @@ internal fun BotMessageList(
         saveEnabled = true
         if (command.highlight) highlightId = command.messageId
     }
+    var anchorSaveGeneration by remember(botId) { mutableIntStateOf(0) }
     LaunchedEffect(postDeleteScroll?.nonce, messages) {
         val request = postDeleteScroll ?: return@LaunchedEffect
         if (request.botId != botId) return@LaunchedEffect
-        val target = computePostDeleteScrollTarget(request.messagesBefore, messages, request.deletedMessageId)
-        if (target != null) {
-            listState.scrollToItem(target.rowIndex, 0)
-            onSaveAnchor(botId, target.messageId, 0)
-            saveEnabled = true
+        // Wait until the deletion is reflected in the list. The old code scrolled on
+        // the stale list and cleared the request immediately; the removal then landed
+        // with no reset left, the list kept its old pixel offset in the middle of the
+        // next message, and the debounced anchor saver stored that offset, so the
+        // wrong position also survived reopening the app.
+        if (!shouldApplyPostDeleteScroll(messages, request.deletedMessageId)) {
+            return@LaunchedEffect
         }
+        val target = computePostDeleteScrollTarget(
+            request.messagesBefore,
+            messages,
+            request.deletedMessageId,
+            includeRoutineHeaders = showRoutineHeaders,
+        )
+        if (target != null) {
+            for (attempt in 0 until 3) {
+                listState.scrollToItem(target.rowIndex, 0)
+                withFrameNanos { }
+                if (listState.firstVisibleItemIndex == target.rowIndex &&
+                    listState.firstVisibleItemScrollOffset == 0
+                ) {
+                    break
+                }
+            }
+            onSaveAnchor(botId, target.messageId, 0)
+        } else {
+            onSaveAnchor(botId, "", 0)
+        }
+        saveEnabled = true
+        // Restart the anchor saver so a pending debounced save from before the
+        // deletion cannot overwrite the reset anchor with the old pixel offset.
+        anchorSaveGeneration++
         onPostDeleteScrollHandled()
     }
-    LaunchedEffect(saveEnabled, botId, rows) {
-        if (!saveEnabled) return@LaunchedEffect
+    LaunchedEffect(saveEnabled, botId, rows, anchorSaveGeneration, postDeleteScroll?.nonce) {
+        if (!saveEnabled || postDeleteScroll != null) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .distinctUntilChanged()
             .debounce(700)
@@ -726,8 +768,9 @@ internal fun BotMessageList(
                             videoPlayers = videoPlayers,
                             fullscreenKey = fullscreenKey,
                             onFullscreen = onFullscreen,
-                            onLongPressDelete = onLongPressDelete?.let { callback -> { callback(row.message) } },
-                            onRequestDelete = onLongPressDelete?.let { callback -> { callback(row.message) } },
+                            onRequestDelete = onRequestDeleteMessage?.let { callback -> { callback(row.message) } },
+                            readLaterMarked = row.message.id in readLaterIds,
+                            onToggleReadLater = { onToggleReadLater(row.message) },
                             bookmarked = isMessageAlreadySaved(savedMessageIds, row.message.id),
                             onBookmark = { onSaveFullMessage(row.message) },
                             onSaveImage = { url, alt -> onSaveImage(row.message, url, alt) },
@@ -767,8 +810,9 @@ private fun MessageBubble(
     videoPlayers: InlinePlayers,
     fullscreenKey: String?,
     onFullscreen: (String, ExoPlayer) -> Unit,
-    onLongPressDelete: (() -> Unit)? = null,
     onRequestDelete: (() -> Unit)? = null,
+    readLaterMarked: Boolean = false,
+    onToggleReadLater: () -> Unit = {},
     bookmarked: Boolean = false,
     onBookmark: () -> Unit = {},
     onSaveImage: (String, String) -> Unit = { _, _ -> },
@@ -798,28 +842,55 @@ private fun MessageBubble(
     val inlineImages = remember(message.content) {
         parseMarkdown(message.content).filterIsInstance<Block.Image>().map { it.url }.toSet()
     }
+    // No long-press handler on the message: a long press must not open the delete
+    // dialog. Deletion is only through the trash icon at the end of the message;
+    // a long press on text selects a news item or starts manual text selection.
     Column(
         Modifier
             .fillMaxWidth()
-            .background(background)
-            .then(
-                if (onLongPressDelete != null) {
-                    Modifier.pointerInput(message.id) {
-                        detectTapGestures(onLongPress = { onLongPressDelete() })
-                    }
-                } else {
-                    Modifier
-                },
-            ),
+            .background(background),
     ) {
         HorizontalDivider(
             thickness = 4.dp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
         )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconButton(
+                onClick = onToggleReadLater,
+                modifier = Modifier
+                    .size(48.dp)
+                    .then(
+                        if (readLaterMarked) {
+                            Modifier
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                Icon(
+                    imageVector = if (readLaterMarked) {
+                        Icons.Filled.Schedule
+                    } else {
+                        Icons.Outlined.Schedule
+                    },
+                    contentDescription = if (readLaterMarked) {
+                        "הסר מקריאה מאוחרת"
+                    } else {
+                        "קריאה מאוחרת"
+                    },
+                    tint = if (readLaterMarked) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(26.dp),
+                )
+            }
             Text(
                 formatBroadcastStamp(message.displayAt()),
                 style = MaterialTheme.typography.labelLarge,
@@ -884,6 +955,7 @@ private fun MessageBubble(
                                 onImage = onImage,
                                 onTable = onTable,
                                 onSaveImage = { url, alt -> onSaveImage(url, alt) },
+                                onSaveSnippet = onSaveSnippet,
                             )
                         }
                         is VideoSegment.Video -> {
@@ -983,6 +1055,7 @@ private fun MessageBubble(
                     onImage = onImage,
                     onTable = onTable,
                     onSaveImage = { url, alt -> onSaveImage(url, alt) },
+                    onSaveSnippet = onSaveSnippet,
                 )
             }
         }
@@ -996,11 +1069,12 @@ private fun MessageBubble(
                 Spacer(Modifier.weight(1f))
                 IconButton(
                     onClick = onRequestDelete,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         Icons.Outlined.Delete,
                         contentDescription = "מחק הודעה",
+                        modifier = Modifier.size(28.dp),
                     )
                 }
             }

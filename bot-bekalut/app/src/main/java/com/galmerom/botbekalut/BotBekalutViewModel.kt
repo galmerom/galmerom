@@ -13,6 +13,7 @@ import com.galmerom.botbekalut.data.CrashReporter
 import com.galmerom.botbekalut.data.FirestoreRepository
 import com.galmerom.botbekalut.data.MessageCache
 import com.galmerom.botbekalut.data.RefreshOutcome
+import com.galmerom.botbekalut.data.ReadLaterStore
 import com.galmerom.botbekalut.data.SettingsStore
 import com.galmerom.botbekalut.domain.ALLOWED_EMAIL
 import com.galmerom.botbekalut.domain.filterMessagesForOwner
@@ -20,6 +21,11 @@ import com.galmerom.botbekalut.domain.filterPagesForOwner
 import com.galmerom.botbekalut.domain.isAllowedSignInEmail
 import com.galmerom.botbekalut.domain.ownerKeyForEmail
 import com.galmerom.botbekalut.domain.AppSettings
+import com.galmerom.botbekalut.domain.ReadLaterState
+import com.galmerom.botbekalut.domain.clearReadLater
+import com.galmerom.botbekalut.domain.removeReadLater
+import com.galmerom.botbekalut.domain.toggleReadLater
+import com.galmerom.botbekalut.domain.withReadLaterAnchor
 import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.PageEntry
 import com.galmerom.botbekalut.domain.ScrollAnchor
@@ -102,10 +108,14 @@ data class UiState(
     val databaseHistoryLoading: Boolean = false,
     /** Local deletes while [databaseHistoryBotId] is active (hidden in that view until exit). */
     val databaseHistorySessionDeletedIds: Set<String> = emptySet(),
+    /** Local-only «קריאה מאוחרת» queue; never synced to Firestore. */
+    val readLater: ReadLaterState = ReadLaterState(),
 )
 
 class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
+    private val readLaterStore = ReadLaterStore(app)
+    private val readLaterMutex = Mutex()
     private val cache = MessageCache(app)
     private val repo = FirestoreRepository()
     private val auth = FirebaseAuth.getInstance()
@@ -149,6 +159,11 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                     settingsReady.complete(Unit)
                 }
                 syncTopics(settings)
+            }
+        }
+        viewModelScope.launch {
+            readLaterStore.state.collect { readLater ->
+                _state.update { it.copy(readLater = readLater) }
             }
         }
         viewModelScope.launch {
@@ -211,6 +226,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             activeUid = null
             positioned.clear()
             pendingLaunch = null
+            updateReadLater { clearReadLater() }
             auth.signOut()
             _state.update {
                 it.copy(
@@ -552,6 +568,14 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             var next = settings.copy(locallyDeletedMessageIds = settings.locallyDeletedMessageIds + messageId)
             if (anchorMessageId != null && botId.isNotBlank()) {
                 next = next.copy(scrollAnchors = next.scrollAnchors + (botId to ScrollAnchor(anchorMessageId, 0)))
+                // The user was reading at the deleted message. Advance the read
+                // cursor to it (never past it), so on reopening emitScroll does
+                // not jump to an earlier unread message instead of the saved
+                // anchor at the start of the next message.
+                val deletedAt = message?.displayAt() ?: 0L
+                if (deletedAt > (next.readCursors[botId] ?: 0L)) {
+                    next = next.copy(readCursors = next.readCursors + (botId to deletedAt))
+                }
             }
             next
         }
@@ -560,16 +584,44 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(databaseHistorySessionDeletedIds = it.databaseHistorySessionDeletedIds + messageId)
             }
         }
-        if (anchorMessageId != null && botId.isNotBlank()) {
-            _scroll.value = ScrollCommand(
-                botId = botId,
-                messageId = anchorMessageId,
-                highlight = false,
-                offset = 0,
-                nonce = System.nanoTime(),
-            )
-        }
+        // Deleting a message from its bot feed also removes its «קריאה מאוחרת»
+        // entry permanently, so it cannot resurface there. (Deleting from the
+        // read-later feed itself does the opposite: entry only, bot feed untouched.)
+        updateReadLater { removeReadLater(it, messageId) }
+        // No ScrollCommand here: it raced the UI post-delete reset (applied on the
+        // stale list, then blocked by its applied-nonce guard after the removal
+        // landed). BotMessageList owns the reset once the deletion is visible, and
+        // the saved anchor above already points at the next message with offset 0.
         reconcileNotificationsForUnread()
+    }
+
+    /** Marks/unmarks a message for «קריאה מאוחרת». Local storage only. */
+    fun toggleReadLater(message: ChatMessage) {
+        if (message.id.isBlank()) return
+        val now = System.currentTimeMillis()
+        updateReadLater { toggleReadLater(it, message, now) }
+    }
+
+    /** Removes one message from «קריאה מאוחרת» only; the bot feed is untouched. */
+    fun removeFromReadLater(messageId: String) {
+        if (messageId.isBlank()) return
+        updateReadLater { removeReadLater(it, messageId) }
+    }
+
+    fun clearReadLaterFeed() {
+        updateReadLater { clearReadLater() }
+    }
+
+    fun saveReadLaterAnchor(messageId: String, offset: Int) {
+        val current = _state.value.readLater
+        if (current.anchorMessageId == messageId && current.anchorOffset == offset) return
+        updateReadLater { withReadLaterAnchor(it, messageId, offset) }
+    }
+
+    private fun updateReadLater(block: (ReadLaterState) -> ReadLaterState) {
+        viewModelScope.launch {
+            readLaterMutex.withLock { readLaterStore.update(block) }
+        }
     }
 
     fun loadAllBotMessages(botId: String, @Suppress("UNUSED_PARAMETER") botName: String) {
