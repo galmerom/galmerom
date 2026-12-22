@@ -7,7 +7,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.isConsumed
 import com.galmerom.botbekalut.domain.NEWS_ITEM_SELECT_PRESS_MS
 import kotlinx.coroutines.withTimeoutOrNull
 
