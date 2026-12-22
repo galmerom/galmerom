@@ -1184,7 +1184,7 @@ private fun MessageBubble(
                             )
                         }
                         is VideoSegment.Video -> {
-                            val clip = message.videos.getOrNull(segment.index) ?: return@forEach
+                            val clip = message.videos.getOrNull(segment.index) ?: return@forEachIndexed
                             val poster = segment.posterImageIndex?.let { message.images.getOrNull(it) }
                             if (isDirectVideo(clip.url)) {
                                 val playback = if (poster != null && poster.url.isNotBlank() && clip.thumbUrl.isBlank()) {
@@ -1226,7 +1226,7 @@ private fun MessageBubble(
                             }
                         }
                         is VideoSegment.Image -> {
-                            val image = message.images.getOrNull(segment.index) ?: return@forEach
+                            val image = message.images.getOrNull(segment.index) ?: return@forEachIndexed
                             if (image.url.isNotBlank()) {
                                 ChatImage(
                                     url = image.url,
