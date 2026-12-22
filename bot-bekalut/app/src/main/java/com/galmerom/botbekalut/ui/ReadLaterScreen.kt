@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,9 +29,14 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
 import com.galmerom.botbekalut.ScrollCommand
 import com.galmerom.botbekalut.domain.ChatMessage
+import com.galmerom.botbekalut.domain.FeedbackRating
+import com.galmerom.botbekalut.domain.NewsItemSelection
 import com.galmerom.botbekalut.domain.ReadLaterState
+import com.galmerom.botbekalut.domain.ScrollResyncTrigger
+import com.galmerom.botbekalut.domain.nextScrollResyncNonce
 import com.galmerom.botbekalut.domain.readLaterIds
 import com.galmerom.botbekalut.domain.readLaterMessages
+import com.galmerom.botbekalut.domain.shouldTriggerScrollResync
 
 /** Pseudo bot id for the combined feed; not a real bot, never shown. */
 internal const val READ_LATER_FEED_ID = "read-later"
@@ -55,6 +61,12 @@ fun ReadLaterScreen(
     onSaveFullMessage: (ChatMessage) -> Unit,
     onSaveImage: (ChatMessage, String, String) -> Unit,
     onSaveVideo: (ChatMessage, String) -> Unit,
+    newsItemSelection: NewsItemSelection? = null,
+    onSelectNewsItem: (String, Int) -> Unit = { _, _ -> },
+    onMessageTapped: (String) -> Unit = {},
+    onClearNewsItemSelection: () -> Unit = {},
+    feedbackRatings: Map<String, String> = emptyMap(),
+    onRateFeedback: (ChatMessage, String, String, FeedbackRating) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val messages = remember(readLater) { readLaterMessages(readLater) }
@@ -62,6 +74,7 @@ fun ReadLaterScreen(
     var pendingDelete by remember { mutableStateOf<ChatMessage?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var postDeleteScroll by remember { mutableStateOf<PostDeleteScrollRequest?>(null) }
+    var scrollResyncNonce by remember { mutableLongStateOf(0L) }
     var initialScroll by remember { mutableStateOf<ScrollCommand?>(null) }
     LaunchedEffect(messages.isEmpty()) {
         if (initialScroll == null && messages.isNotEmpty()) {
@@ -150,7 +163,19 @@ fun ReadLaterScreen(
                     fullscreenSession = key to player
                 },
                 onReadingBot = null,
-                onRequestDeleteMessage = { message -> pendingDelete = message },
+                onRequestDeleteMessage = { message ->
+                    if (shouldTriggerScrollResync(ScrollResyncTrigger.TrashTap)) {
+                        scrollResyncNonce = nextScrollResyncNonce(scrollResyncNonce)
+                    }
+                    pendingDelete = message
+                },
+                newsItemSelection = newsItemSelection,
+                onSelectNewsItem = onSelectNewsItem,
+                onMessageTapped = onMessageTapped,
+                onClearNewsItemSelection = onClearNewsItemSelection,
+                feedbackRatings = feedbackRatings,
+                onRateFeedback = onRateFeedback,
+                scrollResyncNonce = scrollResyncNonce,
                 readLaterIds = readLater.readLaterIds(),
                 onToggleReadLater = { message ->
                     // Unmarking from inside the feed removes the message from it;

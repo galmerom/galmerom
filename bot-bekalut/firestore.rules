@@ -42,5 +42,9 @@ service cloud.firestore {
       allow create: if isAllowedUser();
       allow read, update, delete: if false;
     }
+
+    match /bb_feedback/{id} {
+      allow read, write: if isAllowedUser();
+    }
   }
 }

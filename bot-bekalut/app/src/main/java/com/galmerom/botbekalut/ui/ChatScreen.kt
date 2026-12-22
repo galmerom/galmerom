@@ -80,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -94,12 +95,23 @@ import com.galmerom.botbekalut.domain.Block
 import com.galmerom.botbekalut.domain.BotButton
 import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.ChatRow
+import com.galmerom.botbekalut.domain.FEEDBACK_ITEM_KEY_MESSAGE
+import com.galmerom.botbekalut.domain.FeedbackLayoutKind
+import com.galmerom.botbekalut.domain.FeedbackRating
+import com.galmerom.botbekalut.domain.NewsItemSelection
+import com.galmerom.botbekalut.domain.ScrollResyncTrigger
 import com.galmerom.botbekalut.domain.buildChatRows
 import com.galmerom.botbekalut.domain.computePostDeleteScrollTarget
 import com.galmerom.botbekalut.domain.computeWeekElapsedPercent
+import com.galmerom.botbekalut.domain.feedbackMapKey
 import com.galmerom.botbekalut.domain.isMessageAlreadySaved
+import com.galmerom.botbekalut.domain.markdownFeedbackLayout
+import com.galmerom.botbekalut.domain.messageFeedbackLayout
 import com.galmerom.botbekalut.domain.messageIdNear
+import com.galmerom.botbekalut.domain.restoredScrollPosition
+import com.galmerom.botbekalut.domain.selectionBelongsToMessage
 import com.galmerom.botbekalut.domain.shouldApplyPostDeleteScroll
+import com.galmerom.botbekalut.domain.shouldTriggerScrollResync
 import com.galmerom.botbekalut.domain.messagePlainText
 import com.galmerom.botbekalut.domain.parseMarkdown
 import com.galmerom.botbekalut.domain.VideoSegment
@@ -168,6 +180,14 @@ fun ChatPane(
     databaseHistorySessionDeletedIds: Set<String> = emptySet(),
     databaseHistoryLoading: Boolean = false,
     onExitDatabaseHistory: () -> Unit = {},
+    newsItemSelection: NewsItemSelection? = null,
+    onSelectNewsItem: (String, Int) -> Unit = { _, _ -> },
+    onMessageTapped: (String) -> Unit = {},
+    onClearNewsItemSelection: () -> Unit = {},
+    feedbackRatings: Map<String, String> = emptyMap(),
+    onRateFeedback: (ChatMessage, String, String, FeedbackRating) -> Unit = { _, _, _, _ -> },
+    scrollResyncNonce: Long = 0L,
+    onScrollResync: (ScrollResyncTrigger) -> Unit = {},
 ) {
     val shownMessages = remember(
         state.messages,
@@ -213,13 +233,23 @@ fun ChatPane(
                 readingBotId = null,
                 refreshing = state.refreshing,
                 onOpenDrawer = onOpenDrawer,
-                onRefresh = onRefresh,
+                onRefresh = {
+                    if (shouldTriggerScrollResync(ScrollResyncTrigger.RefreshButton)) {
+                        onScrollResync(ScrollResyncTrigger.RefreshButton)
+                    }
+                    onRefresh()
+                },
                 onLoadAllFromDatabase = {},
                 onSelect = {},
             )
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
-                onRefresh = onRefresh,
+                onRefresh = {
+                    if (shouldTriggerScrollResync(ScrollResyncTrigger.PullToRefresh)) {
+                        onScrollResync(ScrollResyncTrigger.PullToRefresh)
+                    }
+                    onRefresh()
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -278,7 +308,12 @@ fun ChatPane(
             readingBotId = readingBotId,
             refreshing = state.refreshing,
             onOpenDrawer = onOpenDrawer,
-            onRefresh = onRefresh,
+            onRefresh = {
+                if (shouldTriggerScrollResync(ScrollResyncTrigger.RefreshButton)) {
+                    onScrollResync(ScrollResyncTrigger.RefreshButton)
+                }
+                onRefresh()
+            },
             onLoadAllFromDatabase = {
                 val bot = bots.firstOrNull { it.id == activeId } ?: return@BotTopBar
                 onLoadAllFromDatabase(bot.id, bot.name)
@@ -325,7 +360,12 @@ fun ChatPane(
         }
         PullToRefreshBox(
             isRefreshing = state.refreshing,
-            onRefresh = onRefresh,
+            onRefresh = {
+                if (shouldTriggerScrollResync(ScrollResyncTrigger.PullToRefresh)) {
+                    onScrollResync(ScrollResyncTrigger.PullToRefresh)
+                }
+                onRefresh()
+            },
             modifier = Modifier.fillMaxSize(),
         ) {
             HorizontalPager(
@@ -374,7 +414,19 @@ fun ChatPane(
                         videoPlayers.fullscreenKey = key
                         fullscreenSession = key to player
                     },
-                    onRequestDeleteMessage = { message -> pendingDelete = message },
+                    onRequestDeleteMessage = { message ->
+                        if (shouldTriggerScrollResync(ScrollResyncTrigger.TrashTap)) {
+                            onScrollResync(ScrollResyncTrigger.TrashTap)
+                        }
+                        pendingDelete = message
+                    },
+                    newsItemSelection = newsItemSelection,
+                    onSelectNewsItem = onSelectNewsItem,
+                    onMessageTapped = onMessageTapped,
+                    onClearNewsItemSelection = onClearNewsItemSelection,
+                    feedbackRatings = feedbackRatings,
+                    onRateFeedback = onRateFeedback,
+                    scrollResyncNonce = scrollResyncNonce,
                     readLaterIds = readLaterIds,
                     onToggleReadLater = onToggleReadLater,
                     postDeleteScroll = postDeleteScroll?.takeIf { it.botId == bot.id },
@@ -630,6 +682,13 @@ internal fun BotMessageList(
     onSaveFullMessage: (ChatMessage) -> Unit = {},
     onSaveImage: (ChatMessage, String, String) -> Unit = { _, _, _ -> },
     onSaveVideo: (ChatMessage, String) -> Unit = { _, _ -> },
+    newsItemSelection: NewsItemSelection? = null,
+    onSelectNewsItem: (String, Int) -> Unit = { _, _ -> },
+    onMessageTapped: (String) -> Unit = {},
+    onClearNewsItemSelection: () -> Unit = {},
+    feedbackRatings: Map<String, String> = emptyMap(),
+    onRateFeedback: (ChatMessage, String, String, FeedbackRating) -> Unit = { _, _, _, _ -> },
+    scrollResyncNonce: Long = 0L,
 ) {
     val rows = remember(messages, showRoutineHeaders) {
         buildChatRows(messages, includeRoutineHeaders = showRoutineHeaders)
@@ -728,6 +787,28 @@ internal fun BotMessageList(
             .distinctUntilChanged()
             .collect { atEnd -> if (atEnd) onMarkRead(botId) }
     }
+    var appliedScrollResyncNonce by remember(botId) { mutableLongStateOf(0L) }
+    LaunchedEffect(scrollResyncNonce, rows.size) {
+        if (scrollResyncNonce == 0L || scrollResyncNonce == appliedScrollResyncNonce) return@LaunchedEffect
+        val position = restoredScrollPosition(
+            firstVisibleItemIndex = listState.firstVisibleItemIndex,
+            firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+            totalItemsCount = listState.layoutInfo.totalItemsCount.coerceAtLeast(rows.size),
+        )
+        if (rows.isNotEmpty()) {
+            listState.scrollToItem(position.index, position.offset)
+            withFrameNanos { }
+            val after = restoredScrollPosition(
+                firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                totalItemsCount = listState.layoutInfo.totalItemsCount.coerceAtLeast(rows.size),
+            )
+            if (after.index != position.index || after.offset != position.offset) {
+                listState.scrollToItem(position.index, position.offset)
+            }
+        }
+        appliedScrollResyncNonce = scrollResyncNonce
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -775,6 +856,16 @@ internal fun BotMessageList(
                             onBookmark = { onSaveFullMessage(row.message) },
                             onSaveImage = { url, alt -> onSaveImage(row.message, url, alt) },
                             onSaveVideo = { url -> onSaveVideo(row.message, url) },
+                            selectedItemStart = newsItemSelection
+                                ?.takeIf { selectionBelongsToMessage(it, row.message.id) }
+                                ?.startBlockIndex,
+                            onSelectItem = { start -> onSelectNewsItem(row.message.id, start) },
+                            onMessageTapped = { onMessageTapped(row.message.id) },
+                            onClearItemSelection = onClearNewsItemSelection,
+                            feedbackRatings = feedbackRatings,
+                            onRateFeedback = { itemKey, text, rating ->
+                                onRateFeedback(row.message, itemKey, text, rating)
+                            },
                         )
                     }
                 }
@@ -817,6 +908,12 @@ private fun MessageBubble(
     onBookmark: () -> Unit = {},
     onSaveImage: (String, String) -> Unit = { _, _ -> },
     onSaveVideo: (String) -> Unit = {},
+    selectedItemStart: Int? = null,
+    onSelectItem: (Int) -> Unit = {},
+    onMessageTapped: () -> Unit = {},
+    onClearItemSelection: () -> Unit = {},
+    feedbackRatings: Map<String, String> = emptyMap(),
+    onRateFeedback: (String, String, FeedbackRating) -> Unit = { _, _, _ -> },
 ) {
     val context = LocalContext.current
     val background by animateColorAsState(
@@ -842,13 +939,20 @@ private fun MessageBubble(
     val inlineImages = remember(message.content) {
         parseMarkdown(message.content).filterIsInstance<Block.Image>().map { it.url }.toSet()
     }
+    val feedbackLayout = remember(message.id, message.content, message.extendedBody, message.images) {
+        messageFeedbackLayout(message)
+    }
+    val perItemFeedback = feedbackLayout.kind == FeedbackLayoutKind.PerItem
     // No long-press handler on the message: a long press must not open the delete
     // dialog. Deletion is only through the trash icon at the end of the message;
     // a long press on text selects a news item or starts manual text selection.
     Column(
         Modifier
             .fillMaxWidth()
-            .background(background),
+            .background(background)
+            .pointerInput(message.id) {
+                detectUnconsumedTap(onMessageTapped)
+            },
     ) {
         HorizontalDivider(
             thickness = 4.dp,
@@ -956,6 +1060,13 @@ private fun MessageBubble(
                                 onTable = onTable,
                                 onSaveImage = { url, alt -> onSaveImage(url, alt) },
                                 onSaveSnippet = onSaveSnippet,
+                                messageId = message.id,
+                                selectedItemStart = selectedItemStart,
+                                onSelectItem = onSelectItem,
+                                onClearItemSelection = onClearItemSelection,
+                                itemFeedbackEnabled = perItemFeedback,
+                                feedbackRatings = feedbackRatings,
+                                onRateItem = onRateFeedback,
                             )
                         }
                         is VideoSegment.Video -> {
@@ -1056,10 +1167,17 @@ private fun MessageBubble(
                     onTable = onTable,
                     onSaveImage = { url, alt -> onSaveImage(url, alt) },
                     onSaveSnippet = onSaveSnippet,
+                    messageId = message.id,
+                    selectedItemStart = selectedItemStart,
+                    onSelectItem = onSelectItem,
+                    onClearItemSelection = onClearItemSelection,
+                    itemFeedbackEnabled = markdownFeedbackLayoutSafe(extendedBody),
+                    feedbackRatings = feedbackRatings,
+                    onRateItem = onRateFeedback,
                 )
             }
         }
-        if (onRequestDelete != null) {
+        if (onRequestDelete != null || !perItemFeedback) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -1067,17 +1185,34 @@ private fun MessageBubble(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Spacer(Modifier.weight(1f))
-                IconButton(
-                    onClick = onRequestDelete,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        Icons.Outlined.Delete,
-                        contentDescription = "מחק הודעה",
-                        modifier = Modifier.size(28.dp),
+                if (!perItemFeedback) {
+                    FeedbackButtons(
+                        rating = feedbackRatings[feedbackMapKey(message.id, FEEDBACK_ITEM_KEY_MESSAGE)],
+                        onRate = { rating ->
+                            onRateFeedback(
+                                FEEDBACK_ITEM_KEY_MESSAGE,
+                                feedbackLayout.wholeMessageText,
+                                rating,
+                            )
+                        },
                     )
+                }
+                if (onRequestDelete != null) {
+                    IconButton(
+                        onClick = onRequestDelete,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Delete,
+                            contentDescription = "מחק הודעה",
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+private fun markdownFeedbackLayoutSafe(markdown: String): Boolean =
+    markdownFeedbackLayout(markdown).kind == FeedbackLayoutKind.PerItem
