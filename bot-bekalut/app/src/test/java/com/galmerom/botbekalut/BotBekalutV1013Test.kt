@@ -75,7 +75,12 @@ class BotBekalutV1013Test {
         // Arrangement.End puts it on the physical left in RTL.
         val messageView = mainSource("com/galmerom/botbekalut/ui/MessageView.kt")
         assertTrue(messageView.contains("index == it.endBlockIndex - 1"))
-        assertTrue(messageView.contains("FeedbackButtons("))
+        // 1.0.14: the per-item row is rendered through ArticleActionRow,
+        // which draws the same FeedbackButtons.
+        assertTrue(messageView.contains("ArticleActionRow(") || messageView.contains("FeedbackButtons("))
+        val actionRow = mainSource("com/galmerom/botbekalut/ui/MomPickButton.kt")
+        assertTrue(actionRow.contains("FeedbackButtons("))
+        assertTrue(actionRow.contains("Arrangement.End"))
     }
 
     // (b) Selection-clear state transitions
