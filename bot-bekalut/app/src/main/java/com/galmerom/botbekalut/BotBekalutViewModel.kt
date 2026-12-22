@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.galmerom.botbekalut.data.CrashReporter
 import com.galmerom.botbekalut.data.FirestoreRepository
 import com.galmerom.botbekalut.data.MessageCache
+import com.galmerom.botbekalut.data.MomPickWriteResult
 import com.galmerom.botbekalut.data.RefreshOutcome
 import com.galmerom.botbekalut.data.ReadLaterStore
 import com.galmerom.botbekalut.data.SettingsStore
@@ -29,6 +30,14 @@ import com.galmerom.botbekalut.domain.withReadLaterAnchor
 import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.FeedbackMutation
 import com.galmerom.botbekalut.domain.FeedbackRating
+import com.galmerom.botbekalut.domain.GAL_OWNER_KEY
+import com.galmerom.botbekalut.domain.MOM_PICK_STATUS_SENT
+import com.galmerom.botbekalut.domain.MomArticle
+import com.galmerom.botbekalut.domain.MomPickMutation
+import com.galmerom.botbekalut.domain.momButtonVisible
+import com.galmerom.botbekalut.domain.momPickMapKey
+import com.galmerom.botbekalut.domain.momPickMutation
+import com.galmerom.botbekalut.domain.nextMomPickStatus
 import com.galmerom.botbekalut.domain.NewsItemSelection
 import com.galmerom.botbekalut.domain.PageEntry
 import com.galmerom.botbekalut.domain.ScrollResyncTrigger
@@ -123,6 +132,8 @@ data class UiState(
     val newsItemSelection: NewsItemSelection? = null,
     /** messageId|itemKey → "up" / "down" */
     val feedbackRatings: Map<String, String> = emptyMap(),
+    /** «לאמא» picks: messageId|itemKey → "pending" / "sent" (Gal + koreh only). */
+    val momPickStatuses: Map<String, String> = emptyMap(),
     val scrollResyncNonce: Long = 0L,
 )
 
@@ -253,6 +264,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                     activeBotId = null,
                     newsItemSelection = null,
                     feedbackRatings = emptyMap(),
+                    momPickStatuses = emptyMap(),
                     scrollResyncNonce = 0L,
                 )
             }
@@ -743,6 +755,79 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Toggles one article's «לאמא» pick, with the same optimistic update and
+     * rollback as [rateFeedback]. A sent pick is selected but inactive:
+     * tapping it only explains «כבר נשלח» and never deletes or rewrites it.
+     */
+    fun toggleMomPick(message: ChatMessage, article: MomArticle) {
+        val gate = _state.value.gate as? Gate.Ready ?: return
+        if (message.id.isBlank() || article.itemKey.isBlank()) return
+        if (!momButtonVisible(ownerKeyForEmail(gate.email), message.botId)) return
+        val key = momPickMapKey(message.id, article.itemKey)
+        val current = _state.value.momPickStatuses[key]
+        val mutation = momPickMutation(current)
+        if (mutation == MomPickMutation.AlreadySent) {
+            viewModelScope.launch { _toasts.emit("כבר נשלח") }
+            return
+        }
+        _state.update { state ->
+            val next = state.momPickStatuses.toMutableMap()
+            val nextStatus = nextMomPickStatus(current)
+            if (nextStatus == null) next.remove(key) else next[key] = nextStatus
+            state.copy(momPickStatuses = next)
+        }
+        viewModelScope.launch {
+            val result = runCatching {
+                when (mutation) {
+                    MomPickMutation.WritePending ->
+                        repo.saveMomPick(gate.email, message, article)
+                    MomPickMutation.Delete ->
+                        repo.deleteMomPick(message.id, article.itemKey)
+                    MomPickMutation.AlreadySent -> MomPickWriteResult.AlreadySent
+                }
+            }.getOrNull()
+            when (result) {
+                MomPickWriteResult.Done -> Unit
+                MomPickWriteResult.AlreadySent -> {
+                    // Sent after our state loaded: show it as sent, keep the doc.
+                    _state.update { state ->
+                        state.copy(
+                            momPickStatuses = state.momPickStatuses +
+                                (key to MOM_PICK_STATUS_SENT),
+                        )
+                    }
+                    _toasts.emit("כבר נשלח")
+                }
+                null -> {
+                    _state.update { state ->
+                        val reverted = state.momPickStatuses.toMutableMap()
+                        if (current == null) reverted.remove(key) else reverted[key] = current
+                        state.copy(momPickStatuses = reverted)
+                    }
+                    _toasts.emit("לא הצלחתי לשמור סימון לאמא")
+                }
+            }
+        }
+    }
+
+    /**
+     * Restores «לאמא» selections. Only Gal has picks; a failed load (for
+     * example before the `bb_mom_picks` rules are deployed) leaves the feed
+     * working with an empty state.
+     */
+    fun reloadMomPicks() {
+        val gate = _state.value.gate as? Gate.Ready ?: return
+        if (ownerKeyForEmail(gate.email) != GAL_OWNER_KEY) {
+            _state.update { it.copy(momPickStatuses = emptyMap()) }
+            return
+        }
+        viewModelScope.launch {
+            val loaded = runCatching { repo.loadMomPicks() }.getOrDefault(emptyMap())
+            _state.update { it.copy(momPickStatuses = loaded) }
+        }
+    }
+
     /** Marks/unmarks a message for «קריאה מאוחרת». Local storage only. */
     fun toggleReadLater(message: ChatMessage) {
         if (message.id.isBlank()) return
@@ -887,6 +972,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         pullRemoteSettings(fresh.uid)
         reloadSaved()
         reloadFeedback()
+        reloadMomPicks()
         positionIfNeeded()
         refreshNow(fresh.uid, userInitiated = false)
         reconcileNotificationsForUnread()
@@ -927,6 +1013,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 rememberBots(outcome.messages)
                 syncTopics(_state.value.settings)
                 reloadFeedback()
+                reloadMomPicks()
                 if (userInitiated && added.isEmpty()) _toasts.emit("אין עדכונים חדשים")
                 positionIfNeeded()
                 applyPendingLaunch()

@@ -32,6 +32,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.galmerom.botbekalut.ScrollCommand
 import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.FeedbackRating
+import com.galmerom.botbekalut.domain.MomArticle
 import com.galmerom.botbekalut.domain.NewsItemSelection
 import com.galmerom.botbekalut.domain.ReadLaterState
 import com.galmerom.botbekalut.domain.ScrollResyncTrigger
@@ -69,6 +70,9 @@ fun ReadLaterScreen(
     onClearNewsItemSelection: () -> Unit = {},
     feedbackRatings: Map<String, String> = emptyMap(),
     onRateFeedback: (ChatMessage, String, String, FeedbackRating) -> Unit = { _, _, _, _ -> },
+    ownerKey: String = "",
+    momPickStatuses: Map<String, String> = emptyMap(),
+    onToggleMomPick: (ChatMessage, MomArticle) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     /** Search navigation: scroll to and highlight this message on open. */
     focusMessageId: String? = null,
@@ -205,6 +209,9 @@ fun ReadLaterScreen(
                 onClearNewsItemSelection = onClearNewsItemSelection,
                 feedbackRatings = feedbackRatings,
                 onRateFeedback = onRateFeedback,
+                ownerKey = ownerKey,
+                momPickStatuses = momPickStatuses,
+                onToggleMomPick = onToggleMomPick,
                 scrollResyncNonce = scrollResyncNonce,
                 readLaterIds = readLater.readLaterIds(),
                 onToggleReadLater = { message ->

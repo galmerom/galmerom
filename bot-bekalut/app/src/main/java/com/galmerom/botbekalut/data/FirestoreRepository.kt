@@ -8,6 +8,14 @@ import com.galmerom.botbekalut.domain.FeedbackRating
 import com.galmerom.botbekalut.domain.feedbackDocId
 import com.galmerom.botbekalut.domain.feedbackMapKey
 import com.galmerom.botbekalut.domain.feedbackWriteFields
+import com.galmerom.botbekalut.domain.MOM_PICKS_COLLECTION
+import com.galmerom.botbekalut.domain.MOM_PICK_STATUS_SENT
+import com.galmerom.botbekalut.domain.MomArticle
+import com.galmerom.botbekalut.domain.MomPickDoc
+import com.galmerom.botbekalut.domain.momMediaForArticle
+import com.galmerom.botbekalut.domain.momPickDocId
+import com.galmerom.botbekalut.domain.momPickStatusesFromDocs
+import com.galmerom.botbekalut.domain.momPickWriteFields
 import com.galmerom.botbekalut.domain.DISPLAY_WINDOW_MS
 import com.galmerom.botbekalut.domain.MESSAGE_RETENTION_MS
 import com.galmerom.botbekalut.domain.PageEntry
@@ -273,6 +281,71 @@ class FirestoreRepository {
             .delete()
             .await()
     }
+
+    /** All of Gal's «לאמא» picks as `messageId|itemKey` → `pending`/`sent`. */
+    suspend fun loadMomPicks(): Map<String, String> {
+        val snap = db.collection(MOM_PICKS_COLLECTION)
+            .whereEqualTo("owner", GAL_OWNER_KEY)
+            .get()
+            .await()
+        return momPickStatusesFromDocs(
+            snap.documents.map { doc ->
+                MomPickDoc(
+                    messageId = doc.getString("message_id"),
+                    itemKey = doc.getString("item_key"),
+                    status = doc.getString("status"),
+                )
+            },
+        )
+    }
+
+    /**
+     * Creates/overwrites a pending pick. A stored `sent` document is never
+     * rewritten: the delivery CLI may have sent it after the UI state loaded.
+     */
+    suspend fun saveMomPick(
+        email: String,
+        message: ChatMessage,
+        article: MomArticle,
+    ): MomPickWriteResult {
+        val ref = db.collection(MOM_PICKS_COLLECTION)
+            .document(momPickDocId(GAL_OWNER_KEY, message.id, article.itemKey))
+        val existing = ref.get().await()
+        if (existing.exists() && existing.getString("status") == MOM_PICK_STATUS_SENT) {
+            return MomPickWriteResult.AlreadySent
+        }
+        val fields = momPickWriteFields(
+            owner = GAL_OWNER_KEY,
+            email = email,
+            botId = message.botId,
+            botName = message.botName,
+            messageId = message.id,
+            article = article,
+            media = momMediaForArticle(message, article),
+            publishedAtMillis = message.publishedAt,
+        ).mapValues { (key, value) ->
+            if (key == "published_at") Timestamp(Date(value as Long)) else value
+        } + ("created_at" to FieldValue.serverTimestamp())
+        ref.set(fields).await()
+        return MomPickWriteResult.Done
+    }
+
+    /** Deletes a pending pick; a stored `sent` document is never deleted. */
+    suspend fun deleteMomPick(messageId: String, itemKey: String): MomPickWriteResult {
+        val ref = db.collection(MOM_PICKS_COLLECTION)
+            .document(momPickDocId(GAL_OWNER_KEY, messageId, itemKey))
+        val existing = ref.get().await()
+        if (existing.exists() && existing.getString("status") == MOM_PICK_STATUS_SENT) {
+            return MomPickWriteResult.AlreadySent
+        }
+        ref.delete().await()
+        return MomPickWriteResult.Done
+    }
+}
+
+enum class MomPickWriteResult {
+    Done,
+    AlreadySent,
 }
 
 internal fun tokenDocId(token: String): String {

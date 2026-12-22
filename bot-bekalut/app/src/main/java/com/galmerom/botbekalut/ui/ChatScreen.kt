@@ -100,6 +100,12 @@ import com.galmerom.botbekalut.domain.FEEDBACK_ITEM_KEY_MESSAGE
 import com.galmerom.botbekalut.domain.FeedbackLayoutKind
 import com.galmerom.botbekalut.domain.FeedbackRating
 import com.galmerom.botbekalut.domain.NewsItemSelection
+import com.galmerom.botbekalut.domain.MomArticle
+import com.galmerom.botbekalut.domain.MomArticleLayoutKind
+import com.galmerom.botbekalut.domain.momArticleLayout
+import com.galmerom.botbekalut.domain.momArticleLayoutForMessage
+import com.galmerom.botbekalut.domain.momButtonVisible
+import com.galmerom.botbekalut.domain.momPickMapKey
 import com.galmerom.botbekalut.domain.ScrollResyncTrigger
 import com.galmerom.botbekalut.domain.buildChatRows
 import com.galmerom.botbekalut.domain.computePostDeleteScrollTarget
@@ -188,6 +194,10 @@ fun ChatPane(
     onClearNewsItemSelection: () -> Unit = {},
     feedbackRatings: Map<String, String> = emptyMap(),
     onRateFeedback: (ChatMessage, String, String, FeedbackRating) -> Unit = { _, _, _, _ -> },
+    /** Signed-in owner key; «לאמא» picks show only for Gal on `koreh`. */
+    ownerKey: String = "",
+    momPickStatuses: Map<String, String> = emptyMap(),
+    onToggleMomPick: (ChatMessage, MomArticle) -> Unit = { _, _ -> },
     scrollResyncNonce: Long = 0L,
     onScrollResync: (ScrollResyncTrigger) -> Unit = {},
     onOpenSearch: () -> Unit = {},
@@ -454,6 +464,9 @@ fun ChatPane(
                     onClearNewsItemSelection = onClearNewsItemSelection,
                     feedbackRatings = feedbackRatings,
                     onRateFeedback = onRateFeedback,
+                    ownerKey = ownerKey,
+                    momPickStatuses = momPickStatuses,
+                    onToggleMomPick = onToggleMomPick,
                     scrollResyncNonce = scrollResyncNonce,
                     readLaterIds = readLaterIds,
                     onToggleReadLater = onToggleReadLater,
@@ -723,6 +736,10 @@ internal fun BotMessageList(
     onClearNewsItemSelection: () -> Unit = {},
     feedbackRatings: Map<String, String> = emptyMap(),
     onRateFeedback: (ChatMessage, String, String, FeedbackRating) -> Unit = { _, _, _, _ -> },
+    /** Signed-in owner key; «לאמא» picks show only for Gal on `koreh`. */
+    ownerKey: String = "",
+    momPickStatuses: Map<String, String> = emptyMap(),
+    onToggleMomPick: (ChatMessage, MomArticle) -> Unit = { _, _ -> },
     scrollResyncNonce: Long = 0L,
 ) {
     val rows = remember(messages, showRoutineHeaders) {
@@ -902,6 +919,11 @@ internal fun BotMessageList(
                             onRateFeedback = { itemKey, text, rating ->
                                 onRateFeedback(row.message, itemKey, text, rating)
                             },
+                            ownerKey = ownerKey,
+                            momPickStatuses = momPickStatuses,
+                            onToggleMomPick = { article ->
+                                onToggleMomPick(row.message, article)
+                            },
                         )
                     }
                 }
@@ -951,6 +973,9 @@ private fun MessageBubble(
     onClearItemSelection: () -> Unit = {},
     feedbackRatings: Map<String, String> = emptyMap(),
     onRateFeedback: (String, String, FeedbackRating) -> Unit = { _, _, _ -> },
+    ownerKey: String = "",
+    momPickStatuses: Map<String, String> = emptyMap(),
+    onToggleMomPick: (MomArticle) -> Unit = {},
 ) {
     val context = LocalContext.current
     val background by animateColorAsState(
@@ -980,6 +1005,39 @@ private fun MessageBubble(
         messageFeedbackLayout(message)
     }
     val perItemFeedback = feedbackLayout.kind == FeedbackLayoutKind.PerItem
+    // «לאמא» picks: Gal + koreh only. In a bullet digest the per-bullet rows
+    // inside MarkdownBlocks replace both the source-section thumbs and the
+    // whole-message thumbs; a single-article message gets its pill in the
+    // bottom row next to the whole-message thumbs.
+    val momEnabled = momButtonVisible(ownerKey, message.botId)
+    val momLayout = remember(message.id, message.content, message.extendedBody, momEnabled) {
+        if (!momEnabled) null else momArticleLayoutForMessage(message)
+    }
+    val momBulletDigest = momLayout?.kind == MomArticleLayoutKind.BulletDigest
+    // bullet_<n> / item_<index> offsets per text segment, so keys stay
+    // stable when video markers split a message into several segments.
+    val segmentMomOffsets = remember(segments, momEnabled) {
+        if (!momEnabled) {
+            emptyList()
+        } else {
+            var bulletOffset = 0
+            var itemOffset = 0
+            segments.map { segment ->
+                val offsets = bulletOffset to itemOffset
+                if (segment is VideoSegment.Text && segment.markdown.isNotBlank()) {
+                    val layout = momArticleLayout(segment.markdown)
+                    when (layout.kind) {
+                        MomArticleLayoutKind.BulletDigest ->
+                            bulletOffset += layout.articles.size
+                        MomArticleLayoutKind.PerItem ->
+                            itemOffset += layout.articles.size
+                        MomArticleLayoutKind.WholeMessage -> Unit
+                    }
+                }
+                offsets
+            }
+        }
+    }
     // No long-press handler on the message: a long press must not open the delete
     // dialog. Deletion is only through the trash icon at the end of the message;
     // a long press on text selects a news item or starts manual text selection.
@@ -1099,7 +1157,7 @@ private fun MessageBubble(
             },
         ) {
             Column {
-                segments.forEach { segment ->
+                segments.forEachIndexed { segmentIndex, segment ->
                     when (segment) {
                         is VideoSegment.Text -> if (segment.markdown.isNotBlank()) {
                             MarkdownBlocks(
@@ -1116,6 +1174,13 @@ private fun MessageBubble(
                                 itemFeedbackEnabled = perItemFeedback,
                                 feedbackRatings = feedbackRatings,
                                 onRateItem = onRateFeedback,
+                                momEnabled = momEnabled,
+                                momPickStatuses = momPickStatuses,
+                                onToggleMomPick = onToggleMomPick,
+                                momBulletOffset = segmentMomOffsets
+                                    .getOrNull(segmentIndex)?.first ?: 0,
+                                momItemOffset = segmentMomOffsets
+                                    .getOrNull(segmentIndex)?.second ?: 0,
                             )
                         }
                         is VideoSegment.Video -> {
@@ -1227,7 +1292,7 @@ private fun MessageBubble(
                 )
             }
         }
-        if (onRequestDelete != null || !perItemFeedback) {
+        if (onRequestDelete != null || (!perItemFeedback && !momBulletDigest)) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -1248,8 +1313,22 @@ private fun MessageBubble(
                     }
                 }
                 // Below the message, at the physical left edge (End in RTL),
-                // next to the trash icon.
-                if (!perItemFeedback) {
+                // next to the trash icon. A single-article koreh message
+                // gets its «לאמא» pill about 56dp right of the thumbs (first
+                // in the RTL row, so it lands right of them).
+                val wholeMomArticle = momLayout
+                    ?.takeIf { it.kind == MomArticleLayoutKind.WholeMessage }
+                    ?.articles?.firstOrNull()
+                if (wholeMomArticle != null) {
+                    MomPickButton(
+                        status = momPickStatuses[
+                            momPickMapKey(message.id, wholeMomArticle.itemKey),
+                        ],
+                        onClick = { onToggleMomPick(wholeMomArticle) },
+                    )
+                    Spacer(Modifier.width(MomPickGap))
+                }
+                if (!perItemFeedback && !momBulletDigest) {
                     FeedbackButtons(
                         rating = feedbackRatings[feedbackMapKey(message.id, FEEDBACK_ITEM_KEY_MESSAGE)],
                         onRate = { rating ->

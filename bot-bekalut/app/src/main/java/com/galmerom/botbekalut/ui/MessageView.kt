@@ -74,6 +74,10 @@ import com.galmerom.botbekalut.domain.NewsItem
 import com.galmerom.botbekalut.domain.Inline
 import com.galmerom.botbekalut.domain.feedbackMapKey
 import com.galmerom.botbekalut.domain.markdownFeedbackLayout
+import com.galmerom.botbekalut.domain.MomArticle
+import com.galmerom.botbekalut.domain.MomArticleLayoutKind
+import com.galmerom.botbekalut.domain.momArticleLayout
+import com.galmerom.botbekalut.domain.momPickMapKey
 import com.galmerom.botbekalut.domain.blockDirection
 import com.galmerom.botbekalut.domain.inlineDirectionSource
 import com.galmerom.botbekalut.domain.BIDI_LRI
@@ -124,6 +128,19 @@ fun MarkdownBlocks(
     itemFeedbackEnabled: Boolean = false,
     feedbackRatings: Map<String, String> = emptyMap(),
     onRateItem: ((itemKey: String, text: String, rating: FeedbackRating) -> Unit)? = null,
+    /**
+     * «לאמא» picks (Gal + `koreh` only, decided by the caller). In a bullet
+     * digest each bullet gets its own thumbs + «לאמא» row, replacing the
+     * source-section feedback row; in other per-item digests the pill joins
+     * the existing item row. Whole-message picks are drawn by the caller
+     * next to the whole-message thumbs. Offsets keep `bullet_<n>` /
+     * `item_<index>` keys stable across a message's text segments.
+     */
+    momEnabled: Boolean = false,
+    momPickStatuses: Map<String, String> = emptyMap(),
+    onToggleMomPick: ((MomArticle) -> Unit)? = null,
+    momBulletOffset: Int = 0,
+    momItemOffset: Int = 0,
 ) {
     val context = LocalContext.current
     val firestore = remember { FirebaseFirestore.getInstance() }
@@ -147,6 +164,38 @@ fun MarkdownBlocks(
     val itemFeedbackLayout = remember(markdown, itemFeedbackEnabled) {
         if (!itemFeedbackEnabled) null else markdownFeedbackLayout(markdown)
     }
+    val momLayout = remember(markdown, momEnabled, momBulletOffset, momItemOffset) {
+        if (!momEnabled) {
+            null
+        } else {
+            momArticleLayout(
+                markdown,
+                bulletOffset = momBulletOffset,
+                itemOffset = momItemOffset,
+            )
+        }
+    }
+    // Same tap-to-clear-selection guard the feedback rows always had.
+    fun actionRowModifier(itemKey: String, startBlockIndex: Int): Modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .then(
+                if (shouldClearSelectionOnBlockTap(
+                        selectionActive = selectionActive,
+                        selectedItemStart = selectedItemStart,
+                        tappedItemStart = startBlockIndex,
+                    )
+                ) {
+                    Modifier.pointerInput(messageId, itemKey, selectionActive, selectedItemStart) {
+                        detectSelectionClearTap {
+                            onClearItemSelection?.invoke()
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
     Column(modifier) {
         if (toc.size >= 4) {
             MessageTableOfContents(toc, headingRequesters)
@@ -310,7 +359,7 @@ fun MarkdownBlocks(
                     }
                 }
                 is Block.BulletList -> Column {
-                    block.items.forEachIndexed { index, item ->
+                    block.items.forEachIndexed { itemIndex, item ->
                         DirectedRow(blockDirection(inlineDirectionSource(item.inlines))) {
                             Row(
                                 Modifier
@@ -320,7 +369,7 @@ fun MarkdownBlocks(
                             ) {
                                 val bullet = when {
                                     item.level > 0 -> "◦"
-                                    block.ordered -> "${index + 1}."
+                                    block.ordered -> "${itemIndex + 1}."
                                     else -> "•"
                                 }
                                 Text(
@@ -337,6 +386,35 @@ fun MarkdownBlocks(
                                     mutedColor = muted,
                                 )
                             }
+                        }
+                        val bulletArticle = momLayout
+                            ?.takeIf { it.kind == MomArticleLayoutKind.BulletDigest }
+                            ?.articles
+                            ?.firstOrNull {
+                                it.startBlockIndex == index && it.bulletItemIndex == itemIndex &&
+                                    // With a :::details expansion the row is
+                                    // drawn below the expansion instead.
+                                    it.endBlockIndex == index + 1
+                            }
+                        if (bulletArticle != null && onToggleMomPick != null) {
+                            ArticleActionRow(
+                                rating = feedbackRatings[
+                                    momPickMapKey(messageId, bulletArticle.itemKey),
+                                ],
+                                onRate = onRateItem?.let { rate ->
+                                    { rating: FeedbackRating ->
+                                        rate(bulletArticle.itemKey, bulletArticle.text, rating)
+                                    }
+                                },
+                                momStatus = momPickStatuses[
+                                    momPickMapKey(messageId, bulletArticle.itemKey),
+                                ],
+                                onToggleMomPick = { onToggleMomPick(bulletArticle) },
+                                modifier = actionRowModifier(
+                                    bulletArticle.itemKey,
+                                    bulletArticle.startBlockIndex,
+                                ),
+                            )
                         }
                     }
                 }
@@ -422,39 +500,59 @@ fun MarkdownBlocks(
                     onClose = { onClearItemSelection?.invoke() },
                 )
             }
-            val feedbackItem = itemFeedbackLayout
-                ?.takeIf { it.kind == FeedbackLayoutKind.PerItem }
-                ?.items
-                ?.firstOrNull { index == it.endBlockIndex - 1 }
-            if (feedbackItem != null && onRateItem != null) {
-                FeedbackButtons(
-                    rating = feedbackRatings[feedbackMapKey(messageId, feedbackItem.itemKey)],
-                    onRate = { rating -> onRateItem(feedbackItem.itemKey, feedbackItem.text, rating) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .then(
-                            if (shouldClearSelectionOnBlockTap(
-                                    selectionActive = selectionActive,
-                                    selectedItemStart = selectedItemStart,
-                                    tappedItemStart = feedbackItem.startBlockIndex,
-                                )
-                            ) {
-                                Modifier.pointerInput(
-                                    messageId,
-                                    feedbackItem.itemKey,
-                                    selectionActive,
-                                    selectedItemStart,
-                                ) {
-                                    detectSelectionClearTap {
-                                        onClearItemSelection?.invoke()
-                                    }
-                                }
-                            } else {
-                                Modifier
-                            },
+            val bulletArticlesHere = momLayout
+                ?.takeIf { it.kind == MomArticleLayoutKind.BulletDigest }
+                ?.articles
+                ?.filter {
+                    index == it.endBlockIndex - 1 &&
+                        (it.bulletItemIndex == null || it.endBlockIndex - 1 != it.startBlockIndex)
+                }
+                .orEmpty()
+            if (bulletArticlesHere.isNotEmpty() && onToggleMomPick != null) {
+                // Per-bullet rows replace the source-section feedback row, so
+                // each article has exactly one thumbs row.
+                bulletArticlesHere.forEach { article ->
+                    ArticleActionRow(
+                        rating = feedbackRatings[momPickMapKey(messageId, article.itemKey)],
+                        onRate = onRateItem?.let { rate ->
+                            { rating: FeedbackRating ->
+                                rate(article.itemKey, article.text, rating)
+                            }
+                        },
+                        momStatus = momPickStatuses[momPickMapKey(messageId, article.itemKey)],
+                        onToggleMomPick = { onToggleMomPick(article) },
+                        modifier = actionRowModifier(article.itemKey, article.startBlockIndex),
+                    )
+                }
+            } else {
+                val feedbackItem = itemFeedbackLayout
+                    ?.takeIf { it.kind == FeedbackLayoutKind.PerItem }
+                    ?.items
+                    ?.firstOrNull { index == it.endBlockIndex - 1 }
+                if (feedbackItem != null && onRateItem != null) {
+                    val momArticle = momLayout
+                        ?.takeIf { it.kind == MomArticleLayoutKind.PerItem }
+                        ?.articles
+                        ?.firstOrNull { it.startBlockIndex == feedbackItem.startBlockIndex }
+                    ArticleActionRow(
+                        rating = feedbackRatings[
+                            feedbackMapKey(messageId, feedbackItem.itemKey),
+                        ],
+                        onRate = { rating ->
+                            onRateItem(feedbackItem.itemKey, feedbackItem.text, rating)
+                        },
+                        momStatus = momArticle?.let {
+                            momPickStatuses[momPickMapKey(messageId, it.itemKey)]
+                        },
+                        onToggleMomPick = momArticle?.let { article ->
+                            onToggleMomPick?.let { toggle -> { toggle(article) } }
+                        },
+                        modifier = actionRowModifier(
+                            feedbackItem.itemKey,
+                            feedbackItem.startBlockIndex,
                         ),
-                )
+                    )
+                }
             }
         }
     }

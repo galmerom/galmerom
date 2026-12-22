@@ -11,6 +11,13 @@ service cloud.firestore {
         );
     }
 
+    // «לאמא» picks are Gal's alone, not shared with the other readers.
+    function isGalOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'energy2@gmail.com';
+    }
+
     match /messages/{messageId} {
       allow read: if isAllowedUser();
       allow write: if false;
@@ -45,6 +52,10 @@ service cloud.firestore {
 
     match /bb_feedback/{id} {
       allow read, write: if isAllowedUser();
+    }
+
+    match /bb_mom_picks/{id} {
+      allow read, create, update, delete: if isGalOwner();
     }
   }
 }

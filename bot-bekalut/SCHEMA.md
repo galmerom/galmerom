@@ -103,6 +103,30 @@ Fields:
 
 Allowed signed-in users may read, create, update, and delete these documents. Tapping the already-selected thumb deletes the document.
 
+## `bb_mom_picks/{owner}_{messageId}_{itemKey}`
+
+«לאמא» article picks (1.0.14): Gal marks single articles in `koreh` (קורא) digests with the «לאמא» button for later batch delivery. The document id is deterministic (`gal_<messageId>_<itemKey>`), so toggling the button creates/overwrites or deletes the same row. `itemKey` is `bullet_<n>` (0-based top-level bullet in the message, counting across source sections) for bullet digests, `item_<index>` for bold-title / `:::details` digest items, or `msg` for a whole single-article message. Chat documents in `messages` are deleted after 48 hours; `text` stores the full article (including its `:::details` expansion and link URLs) so the pick remains usable afterwards.
+
+Fields:
+
+- `owner` (string): always `gal`
+- `email` (string): signed-in user email
+- `bot_id` (string): always `koreh`
+- `bot_name` (string): message bot name
+- `message_id` (string): `messages` document id
+- `item_key` (string): `bullet_<n>`, `item_<index>`, or `msg`
+- `title` (string): article title (bold lead / heading), empty string if none
+- `text` (string): full article text as plain text, including its `:::details` expansion and link URLs
+- `links` (array of strings): URLs found in the article (markdown links and bare URLs), in order, no duplicates
+- `media` (array of maps): images/videos attached to the article or message when available: `{ "type": "image" | "video", "url": string, "alt"?: string }`; empty array if none
+- `source` (string): source label of the section (the bold source line, plain text), empty string if none
+- `published_at` (timestamp): the source message's `publishedAt`
+- `status` (string): `pending` when picked; the delivery CLI later sets `sent`
+- `created_at` (timestamp): server timestamp of the pick
+- `sent_at` (timestamp, optional): set by the delivery CLI when the pick is sent
+
+Only the verified owner account may read, create, update, and delete these documents. Tapping a `pending` pick deletes the document; a `sent` pick is shown selected but inactive and is never deleted or rewritten by the app.
+
 ## `users/{uid}/settings/{docId}`
 
 App preferences that should roam (optional): bot button order, last bot viewed, per-bot mute, font size, theme id, per-bot scroll anchors, read cursors. Local DataStore is also fine for most of these; use Firestore if it is simple. Mute must also drive FCM topic subscribe/unsubscribe.

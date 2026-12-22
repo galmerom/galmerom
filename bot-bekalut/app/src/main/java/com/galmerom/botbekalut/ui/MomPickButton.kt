@@ -1,0 +1,120 @@
+package com.galmerom.botbekalut.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.galmerom.botbekalut.domain.FeedbackRating
+import com.galmerom.botbekalut.domain.MomPickStatus
+
+/** Gap between the thumbs pair and the «לאמא» pill, per the approved mockup. */
+val MomPickGap = 56.dp
+
+/**
+ * Flat «לאמא» toggle pill (1.0.14), matching the subtle outline style of the
+ * feedback thumbs: thin muted border and muted text when unselected, soft
+ * `primaryContainer` tint with `primary` text and a ✓ when selected. About
+ * 30dp tall at the base font size; it grows with the app font scale instead
+ * of clipping. A sent pick stays selected and inactive (the tap only
+ * explains «כבר נשלח», handled by the caller).
+ */
+@Composable
+fun MomPickButton(
+    status: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pickStatus = MomPickStatus.fromWire(status)
+    val isSelected = pickStatus != null
+    val shape = RoundedCornerShape(percent = 50)
+    val description = when (pickStatus) {
+        null -> "סמן לאמא"
+        MomPickStatus.Pending -> "מסומן לאמא, לחיצה לביטול"
+        MomPickStatus.Sent -> "כבר נשלח לאמא"
+    }
+    Box(
+        modifier = modifier
+            .heightIn(min = 30.dp)
+            .clip(shape)
+            .then(
+                if (isSelected) {
+                    Modifier.background(
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    )
+                } else {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                        shape = shape,
+                    )
+                },
+            )
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = description
+                selected = isSelected
+            }
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (isSelected) "✓ לאמא" else "לאמא",
+            fontSize = 14.sp,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+            },
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Bottom action row of one article: the flat 👍👎 pair at the physical left
+ * (End in RTL) and, when [momStatus] is non-null or [onToggleMomPick] is
+ * set, the «לאמא» pill about 56dp to their right. In the RTL row the pill
+ * comes first so it lands right of the thumbs.
+ */
+@Composable
+fun ArticleActionRow(
+    rating: String?,
+    onRate: ((FeedbackRating) -> Unit)?,
+    momStatus: String? = null,
+    onToggleMomPick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.End,
+    ) {
+        if (onToggleMomPick != null) {
+            MomPickButton(status = momStatus, onClick = onToggleMomPick)
+            Spacer(Modifier.width(MomPickGap))
+        }
+        if (onRate != null) {
+            FeedbackButtons(rating = rating, onRate = onRate)
+        }
+    }
+}
+

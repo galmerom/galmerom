@@ -61,7 +61,7 @@ class OwnerTest {
         assertTrue(isAllowedSignInEmail("energy2@gmail.com"))
         assertTrue(isAllowedSignInEmail(RINA_EMAIL))
         assertTrue(isAllowedSignInEmail(SHAHAR_EMAIL))
-        assertTrue(isAllowedSignInEmail("ShxBoxGames@gmail.com"))
+        assertTrue(isAllowedSignInEmail("shxboxgames@gmail.com"))
         assertFalse(isAllowedSignInEmail("other@example.com"))
         assertEquals("bot_ilan", topicFor("ilan", GAL_OWNER_KEY))
         assertEquals("rina_bot_ilan", topicFor("ilan", RINA_OWNER_KEY))

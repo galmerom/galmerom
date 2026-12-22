@@ -49,6 +49,7 @@ import com.galmerom.botbekalut.domain.FontSizeId
 import com.galmerom.botbekalut.domain.SavedSnippet
 import com.galmerom.botbekalut.domain.SearchSource
 import com.galmerom.botbekalut.domain.ThemeId
+import com.galmerom.botbekalut.domain.ownerKeyForEmail
 import com.galmerom.botbekalut.ui.theme.BotBekalutTheme
 import kotlinx.coroutines.launch
 
@@ -212,6 +213,9 @@ private fun ReadyPane(
                     onClearNewsItemSelection = viewModel::clearNewsItemSelection,
                     feedbackRatings = state.feedbackRatings,
                     onRateFeedback = viewModel::rateFeedback,
+                    ownerKey = ownerKeyForEmail((state.gate as? Gate.Ready)?.email),
+                    momPickStatuses = state.momPickStatuses,
+                    onToggleMomPick = viewModel::toggleMomPick,
                     scrollResyncNonce = state.scrollResyncNonce,
                     onScrollResync = viewModel::requestScrollResync,
                     onOpenSearch = {
@@ -276,6 +280,9 @@ private fun ReadyPane(
                         onClearNewsItemSelection = viewModel::clearNewsItemSelection,
                         feedbackRatings = state.feedbackRatings,
                         onRateFeedback = viewModel::rateFeedback,
+                        ownerKey = ownerKeyForEmail((state.gate as? Gate.Ready)?.email),
+                        momPickStatuses = state.momPickStatuses,
+                        onToggleMomPick = viewModel::toggleMomPick,
                         modifier = Modifier.fillMaxSize()
                             .background(MaterialTheme.colorScheme.background),
                         focusMessageId = readLaterFocusId,
