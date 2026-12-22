@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.galmerom.quickdial.domain.FontSize
 import com.galmerom.quickdial.domain.QuickDialSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -32,6 +33,9 @@ class SettingsStore(private val context: Context) {
             prefs[stateKey] = json.encodeToString(block(current).sanitized())
         }
     }
+
+    /** Persist the general font size («גודל גופן»); regular is the minimum. */
+    suspend fun setFontSize(size: FontSize) = update { it.copy(fontSize = size.key) }
 
     private fun decode(raw: String?): QuickDialSettings {
         if (raw.isNullOrBlank()) return QuickDialSettings()

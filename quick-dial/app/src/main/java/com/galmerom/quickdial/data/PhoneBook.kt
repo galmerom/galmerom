@@ -6,8 +6,13 @@ import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.Data
 import com.galmerom.quickdial.domain.ContactIdentity
+import com.galmerom.quickdial.domain.ContactNumber
+import com.galmerom.quickdial.domain.WHATSAPP_BUSINESS_MIME
+import com.galmerom.quickdial.domain.WHATSAPP_MIME
+import com.galmerom.quickdial.domain.WhatsAppPlan
+import com.galmerom.quickdial.domain.WhatsAppRow
 import com.galmerom.quickdial.domain.stableContactId
-import com.galmerom.quickdial.domain.whatsAppDigits
+import com.galmerom.quickdial.domain.whatsAppPlan
 
 data class DevicePhone(
     val number: String,
@@ -25,21 +30,6 @@ data class DeviceContact(
     val photoUri: String?,
     val phones: List<DevicePhone>,
 )
-
-sealed interface WhatsAppTarget {
-    /** The contact's own WhatsApp row. Open this URI; do not search by name. */
-    data class Profile(
-        val dataUri: String,
-        val mimeType: String,
-        val packageName: String,
-    ) : WhatsAppTarget
-
-    /** No WhatsApp row. Open wa.me with the selected number, already in international digits. */
-    data class Phone(
-        val digits: String,
-        val packageName: String,
-    ) : WhatsAppTarget
-}
 
 class PhoneBook(private val context: Context) {
     fun loadAll(): List<DeviceContact> {
@@ -106,37 +96,69 @@ class PhoneBook(private val context: Context) {
         return grouped.values.map { it.build() }
     }
 
-    fun findWhatsApp(contactId: Long, lookupKey: String, fallbackNumber: String): WhatsAppTarget? {
+    /**
+     * Ordered WhatsApp attempts for one double-tap: opening by phone number
+     * first (the WhatsApp row `DATA1` jid, then the tile number, then the
+     * contact's other numbers), the Contacts profile row only as the last
+     * fallback. An empty plan means WhatsApp is not defined for this contact:
+     * no usable number and no WhatsApp row.
+     */
+    fun findWhatsApp(contactId: Long, lookupKey: String, fallbackNumber: String): WhatsAppPlan {
         val resolvedId = resolveContactId(contactId, lookupKey) ?: contactId
-        val selection = "${Data.CONTACT_ID}=? AND ${Data.MIMETYPE} IN (?, ?)"
-        val args = arrayOf(resolvedId.toString(), WHATSAPP, WHATSAPP_BUSINESS)
-        var business: WhatsAppTarget.Profile? = null
+        val rows = mutableListOf<WhatsAppRow>()
         context.contentResolver.query(
             Data.CONTENT_URI,
-            arrayOf(Data._ID, Data.MIMETYPE),
-            selection,
-            args,
+            arrayOf(Data._ID, Data.MIMETYPE, Data.DATA1),
+            "${Data.CONTACT_ID}=? AND ${Data.MIMETYPE} IN (?, ?)",
+            arrayOf(resolvedId.toString(), WHATSAPP_MIME, WHATSAPP_BUSINESS_MIME),
             null,
         )?.use { cursor ->
             val idIndex = cursor.getColumnIndex(Data._ID)
             val mimeIndex = cursor.getColumnIndex(Data.MIMETYPE)
+            val data1Index = cursor.getColumnIndex(Data.DATA1)
             while (cursor.moveToNext()) {
                 if (idIndex < 0) continue
                 val mime = cursor.getStringOrNull(mimeIndex) ?: continue
-                val rowId = cursor.getLong(idIndex)
-                val uri = ContentUris.withAppendedId(Data.CONTENT_URI, rowId).toString()
-                val profile = if (mime == WHATSAPP_BUSINESS) {
-                    WhatsAppTarget.Profile(uri, mime, "com.whatsapp.w4b")
-                } else {
-                    WhatsAppTarget.Profile(uri, WHATSAPP, "com.whatsapp")
-                }
-                if (mime == WHATSAPP) return profile
-                business = profile
+                rows += WhatsAppRow(
+                    rowId = cursor.getLong(idIndex),
+                    mimeType = mime,
+                    data1 = cursor.getStringOrNull(data1Index),
+                )
             }
         }
-        business?.let { return it }
-        val digits = whatsAppDigits(fallbackNumber) ?: return null
-        return WhatsAppTarget.Phone(digits, "com.whatsapp")
+        val contactNumbers = mutableListOf<ContactNumber>()
+        context.contentResolver.query(
+            Phone.CONTENT_URI,
+            arrayOf(
+                Phone.NUMBER,
+                Phone.NORMALIZED_NUMBER,
+                Phone.TYPE,
+                Phone.IS_PRIMARY,
+                Phone.IS_SUPER_PRIMARY,
+            ),
+            "${Phone.CONTACT_ID}=?",
+            arrayOf(resolvedId.toString()),
+            null,
+        )?.use { cursor ->
+            val numberIndex = cursor.getColumnIndex(Phone.NUMBER)
+            val normalizedIndex = cursor.getColumnIndex(Phone.NORMALIZED_NUMBER)
+            val typeIndex = cursor.getColumnIndex(Phone.TYPE)
+            val primaryIndex = cursor.getColumnIndex(Phone.IS_PRIMARY)
+            val superIndex = cursor.getColumnIndex(Phone.IS_SUPER_PRIMARY)
+            while (cursor.moveToNext()) {
+                val number = cursor.getStringOrNull(normalizedIndex)?.takeIf { it.isNotBlank() }
+                    ?: cursor.getStringOrNull(numberIndex)?.takeIf { it.isNotBlank() }
+                    ?: continue
+                val type = if (typeIndex >= 0) cursor.getInt(typeIndex) else Phone.TYPE_OTHER
+                contactNumbers += ContactNumber(
+                    number = number,
+                    mobile = type == Phone.TYPE_MOBILE || type == Phone.TYPE_WORK_MOBILE,
+                    primary = (primaryIndex >= 0 && cursor.getInt(primaryIndex) == 1) ||
+                        (superIndex >= 0 && cursor.getInt(superIndex) == 1),
+                )
+            }
+        }
+        return whatsAppPlan(rows, fallbackNumber, contactNumbers)
     }
 
     /** Follow an old id or lookup key to the contact as it exists now. */
@@ -188,11 +210,6 @@ class PhoneBook(private val context: Context) {
         val phones = mutableListOf<DevicePhone>()
 
         fun build() = DeviceContact(id, contactId, lookupKey, displayName, photoUri, phones.toList())
-    }
-
-    private companion object {
-        const val WHATSAPP = "vnd.android.cursor.item/vnd.com.whatsapp.profile"
-        const val WHATSAPP_BUSINESS = "vnd.android.cursor.item/vnd.com.whatsapp.w4b.profile"
     }
 }
 

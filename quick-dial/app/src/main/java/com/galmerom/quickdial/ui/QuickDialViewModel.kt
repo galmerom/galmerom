@@ -16,7 +16,6 @@ import com.galmerom.quickdial.data.DeviceContact
 import com.galmerom.quickdial.data.PhoneBook
 import com.galmerom.quickdial.data.SettingsStore
 import com.galmerom.quickdial.data.TilePhotos
-import com.galmerom.quickdial.data.WhatsAppTarget
 import com.galmerom.quickdial.data.phoneLabel
 import com.galmerom.quickdial.domain.ContactIdentity
 import com.galmerom.quickdial.domain.ContactNumbers
@@ -27,6 +26,7 @@ import com.galmerom.quickdial.domain.SavedContact
 import com.galmerom.quickdial.domain.ShortNameSize
 import com.galmerom.quickdial.domain.Slide
 import com.galmerom.quickdial.domain.TILE_RATIO_DEFAULT
+import com.galmerom.quickdial.domain.WhatsAppPlan
 import com.galmerom.quickdial.domain.tileRatio
 import com.galmerom.quickdial.domain.cleanShortName
 import com.galmerom.quickdial.domain.defaultShortName
@@ -177,11 +177,11 @@ class QuickDialViewModel(app: Application) : AndroidViewModel(app) {
     )
     val notices: SharedFlow<NoticeEvent> = _notices.asSharedFlow()
 
-    private val _whatsApp = MutableSharedFlow<WhatsAppTarget>(
+    private val _whatsApp = MutableSharedFlow<WhatsAppPlan>(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    val whatsApp: SharedFlow<WhatsAppTarget> = _whatsApp.asSharedFlow()
+    val whatsApp: SharedFlow<WhatsAppPlan> = _whatsApp.asSharedFlow()
 
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -495,17 +495,18 @@ class QuickDialViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onWhatsApp(tile: Tile) {
+        if (editMode) return
         if (!hasPermission(Manifest.permission.READ_CONTACTS)) {
             notify(NoticeKind.ContactsDenied)
             return
         }
         viewModelScope.launch {
-            val link = withContext(Dispatchers.IO) {
+            val plan = withContext(Dispatchers.IO) {
                 runCatching {
                     phoneBook.findWhatsApp(tile.contactId, tile.lookupKey, tile.phoneNumber)
                 }.getOrNull()
-            }
-            if (link == null) notify(NoticeKind.WhatsAppMissing) else _whatsApp.tryEmit(link)
+            } ?: WhatsAppPlan()
+            if (plan.isEmpty) notify(NoticeKind.WhatsAppMissing) else _whatsApp.tryEmit(plan)
         }
     }
 

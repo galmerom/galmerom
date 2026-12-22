@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +55,9 @@ import kotlinx.coroutines.withContext
 @Composable
 fun HomePane(
     ui: HomeUi,
+    // General font-size multiplier (1.0 = regular); the tile caption height
+    // grows with it so the short name is not clipped at large sizes.
+    fontScale: Float = 1f,
     onOpenMenu: () -> Unit,
     onCall: (Tile) -> Unit,
     onWhatsApp: (Tile) -> Unit,
@@ -105,6 +109,7 @@ fun HomePane(
                 tileRatio = ui.tileRatio,
                 showBadge = ui.showBadge,
                 shortNameSp = ui.shortNameSp,
+                fontScale = fontScale,
                 editMode = ui.editMode,
                 onCall = onCall,
                 onWhatsApp = onWhatsApp,
@@ -135,7 +140,7 @@ private fun EmptyGrid(onOpenMenu: () -> Unit, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onOpenMenu, modifier = Modifier.fillMaxWidth().height(64.dp)) {
+        Button(onClick = onOpenMenu, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
             Text(stringResource(R.string.open_menu), style = MaterialTheme.typography.titleLarge)
         }
     }
@@ -148,6 +153,7 @@ private fun ContactGrid(
     tileRatio: Float,
     showBadge: Boolean,
     shortNameSp: Int,
+    fontScale: Float,
     editMode: Boolean,
     onCall: (Tile) -> Unit,
     onWhatsApp: (Tile) -> Unit,
@@ -169,6 +175,7 @@ private fun ContactGrid(
                         tile = tile,
                         showBadge = showBadge,
                         shortNameSp = shortNameSp,
+                        fontScale = fontScale,
                         tileRatio = tileRatio,
                         editMode = editMode,
                         onCall = { onCall(tile) },
@@ -189,6 +196,7 @@ private fun ContactTile(
     tile: Tile,
     showBadge: Boolean,
     shortNameSp: Int,
+    fontScale: Float,
     tileRatio: Float,
     editMode: Boolean,
     onCall: () -> Unit,
@@ -202,7 +210,7 @@ private fun ContactTile(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val widthDp = maxWidth.value
         val nameSp = shortNameFontSp(shortNameSp, widthDp)
-        val heightDp = tileHeightDp(widthDp, tileRatio, captionHeightDp(nameSp))
+        val heightDp = tileHeightDp(widthDp, tileRatio, captionHeightDp(nameSp * fontScale))
         Box(
             Modifier
                 .fillMaxWidth()

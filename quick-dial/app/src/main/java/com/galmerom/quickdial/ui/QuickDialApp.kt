@@ -13,19 +13,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -62,7 +65,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -71,12 +76,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.galmerom.quickdial.R
+import com.galmerom.quickdial.data.SettingsStore
 import com.galmerom.quickdial.domain.DialTheme
+import com.galmerom.quickdial.domain.FontSize
+import com.galmerom.quickdial.domain.QuickDialSettings
 import com.galmerom.quickdial.domain.ShortNameSize
 import com.galmerom.quickdial.domain.TILE_RATIO_MAX
 import com.galmerom.quickdial.domain.TILE_RATIO_MIN
-import com.galmerom.quickdial.data.WhatsAppTarget
+import com.galmerom.quickdial.domain.WhatsAppAttempt
 import com.galmerom.quickdial.domain.dialableNumber
+import com.galmerom.quickdial.domain.tryWhatsAppAttempts
 import com.galmerom.quickdial.ui.theme.LocalDialTheme
 import com.galmerom.quickdial.ui.theme.QuickDialTheme
 import com.galmerom.quickdial.ui.theme.themeSwatch
@@ -95,6 +104,14 @@ fun QuickDialApp(viewModel: QuickDialViewModel = viewModel()) {
     var askedContacts by remember { mutableStateOf(false) }
     var openPickerOnGrant by remember { mutableStateOf(false) }
     val capturingPhoto = remember { mutableStateOf(false) }
+    // General font size («גודל גופן») lives in the same persisted settings the
+    // ViewModel collects; it is read and written here through SettingsStore,
+    // whose update() edits the stored copy, so other settings are preserved.
+    val settingsStore = remember(context) { SettingsStore(context.applicationContext) }
+    val settings by settingsStore.settings.collectAsStateWithLifecycle(
+        initialValue = QuickDialSettings(),
+    )
+    val fontSize = FontSize.fromKey(settings.fontSize)
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -116,22 +133,36 @@ fun QuickDialApp(viewModel: QuickDialViewModel = viewModel()) {
         onCaptureActive = { capturingPhoto.value = it },
     )
     LaunchedEffect(Unit) {
-        viewModel.whatsApp.collect { target ->
-            val intent = when (target) {
-                is WhatsAppTarget.Profile -> Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(Uri.parse(target.dataUri), target.mimeType)
-                    setPackage(target.packageName)
+        // The plan lists every way to open the chat, best first (by phone
+        // number, then the Contacts profile row). Try each attempt in order:
+        // a failed start (app missing, security refusal, anything) falls
+        // through to the next attempt automatically.
+        viewModel.whatsApp.collect { plan ->
+            if (plan.isEmpty) {
+                viewModel.notify(NoticeKind.WhatsAppMissing)
+                return@collect
+            }
+            val opened = tryWhatsAppAttempts(plan.attempts) { attempt ->
+                try {
+                    val intent = when (attempt) {
+                        is WhatsAppAttempt.Phone -> Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse(attempt.url),
+                        ).apply {
+                            attempt.packageName?.let { setPackage(it) }
+                        }
+                        is WhatsAppAttempt.Profile -> Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(Uri.parse(attempt.dataUri), attempt.mimeType)
+                            setPackage(attempt.packageName)
+                        }
+                    }
+                    context.startActivity(intent)
+                    true
+                } catch (_: Exception) {
+                    false
                 }
-                is WhatsAppTarget.Phone -> Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("https://wa.me/${target.digits}"),
-                ).setPackage(target.packageName)
             }
-            try {
-                context.startActivity(intent)
-            } catch (_: ActivityNotFoundException) {
-                viewModel.notify(NoticeKind.WhatsAppAppMissing)
-            }
+            if (!opened) viewModel.notify(NoticeKind.WhatsAppAppMissing)
         }
     }
 
@@ -175,9 +206,22 @@ fun QuickDialApp(viewModel: QuickDialViewModel = viewModel()) {
 
     BackHandler(enabled = ui.screen != Screen.Home) { viewModel.goHome() }
 
-    CompositionLocalProvider(LocalDialTheme provides ui.theme) {
+    // Scale all text (top bar, drawer, dialogs, panes) by multiplying the
+    // system font scale. FontSize.Regular is 1.0, the minimum, so the text
+    // never goes below the regular size.
+    val baseDensity = LocalDensity.current
+    val scaledDensity = remember(baseDensity, fontSize) {
+        Density(density = baseDensity.density, fontScale = baseDensity.fontScale * fontSize.scale)
+    }
+    CompositionLocalProvider(
+        LocalDialTheme provides ui.theme,
+        LocalDensity provides scaledDensity,
+    ) {
         QuickDialTheme {
             if (ui.screen == Screen.Home) {
+                // QuickDialTheme forces LayoutDirection.Rtl, so the drawer is
+                // anchored at the start edge: it opens from the right, like
+                // the menu button in the top bar (also at the start edge).
                 ModalNavigationDrawer(
                     drawerState = drawerState,
                     drawerContent = {
@@ -203,6 +247,10 @@ fun QuickDialApp(viewModel: QuickDialViewModel = viewModel()) {
                             onFrozen = viewModel::setFrozen,
                             onBadge = viewModel::setBadge,
                             onSize = viewModel::setShortNameSize,
+                            fontSize = fontSize,
+                            onFontSize = { size ->
+                                scope.launch { settingsStore.setFontSize(size) }
+                            },
                             onTheme = viewModel::setTheme,
                             onEditMode = viewModel::setEditMode,
                         )
@@ -216,6 +264,7 @@ fun QuickDialApp(viewModel: QuickDialViewModel = viewModel()) {
                     ) { padding ->
                         HomePane(
                             ui = ui,
+                            fontScale = fontSize.scale,
                             onOpenMenu = { scope.launch { drawerState.open() } },
                             onCall = viewModel::requestCall,
                             onWhatsApp = viewModel::onWhatsApp,
@@ -300,8 +349,13 @@ private fun AppScaffold(
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        // Edge-to-edge: keep every screen clear of the status bar on top and
+        // the navigation bar at the bottom. The top bar takes the status-bar
+        // inset; Scaffold passes the rest to the content as padding.
+        contentWindowInsets = WindowInsets.systemBars,
         topBar = {
             CenterAlignedTopAppBar(
+                windowInsets = WindowInsets.statusBars,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
@@ -335,10 +389,17 @@ private fun DrawerContent(
     onFrozen: (Boolean) -> Unit,
     onBadge: (Boolean) -> Unit,
     onSize: (ShortNameSize) -> Unit,
+    fontSize: FontSize,
+    onFontSize: (FontSize) -> Unit,
     onTheme: (DialTheme) -> Unit,
     onEditMode: (Boolean) -> Unit,
 ) {
-    ModalDrawerSheet(modifier = Modifier.fillMaxHeight()) {
+    // windowInsets pads the sheet content (title included) below the status
+    // bar and above the navigation bar; the sheet color still fills the edge.
+    ModalDrawerSheet(
+        modifier = Modifier.fillMaxHeight(),
+        windowInsets = WindowInsets.systemBars,
+    ) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -346,9 +407,9 @@ private fun DrawerContent(
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
             SettingSwitch(stringResource(R.string.edit_mode), ui.editMode, onEditMode)
             Text(stringResource(R.string.columns), style = MaterialTheme.typography.titleMedium)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterChip(
                     selected = ui.columns == 2,
@@ -366,10 +427,12 @@ private fun DrawerContent(
                     label = { Text(stringResource(R.string.columns_4), style = MaterialTheme.typography.titleMedium) },
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
                     stringResource(R.string.tile_ratio),
-                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
@@ -405,7 +468,10 @@ private fun DrawerContent(
             }
             SettingSwitch(stringResource(R.string.badge), ui.showBadge, onBadge)
             Text(stringResource(R.string.short_name_size), style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 ShortNameSize.entries.forEach { size ->
                     FilterChip(
                         selected = ui.shortNameSp == size.sp,
@@ -414,10 +480,23 @@ private fun DrawerContent(
                     )
                 }
             }
+            Text(stringResource(R.string.font_size), style = MaterialTheme.typography.titleMedium)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FontSize.entries.forEach { size ->
+                    FilterChip(
+                        selected = fontSize == size,
+                        onClick = { onFontSize(size) },
+                        label = { Text(size.label(), style = MaterialTheme.typography.titleMedium) },
+                    )
+                }
+            }
             Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleMedium)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 DialTheme.entries.forEach { theme ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -449,7 +528,7 @@ private fun DrawerContent(
 @Composable
 private fun SettingSwitch(title: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(56.dp).clickable { onChecked(!checked) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onChecked(!checked) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -462,6 +541,14 @@ private fun ShortNameSize.label(): String = when (this) {
     ShortNameSize.Small -> stringResource(R.string.size_small)
     ShortNameSize.Medium -> stringResource(R.string.size_medium)
     ShortNameSize.Large -> stringResource(R.string.size_large)
+}
+
+@Composable
+private fun FontSize.label(): String = when (this) {
+    FontSize.Regular -> stringResource(R.string.font_regular)
+    FontSize.Large -> stringResource(R.string.font_large)
+    FontSize.VeryLarge -> stringResource(R.string.font_very_large)
+    FontSize.Huge -> stringResource(R.string.font_huge)
 }
 
 @Composable

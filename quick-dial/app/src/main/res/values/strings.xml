@@ -30,6 +30,11 @@
     <string name="theme_sage">מרווה</string>
     <string name="theme_lilac">לילך</string>
     <string name="theme_warm">חמים</string>
+    <string name="font_size">גודל גופן</string>
+    <string name="font_regular">בינוני</string>
+    <string name="font_large">גדול</string>
+    <string name="font_very_large">גדול מאוד</string>
+    <string name="font_huge">ענק</string>
     <string name="search_contacts">חיפוש איש קשר</string>
     <string name="no_results">אין תוצאות</string>
     <string name="no_phone_contacts">אין אנשי קשר עם מספר טלפון.</string>

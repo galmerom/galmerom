@@ -4,7 +4,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +43,7 @@ fun CallCountdownDialog(name: String, onCancel: () -> Unit, onFinished: () -> Un
     Dialog(onDismissRequest = onCancel) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -58,7 +61,7 @@ fun CallCountdownDialog(name: String, onCancel: () -> Unit, onFinished: () -> Un
                 Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = onCancel,
-                    modifier = Modifier.fillMaxWidth().height(76.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp),
                     shape = MaterialTheme.shapes.large,
                 ) {
                     Text(stringResource(R.string.cancel), style = MaterialTheme.typography.titleLarge)

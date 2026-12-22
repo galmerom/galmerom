@@ -29,20 +29,54 @@ fun dialableNumber(raw: String): String {
     }
 }
 
+/** Unicode directional / formatting marks that can ride along in copied numbers. */
+private fun isDirectionalMark(ch: Char): Boolean =
+    ch == '\u200e' || ch == '\u200f' || ch in '\u202a'..'\u202e' || ch in '\u2066'..'\u2069'
+
+/** [raw] with every directional / formatting mark removed. */
+fun stripDirectionalMarks(raw: String): String = raw.filterNot { isDirectionalMark(it) }
+
 /**
  * wa.me wants a country code and no plus. National Israeli numbers get 972.
- * A WhatsApp jid (`9725…@s.whatsapp.net`) is accepted too.
+ * A WhatsApp jid (`9725…@s.whatsapp.net`) is accepted too. Directional marks,
+ * spaces, dashes, parentheses and a leading plus are stripped before the
+ * digits are read. A leading `00` is removed; `+972` followed by a national
+ * trunk `0` (972050…) collapses to 97250… .
  */
 fun whatsAppDigits(raw: String): String? {
-    val local = raw.substringBefore("@")
+    val local = stripDirectionalMarks(raw).substringBefore("@")
     var digits = local.filter { it.isDigit() }
     if (digits.startsWith("00")) digits = digits.drop(2)
     if (digits.isEmpty()) return null
     val international = when {
+        digits.startsWith("9720") -> "972" + digits.drop(4)
         digits.startsWith("972") -> digits
         else -> "972" + digits.trimStart('0')
     }
     return international.takeIf { it.length in 8..15 && it != "972" }
+}
+
+/**
+ * Digits from a Contacts WhatsApp row `DATA1` value, or null when the value
+ * is not usable as a number. A jid must be `<digits>@s.whatsapp.net`; a plain
+ * value must be only digits and phone punctuation. A name, an empty value, or
+ * any other text is rejected so the next candidate can be tried instead of
+ * dialling digits scraped out of a label.
+ */
+fun whatsAppDigitsFromData1(raw: String?): String? {
+    val value = stripDirectionalMarks(raw.orEmpty()).trim()
+    if (value.isEmpty()) return null
+    if ("@" in value) {
+        val local = value.substringBefore("@")
+        val domain = value.substringAfter("@")
+        if (domain != "s.whatsapp.net") return null
+        if (local.isEmpty() || !local.all { it.isDigit() }) return null
+        return whatsAppDigits(local)
+    }
+    val allowedPunctuation = setOf(' ', '-', '(', ')', '+', '.', '/')
+    if (!value.all { it.isDigit() || it in allowedPunctuation }) return null
+    if (value.none { it.isDigit() }) return null
+    return whatsAppDigits(value)
 }
 
 data class NumberOption(
