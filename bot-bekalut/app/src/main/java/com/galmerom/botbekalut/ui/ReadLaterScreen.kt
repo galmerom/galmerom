@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
@@ -68,6 +70,9 @@ fun ReadLaterScreen(
     feedbackRatings: Map<String, String> = emptyMap(),
     onRateFeedback: (ChatMessage, String, String, FeedbackRating) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
+    /** Search navigation: scroll to and highlight this message on open. */
+    focusMessageId: String? = null,
+    focusNonce: Long = 0L,
 ) {
     val messages = remember(readLater) { readLaterMessages(readLater) }
     val listState = rememberLazyListState()
@@ -76,8 +81,20 @@ fun ReadLaterScreen(
     var postDeleteScroll by remember { mutableStateOf<PostDeleteScrollRequest?>(null) }
     var scrollResyncNonce by remember { mutableLongStateOf(0L) }
     var initialScroll by remember { mutableStateOf<ScrollCommand?>(null) }
+    LaunchedEffect(focusNonce) {
+        val target = focusMessageId ?: return@LaunchedEffect
+        if (messages.any { it.id == target }) {
+            initialScroll = ScrollCommand(
+                botId = READ_LATER_FEED_ID,
+                messageId = target,
+                highlight = true,
+                offset = 0,
+                nonce = System.nanoTime(),
+            )
+        }
+    }
     LaunchedEffect(messages.isEmpty()) {
-        if (initialScroll == null && messages.isNotEmpty()) {
+        if (focusMessageId == null && initialScroll == null && messages.isNotEmpty()) {
             val anchorValid = messages.any { it.id == readLater.anchorMessageId }
             initialScroll = ScrollCommand(
                 botId = READ_LATER_FEED_ID,
@@ -105,7 +122,20 @@ fun ReadLaterScreen(
         action()
     }
 
-    Column(modifier.fillMaxSize()) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .then(
+                if (newsItemSelection != null) {
+                    Modifier.pointerInput(newsItemSelection) {
+                        detectUnconsumedTapOnFinalPass { onClearNewsItemSelection() }
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(4.dp),

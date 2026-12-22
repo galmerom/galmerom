@@ -27,6 +27,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +47,7 @@ import com.galmerom.botbekalut.Gate
 import com.galmerom.botbekalut.LaunchArgs
 import com.galmerom.botbekalut.domain.FontSizeId
 import com.galmerom.botbekalut.domain.SavedSnippet
+import com.galmerom.botbekalut.domain.SearchSource
 import com.galmerom.botbekalut.domain.ThemeId
 import com.galmerom.botbekalut.ui.theme.BotBekalutTheme
 import kotlinx.coroutines.launch
@@ -98,6 +100,11 @@ private fun ReadyPane(
     var showPages by remember { mutableStateOf(false) }
     var showSaved by remember { mutableStateOf(false) }
     var showReadLater by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var savedFocusId by remember { mutableStateOf<String?>(null) }
+    var savedFocusNonce by remember { mutableLongStateOf(0L) }
+    var readLaterFocusId by remember { mutableStateOf<String?>(null) }
+    var readLaterFocusNonce by remember { mutableLongStateOf(0L) }
     val context = LocalContext.current
     LaunchedEffect(launch.botId, launch.openUnread, launch.issuedAt) {
         viewModel.consumeLaunch(launch.botId, launch.openUnread, launch.issuedAt)
@@ -105,10 +112,16 @@ private fun ReadyPane(
     LaunchedEffect(Unit) {
         viewModel.toasts.collect { snackbar.showSnackbar(it) }
     }
-    BackHandler(enabled = showPages || showSaved || showReadLater) {
-        showPages = false
-        showSaved = false
-        showReadLater = false
+    BackHandler(enabled = showPages || showSaved || showReadLater || showSearch) {
+        if (showSearch) {
+            // Closing search returns to the feed exactly as it was: ChatPane
+            // stayed composed underneath the search overlay.
+            showSearch = false
+        } else {
+            showPages = false
+            showSaved = false
+            showReadLater = false
+        }
     }
     val notificationsGranted = if (Build.VERSION.SDK_INT < 33) {
         true
@@ -129,12 +142,15 @@ private fun ReadyPane(
                     onPages = {
                         showSaved = false
                         showReadLater = false
+                        showSearch = false
                         showPages = true
                         scope.launch { drawerState.close() }
                     },
                     onSaved = {
                         showPages = false
                         showReadLater = false
+                        showSearch = false
+                        savedFocusId = null
                         showSaved = true
                         viewModel.reloadSaved()
                         scope.launch { drawerState.close() }
@@ -142,6 +158,8 @@ private fun ReadyPane(
                     onReadLater = {
                         showPages = false
                         showSaved = false
+                        showSearch = false
+                        readLaterFocusId = null
                         showReadLater = true
                         scope.launch { drawerState.close() }
                     },
@@ -196,8 +214,49 @@ private fun ReadyPane(
                     onRateFeedback = viewModel::rateFeedback,
                     scrollResyncNonce = state.scrollResyncNonce,
                     onScrollResync = viewModel::requestScrollResync,
+                    onOpenSearch = {
+                        viewModel.reloadSaved()
+                        showSearch = true
+                    },
                 )
-                if (showReadLater) {
+                if (showSearch) {
+                    SearchScreen(
+                        feedMessages = state.messages,
+                        saved = saved,
+                        readLater = state.readLater,
+                        locallyDeletedIds = state.settings.locallyDeletedMessageIds +
+                            state.databaseHistorySessionDeletedIds,
+                        onBack = { showSearch = false },
+                        onOpenHit = { hit ->
+                            showSearch = false
+                            when (hit.source) {
+                                SearchSource.Feed -> {
+                                    showPages = false
+                                    showSaved = false
+                                    showReadLater = false
+                                    viewModel.openFeedMessage(hit.botId, hit.messageId)
+                                }
+                                SearchSource.Saved -> {
+                                    showPages = false
+                                    showReadLater = false
+                                    savedFocusId = hit.savedId
+                                    savedFocusNonce = System.nanoTime()
+                                    showSaved = true
+                                    viewModel.reloadSaved()
+                                }
+                                SearchSource.ReadLater -> {
+                                    showPages = false
+                                    showSaved = false
+                                    readLaterFocusId = hit.messageId
+                                    readLaterFocusNonce = System.nanoTime()
+                                    showReadLater = true
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                    )
+                } else if (showReadLater) {
                     ReadLaterScreen(
                         readLater = state.readLater,
                         savedMessageIds = saved.map { it.messageId }
@@ -219,6 +278,8 @@ private fun ReadyPane(
                         onRateFeedback = viewModel::rateFeedback,
                         modifier = Modifier.fillMaxSize()
                             .background(MaterialTheme.colorScheme.background),
+                        focusMessageId = readLaterFocusId,
+                        focusNonce = readLaterFocusNonce,
                     )
                 } else if (showSaved) {
                     SavedScreen(
@@ -226,6 +287,8 @@ private fun ReadyPane(
                         onBack = { showSaved = false },
                         onDelete = viewModel::deleteSaved,
                         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                        focusSavedId = savedFocusId,
+                        focusNonce = savedFocusNonce,
                     )
                 } else if (showPages) {
                     PagesScreen(

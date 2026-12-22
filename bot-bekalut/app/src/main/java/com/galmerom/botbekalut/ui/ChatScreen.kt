@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Delete
@@ -110,6 +111,7 @@ import com.galmerom.botbekalut.domain.messageFeedbackLayout
 import com.galmerom.botbekalut.domain.messageIdNear
 import com.galmerom.botbekalut.domain.restoredScrollPosition
 import com.galmerom.botbekalut.domain.selectionBelongsToMessage
+import com.galmerom.botbekalut.domain.shouldClearSelectionOnMessageTap
 import com.galmerom.botbekalut.domain.shouldApplyPostDeleteScroll
 import com.galmerom.botbekalut.domain.shouldTriggerScrollResync
 import com.galmerom.botbekalut.domain.messagePlainText
@@ -188,6 +190,7 @@ fun ChatPane(
     onRateFeedback: (ChatMessage, String, String, FeedbackRating) -> Unit = { _, _, _, _ -> },
     scrollResyncNonce: Long = 0L,
     onScrollResync: (ScrollResyncTrigger) -> Unit = {},
+    onOpenSearch: () -> Unit = {},
 ) {
     val shownMessages = remember(
         state.messages,
@@ -242,6 +245,15 @@ fun ChatPane(
                 onLoadAllFromDatabase = {},
                 onSelect = {},
             )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(Modifier.weight(1f))
+                SearchIconButton(onOpenSearch)
+            }
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
                 onRefresh = {
@@ -301,7 +313,19 @@ fun ChatPane(
         val bot = activeId ?: return@LaunchedEffect
         pullReveal = bot to state.settings.pulledBefore
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .then(
+                if (newsItemSelection != null) {
+                    Modifier.pointerInput(newsItemSelection) {
+                        detectUnconsumedTapOnFinalPass { onClearNewsItemSelection() }
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
         BotTopBar(
             bots = bots,
             activeId = activeId,
@@ -319,6 +343,7 @@ fun ChatPane(
                 onLoadAllFromDatabase(bot.id, bot.name)
             },
             onSelect = { id ->
+                onClearNewsItemSelection()
                 val index = bots.indexOfFirst { it.id == id }
                 if (id == activeId && current?.hasUnread == true) {
                     onRevealUnread(id)
@@ -356,6 +381,9 @@ fun ChatPane(
                 } else {
                     WeekPercentChip()
                 }
+                // Search lives in this row, not the top bar, so the bot chips
+                // keep their room at the large font sizes.
+                SearchIconButton(onOpenSearch)
             }
         }
         PullToRefreshBox(
@@ -479,6 +507,13 @@ fun ChatPane(
             },
             onDismiss = { pendingDelete = null },
         )
+    }
+}
+
+@Composable
+private fun SearchIconButton(onOpenSearch: () -> Unit) {
+    IconButton(onClick = onOpenSearch, modifier = Modifier.size(48.dp)) {
+        Icon(Icons.Filled.Search, contentDescription = "חיפוש")
     }
 }
 
@@ -859,6 +894,7 @@ internal fun BotMessageList(
                             selectedItemStart = newsItemSelection
                                 ?.takeIf { selectionBelongsToMessage(it, row.message.id) }
                                 ?.startBlockIndex,
+                            selectionActive = newsItemSelection != null,
                             onSelectItem = { start -> onSelectNewsItem(row.message.id, start) },
                             onMessageTapped = { onMessageTapped(row.message.id) },
                             onClearItemSelection = onClearNewsItemSelection,
@@ -909,6 +945,7 @@ private fun MessageBubble(
     onSaveImage: (String, String) -> Unit = { _, _ -> },
     onSaveVideo: (String) -> Unit = {},
     selectedItemStart: Int? = null,
+    selectionActive: Boolean = false,
     onSelectItem: (Int) -> Unit = {},
     onMessageTapped: () -> Unit = {},
     onClearItemSelection: () -> Unit = {},
@@ -950,9 +987,20 @@ private fun MessageBubble(
         Modifier
             .fillMaxWidth()
             .background(background)
-            .pointerInput(message.id) {
-                detectUnconsumedTap(onMessageTapped)
-            },
+            .then(
+                // While an item in another message is selected, a tap anywhere
+                // on this message clears that selection. Intercepted on the
+                // Initial pass so SelectionContainer cannot swallow the tap or
+                // open native handles; scrolls and the 3-second item-select
+                // press are not taps and pass through untouched.
+                if (shouldClearSelectionOnMessageTap(selectionActive, selectedItemStart)) {
+                    Modifier.pointerInput(message.id, selectionActive, selectedItemStart) {
+                        detectSelectionClearTap(onMessageTapped)
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         HorizontalDivider(
             thickness = 4.dp,
@@ -1062,6 +1110,7 @@ private fun MessageBubble(
                                 onSaveSnippet = onSaveSnippet,
                                 messageId = message.id,
                                 selectedItemStart = selectedItemStart,
+                                selectionActive = selectionActive,
                                 onSelectItem = onSelectItem,
                                 onClearItemSelection = onClearItemSelection,
                                 itemFeedbackEnabled = perItemFeedback,
@@ -1169,6 +1218,7 @@ private fun MessageBubble(
                     onSaveSnippet = onSaveSnippet,
                     messageId = message.id,
                     selectedItemStart = selectedItemStart,
+                    selectionActive = selectionActive,
                     onSelectItem = onSelectItem,
                     onClearItemSelection = onClearItemSelection,
                     itemFeedbackEnabled = markdownFeedbackLayoutSafe(extendedBody),
@@ -1185,18 +1235,6 @@ private fun MessageBubble(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Spacer(Modifier.weight(1f))
-                if (!perItemFeedback) {
-                    FeedbackButtons(
-                        rating = feedbackRatings[feedbackMapKey(message.id, FEEDBACK_ITEM_KEY_MESSAGE)],
-                        onRate = { rating ->
-                            onRateFeedback(
-                                FEEDBACK_ITEM_KEY_MESSAGE,
-                                feedbackLayout.wholeMessageText,
-                                rating,
-                            )
-                        },
-                    )
-                }
                 if (onRequestDelete != null) {
                     IconButton(
                         onClick = onRequestDelete,
@@ -1208,6 +1246,20 @@ private fun MessageBubble(
                             modifier = Modifier.size(28.dp),
                         )
                     }
+                }
+                // Below the message, at the physical left edge (End in RTL),
+                // next to the trash icon.
+                if (!perItemFeedback) {
+                    FeedbackButtons(
+                        rating = feedbackRatings[feedbackMapKey(message.id, FEEDBACK_ITEM_KEY_MESSAGE)],
+                        onRate = { rating ->
+                            onRateFeedback(
+                                FEEDBACK_ITEM_KEY_MESSAGE,
+                                feedbackLayout.wholeMessageText,
+                                rating,
+                            )
+                        },
+                    )
                 }
             }
         }

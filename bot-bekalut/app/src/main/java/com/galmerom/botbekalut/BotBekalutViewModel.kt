@@ -621,6 +621,71 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(newsItemSelection = null) }
     }
 
+    /**
+     * Navigates from a search result to that message in its bot feed,
+     * highlighted. A message hidden by «נקה» or a not-yet-released part is
+     * revealed first (the user explicitly searched for it), by lowering the
+     * clear cursor / raising the pull cursor just enough, like «משוך הכל».
+     * Settings are applied to state synchronously so the bot chip and the
+     * message row exist before the scroll command lands; persistence follows
+     * through the normal settings path.
+     */
+    fun openFeedMessage(botId: String, messageId: String) {
+        if (botId.isBlank() || messageId.isBlank()) return
+        val message = _state.value.messages.firstOrNull {
+            it.id == messageId && it.botId == botId
+        } ?: return
+        val historyBotId = _state.value.databaseHistoryBotId
+        if (historyBotId != null && historyBotId != botId) {
+            exitBotDatabaseHistory()
+        }
+        val settings = _state.value.settings
+        var nextSettings = settings.copy(lastBotId = botId)
+        if (_state.value.databaseHistoryBotId != botId) {
+            val cleared = settings.clearedBefore[botId] ?: 0L
+            if (message.displayAt() <= cleared) {
+                nextSettings = nextSettings.copy(
+                    clearedBefore = nextSettings.clearedBefore +
+                        (botId to (message.displayAt() - 1L)),
+                )
+            }
+            if (!message.isReleased(System.currentTimeMillis()) &&
+                message.publishedAt > nextSettings.pulledBefore
+            ) {
+                nextSettings = nextSettings.copy(pulledBefore = message.publishedAt)
+            }
+        }
+        if (nextSettings != settings) {
+            _state.update { it.copy(settings = nextSettings) }
+            val revealClearedBefore = nextSettings.clearedBefore[botId]
+            val revealPulledBefore = nextSettings.pulledBefore
+            updateSettings { current ->
+                var updated = current.copy(lastBotId = botId)
+                if (revealClearedBefore != null &&
+                    revealClearedBefore < (updated.clearedBefore[botId] ?: 0L)
+                ) {
+                    updated = updated.copy(
+                        clearedBefore = updated.clearedBefore + (botId to revealClearedBefore),
+                    )
+                }
+                if (revealPulledBefore > updated.pulledBefore) {
+                    updated = updated.copy(pulledBefore = revealPulledBefore)
+                }
+                updated
+            }
+        }
+        // The search scroll must win over the first-positioning scroll.
+        positioned += botId
+        _state.update { it.copy(activeBotId = botId, newsItemSelection = null) }
+        _scroll.value = ScrollCommand(
+            botId = botId,
+            messageId = messageId,
+            highlight = true,
+            offset = 0,
+            nonce = System.nanoTime(),
+        )
+    }
+
     fun requestScrollResync(trigger: ScrollResyncTrigger) {
         if (!shouldTriggerScrollResync(trigger)) return
         _state.update { it.copy(scrollResyncNonce = nextScrollResyncNonce(it.scrollResyncNonce)) }

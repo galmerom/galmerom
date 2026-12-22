@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -29,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +51,7 @@ import com.galmerom.botbekalut.data.SavedMediaStorage
 import com.galmerom.botbekalut.domain.SavedSnippet
 import com.galmerom.botbekalut.domain.SavedType
 import com.galmerom.botbekalut.domain.formatBroadcastStamp
+import kotlinx.coroutines.delay
 
 @Composable
 fun SavedScreen(
@@ -55,12 +59,26 @@ fun SavedScreen(
     onBack: () -> Unit,
     onDelete: (SavedSnippet) -> Unit,
     modifier: Modifier = Modifier,
+    /** Search navigation: scroll to and briefly highlight this saved row. */
+    focusSavedId: String? = null,
+    focusNonce: Long = 0L,
 ) {
     val context = LocalContext.current
     var pending by remember { mutableStateOf<SavedSnippet?>(null) }
     var imagePreview by remember { mutableStateOf<Pair<String, String>?>(null) }
     var videoPreview by remember { mutableStateOf<String?>(null) }
-    Column(modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    var highlightId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusNonce, snippets) {
+        val target = focusSavedId ?: return@LaunchedEffect
+        val index = snippets.indexOfFirst { it.id == target }
+        if (index < 0) return@LaunchedEffect
+        listState.scrollToItem(index)
+        highlightId = target
+        delay(2_500)
+        if (highlightId == target) highlightId = null
+    }
+    Column(modifier.fillMaxSize().statusBarsPadding()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(4.dp)) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "חזרה")
@@ -72,10 +90,19 @@ fun SavedScreen(
                 Text("אין שמורים", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(snippets, key = { it.id }) { snippet ->
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (snippet.id == highlightId) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                } else {
+                                    Color.Transparent
+                                },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
                         Column(Modifier.weight(1f)) {

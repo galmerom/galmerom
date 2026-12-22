@@ -71,6 +71,23 @@ fun nextFeedbackRating(currentRating: String?, tapped: FeedbackRating): String? 
         FeedbackMutation.Delete -> null
     }
 
+/**
+ * Which of the two flat outline thumbs is highlighted for a stored rating.
+ * Unknown or missing ratings highlight neither thumb; the two are never both
+ * highlighted. Pure so the button appearance is unit-testable without Compose.
+ */
+data class FeedbackButtonStates(
+    val upSelected: Boolean,
+    val downSelected: Boolean,
+)
+
+fun feedbackButtonStates(rating: String?): FeedbackButtonStates =
+    when (FeedbackRating.fromWire(rating)) {
+        FeedbackRating.Up -> FeedbackButtonStates(upSelected = true, downSelected = false)
+        FeedbackRating.Down -> FeedbackButtonStates(upSelected = false, downSelected = true)
+        null -> FeedbackButtonStates(upSelected = false, downSelected = false)
+    }
+
 fun markdownFeedbackLayout(markdown: String, wholeMessageText: String = markdown): MessageFeedbackLayout {
     val blocks = runCatching { parseMarkdown(markdown) }.getOrDefault(emptyList())
     val newsItems = splitNewsItems(blocks)

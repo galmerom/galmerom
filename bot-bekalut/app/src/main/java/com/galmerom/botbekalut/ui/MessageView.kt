@@ -90,6 +90,7 @@ import com.galmerom.botbekalut.domain.inlinesToPlain
 import com.galmerom.botbekalut.domain.parseMarkdown
 import com.galmerom.botbekalut.domain.snippetWithLinks
 import com.galmerom.botbekalut.domain.newsItemPlainText
+import com.galmerom.botbekalut.domain.shouldClearSelectionOnBlockTap
 import com.galmerom.botbekalut.domain.splitInlineLines
 import com.galmerom.botbekalut.domain.splitNewsItems
 import kotlin.math.PI
@@ -112,6 +113,12 @@ fun MarkdownBlocks(
     onSaveSnippet: ((String) -> Unit)? = null,
     messageId: String = "",
     selectedItemStart: Int? = null,
+    /**
+     * True while any news item (in this or another message) is selected.
+     * Taps on blocks outside the selected item then clear the selection on
+     * the Initial pointer pass, before SelectionContainer can swallow them.
+     */
+    selectionActive: Boolean = false,
     onSelectItem: ((Int) -> Unit)? = null,
     onClearItemSelection: (() -> Unit)? = null,
     itemFeedbackEnabled: Boolean = false,
@@ -166,6 +173,28 @@ fun MarkdownBlocks(
                 .then(
                     if (itemSelected) {
                         Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(
+                    if (shouldClearSelectionOnBlockTap(
+                            selectionActive = selectionActive,
+                            selectedItemStart = selectedItemStart,
+                            tappedItemStart = item?.startBlockIndex,
+                        )
+                    ) {
+                        Modifier.pointerInput(
+                            markdown,
+                            index,
+                            selectionActive,
+                            selectedItemStart,
+                            item?.startBlockIndex,
+                        ) {
+                            detectSelectionClearTap {
+                                onClearItemSelection?.invoke()
+                            }
+                        }
                     } else {
                         Modifier
                     },
@@ -403,7 +432,28 @@ fun MarkdownBlocks(
                     onRate = { rating -> onRateItem(feedbackItem.itemKey, feedbackItem.text, rating) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .then(
+                            if (shouldClearSelectionOnBlockTap(
+                                    selectionActive = selectionActive,
+                                    selectedItemStart = selectedItemStart,
+                                    tappedItemStart = feedbackItem.startBlockIndex,
+                                )
+                            ) {
+                                Modifier.pointerInput(
+                                    messageId,
+                                    feedbackItem.itemKey,
+                                    selectionActive,
+                                    selectedItemStart,
+                                ) {
+                                    detectSelectionClearTap {
+                                        onClearItemSelection?.invoke()
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
         }

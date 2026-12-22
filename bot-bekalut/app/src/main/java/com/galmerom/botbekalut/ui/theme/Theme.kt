@@ -48,6 +48,8 @@ private fun lightScheme(
     onSecondaryContainer = Ink,
     tertiary = primary,
     onTertiary = Color.White,
+    tertiaryContainer = container,
+    onTertiaryContainer = Ink,
     background = background,
     onBackground = Ink,
     surface = surface,
