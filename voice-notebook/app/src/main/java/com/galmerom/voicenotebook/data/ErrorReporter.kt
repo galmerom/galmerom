@@ -27,7 +27,7 @@ class ErrorReporter(private val context: Context) {
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val built = VnPayloads.errorFields(
             timestampMillis = System.currentTimeMillis(),
-            appVersion = "1.0",
+            appVersion = com.galmerom.voicenotebook.BuildConfig.VERSION_NAME,
             exceptionClass = error?.javaClass?.simpleName ?: "none",
             message = error?.message ?: "none",
             causeChain = chain,

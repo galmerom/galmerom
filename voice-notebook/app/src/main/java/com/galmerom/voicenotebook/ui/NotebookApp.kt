@@ -10,9 +10,19 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
@@ -47,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -60,6 +71,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.galmerom.voicenotebook.R
+import com.galmerom.voicenotebook.VoiceNotebookApp
+import com.galmerom.voicenotebook.data.FontSizeLevel
 import com.galmerom.voicenotebook.domain.Themes
 import com.galmerom.voicenotebook.record.RecordingSession
 import kotlinx.coroutines.delay
@@ -70,6 +84,7 @@ private object Routes {
     const val ARCHIVE = "archive"
     const val CATEGORIES = "categories"
     const val SETTINGS = "settings"
+    const val BACKUP = "backup"
     const val IDEA = "idea/{id}"
     fun idea(id: String) = "idea/$id"
 }
@@ -80,7 +95,7 @@ fun NotebookApp(pendingIdeaId: String?, onIdeaConsumed: () -> Unit) {
     val viewModel: NotebookViewModel = viewModel()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val theme = Themes.byId(settings.themeId)
-    NotebookTheme(theme) {
+    NotebookTheme(theme, fontScale = FontSizeLevel.fromId(settings.fontSizeId).scale) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             NotebookScaffold(viewModel, pendingIdeaId, onIdeaConsumed)
         }
@@ -173,61 +188,89 @@ private fun NotebookScaffold(
         route.startsWith("idea/") -> "רעיון"
         route == Routes.ARCHIVE -> "ארכיון"
         route == Routes.CATEGORIES -> "קטגוריות"
-        route == Routes.SETTINGS -> "גיבוי"
+        route == Routes.SETTINGS -> stringResource(R.string.settings_title)
+        route == Routes.BACKUP -> "גיבוי"
         else -> "פנקס רעיונות קולי"
     }
+    // RTL (LocalLayoutDirection.Rtl above): the drawer anchors to Start, which
+    // is the right side, and the TopAppBar navigation icon sits at Start too,
+    // so the menu button is on the right and the drawer opens from the right
+    // (APP_RULES 20).
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet {
-                Text(
-                    "פנקס רעיונות קולי",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(16.dp),
-                )
-                NavigationDrawerItem(label = { Text("רעיונות") }, selected = route == Routes.MAIN, onClick = { go(Routes.MAIN) })
-                NavigationDrawerItem(label = { Text("ארכיון") }, selected = route == Routes.ARCHIVE, onClick = { go(Routes.ARCHIVE) })
-                NavigationDrawerItem(label = { Text("קטגוריות") }, selected = route == Routes.CATEGORIES, onClick = { go(Routes.CATEGORIES) })
-                NavigationDrawerItem(label = { Text("גיבוי") }, selected = route == Routes.SETTINGS, onClick = { go(Routes.SETTINGS) })
-                ThemePicker(selectedId = settings.themeId, onSelect = viewModel::setTheme)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("התראה אחרי תמלול", modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = settings.notifyAfterTranscription,
-                        onCheckedChange = viewModel::setNotifyAfterTranscription,
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+            // safeDrawing insets keep the drawer title and controls clear of
+            // the status bar and the navigation bar (APP_RULES 10/21).
+            ModalDrawerSheet(windowInsets = WindowInsets.safeDrawing) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        if (settings.deviceTokenSent) {
-                            "מזהה מכשיר לאבטחה: נשלח"
-                        } else {
-                            "מזהה מכשיר לאבטחה: לא נשלח"
-                        },
-                        modifier = Modifier.weight(1f),
+                        "פנקס רעיונות קולי",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(16.dp),
                     )
-                    TextButton(onClick = viewModel::resendDeviceToken) { Text("שלח שוב") }
+                    NavigationDrawerItem(label = { Text("רעיונות") }, selected = route == Routes.MAIN, onClick = { go(Routes.MAIN) })
+                    NavigationDrawerItem(label = { Text("ארכיון") }, selected = route == Routes.ARCHIVE, onClick = { go(Routes.ARCHIVE) })
+                    NavigationDrawerItem(label = { Text("קטגוריות") }, selected = route == Routes.CATEGORIES, onClick = { go(Routes.CATEGORIES) })
+                    NavigationDrawerItem(
+                        label = { Text(stringResource(R.string.settings_title)) },
+                        selected = route == Routes.SETTINGS,
+                        onClick = { go(Routes.SETTINGS) },
+                    )
+                    NavigationDrawerItem(label = { Text("גיבוי") }, selected = route == Routes.BACKUP, onClick = { go(Routes.BACKUP) })
+                    ThemePicker(selectedId = settings.themeId, onSelect = viewModel::setTheme)
+                    FontSizePicker(
+                        selected = FontSizeLevel.fromId(settings.fontSizeId),
+                        onSelect = { level ->
+                            val app = context.applicationContext as? VoiceNotebookApp
+                            scope.launch { app?.settings?.setFontSize(level) }
+                        },
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("התראה אחרי תמלול", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = settings.notifyAfterTranscription,
+                            onCheckedChange = viewModel::setNotifyAfterTranscription,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            if (settings.deviceTokenSent) {
+                                "מזהה מכשיר לאבטחה: נשלח"
+                            } else {
+                                "מזהה מכשיר לאבטחה: לא נשלח"
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = viewModel::resendDeviceToken) { Text("שלח שוב") }
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
             }
         },
     ) {
         Scaffold(
+            // Explicit safe-drawing insets: no screen content under the status
+            // bar or the navigation bar on any route (APP_RULES 10/21).
+            contentWindowInsets = WindowInsets.safeDrawing,
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
+                    windowInsets = WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                    ),
                     title = { Text(title) },
                     navigationIcon = {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
@@ -261,7 +304,7 @@ private fun NotebookScaffold(
                 }
             },
         ) { padding ->
-            androidx.compose.foundation.layout.Column(Modifier.padding(padding)) {
+            Column(Modifier.padding(padding).imePadding()) {
                 if (route == Routes.MAIN) {
                     PermissionBanners(
                         mic = permissions.mic,
@@ -316,8 +359,8 @@ private fun NotebookScaffold(
                             onDelete = viewModel::deleteCategory,
                         )
                     }
-                    composable(Routes.SETTINGS) {
-                        SettingsScreen(
+                    composable(Routes.BACKUP) {
+                        BackupScreen(
                             settings = settings,
                             onConnect = {
                                 viewModel.requestDriveConsent { pending ->
@@ -327,6 +370,11 @@ private fun NotebookScaffold(
                                 }
                             },
                             onRestore = viewModel::restore,
+                        )
+                    }
+                    composable(Routes.SETTINGS) {
+                        AppSettingsScreen(
+                            settings = settings,
                             onQuietHours = viewModel::setQuietHours,
                             onPickRingtone = {
                                 val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {

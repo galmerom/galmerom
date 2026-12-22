@@ -25,8 +25,8 @@ android {
         applicationId = "com.galmerom.voicenotebook"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     signingConfigs {
@@ -59,6 +59,8 @@ android {
 
     buildFeatures {
         compose = true
+        // CrashReporter reports BuildConfig.VERSION_NAME / VERSION_CODE.
+        buildConfig = true
     }
 }
 

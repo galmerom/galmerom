@@ -26,6 +26,16 @@ data class NewClip(
     val createdIdea: Boolean,
 )
 
+/**
+ * Reminders created from one transcription. [failedCount] counts requested
+ * reminders whose time could not be determined: no row is stored for them and
+ * nothing fires; the caller surfaces «לא הצלחתי לקבוע תזכורת» instead.
+ */
+data class AppliedReminders(
+    val created: List<ReminderEntity> = emptyList(),
+    val failedCount: Int = 0,
+)
+
 class NotebookRepository(
     private val dao: NotebookDao,
     private val context: Context,
@@ -151,9 +161,13 @@ class NotebookRepository(
 
     suspend fun allClips(): List<ClipEntity> = dao.clips()
 
-    suspend fun applyTranscription(ideaId: String, clipId: String, parsed: ParsedClassification) = gate.withLock {
-        val idea = dao.idea(ideaId) ?: return@withLock emptyList()
-        val clip = dao.clip(clipId) ?: return@withLock emptyList()
+    suspend fun applyTranscription(
+        ideaId: String,
+        clipId: String,
+        parsed: ParsedClassification,
+    ): AppliedReminders = gate.withLock {
+        val idea = dao.idea(ideaId) ?: return@withLock AppliedReminders()
+        val clip = dao.clip(clipId) ?: return@withLock AppliedReminders()
         val clips = dao.clipsFor(ideaId)
         val append = idea.transcript.isNotBlank() || clips.any { it.id != clipId && it.transcribed }
         val categories = dao.categories()
@@ -193,8 +207,14 @@ class NotebookRepository(
         )
         dao.upsertClip(clip.copy(transcribed = true))
         val created = mutableListOf<ReminderEntity>()
+        var failedCount = 0
         for (spoken in parsed.spoken) {
             val resolved = ReminderParsing.resolve(spoken, Instant.ofEpochMilli(now))
+            if (resolved == null) {
+                // Requested but undeterminable: no row, no immediate firing.
+                failedCount++
+                continue
+            }
             val row = ReminderEntity(
                 id = UUID.randomUUID().toString(),
                 ideaId = ideaId,
@@ -207,10 +227,11 @@ class NotebookRepository(
         }
         if (created.isNotEmpty()) {
             val earliest = dao.remindersFor(ideaId).minOfOrNull { it.fireAt }
-            val fresh = dao.idea(ideaId) ?: return@withLock created
+            val fresh = dao.idea(ideaId)
+                ?: return@withLock AppliedReminders(created, failedCount)
             dao.upsertIdea(fresh.copy(reminderAt = earliest, suggestedReminderAt = null))
         }
-        created
+        AppliedReminders(created, failedCount)
     }
 
     suspend fun prepareRetry(ideaId: String) = gate.withLock {

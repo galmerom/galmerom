@@ -16,28 +16,42 @@ import com.galmerom.voicenotebook.remind.ReminderScheduler
 
 object AppNotifications {
     const val RECORDING_ID = 41
-    const val RECORDING_CHANNEL = "recording"
-    const val REMINDER_CHANNEL = "reminders"
-    const val SILENT_CHANNEL = "reminders_silent"
-    const val ALARM_CHANNEL = "reminders_alarm"
+
+    // New channel IDs (1.1): Android caches the badge setting per channel ID,
+    // so setShowBadge(false) only takes effect on fresh IDs. The old IDs
+    // ("recording", "reminders", "reminders_silent", "reminders_alarm") are
+    // deleted in ensure(), which runs on every app start.
+    const val RECORDING_CHANNEL = "recording_no_badge"
+    const val REMINDER_CHANNEL = "reminders_no_badge"
+    const val SILENT_CHANNEL = "reminders_silent_no_badge"
+    const val ALARM_CHANNEL = "reminders_alarm_no_badge"
+
+    private val LEGACY_CHANNELS = listOf(
+        "recording",
+        "reminders",
+        "reminders_silent",
+        "reminders_alarm",
+    )
 
     fun ensure(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
+        LEGACY_CHANNELS.forEach { manager.deleteNotificationChannel(it) }
         val recording = NotificationChannel(
             RECORDING_CHANNEL,
             context.getString(R.string.recording_channel),
             NotificationManager.IMPORTANCE_LOW,
-        )
+        ).apply { setShowBadge(false) }
         val reminders = NotificationChannel(
             REMINDER_CHANNEL,
             context.getString(R.string.reminder_channel),
-            NotificationManager.IMPORTANCE_HIGH,
-        )
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply { setShowBadge(false) }
         val silent = NotificationChannel(
             SILENT_CHANNEL,
             context.getString(R.string.silent_reminder_channel),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
+            setShowBadge(false)
             setSound(null, null)
             enableVibration(false)
         }
@@ -45,7 +59,10 @@ object AppNotifications {
             ALARM_CHANNEL,
             context.getString(R.string.alarm_channel),
             NotificationManager.IMPORTANCE_HIGH,
-        ).apply { setSound(null, null) }
+        ).apply {
+            setShowBadge(false)
+            setSound(null, null)
+        }
         manager.createNotificationChannel(recording)
         manager.createNotificationChannel(reminders)
         manager.createNotificationChannel(silent)
@@ -113,11 +130,12 @@ object AppNotifications {
         base(context, REMINDER_CHANNEL, title.ifBlank { context.getString(R.string.app_name) }, body)
             .setContentIntent(openApp(context, ideaId))
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
 
     private fun base(context: Context, channel: String, title: String, text: String): NotificationCompat.Builder =
         NotificationCompat.Builder(context, channel)
+            .setBadgeIconType(NotificationCompat.BADGE_ICON_NONE)
             .setSmallIcon(R.drawable.ic_stat_mic)
             .setContentTitle(title)
             .setContentText(text)

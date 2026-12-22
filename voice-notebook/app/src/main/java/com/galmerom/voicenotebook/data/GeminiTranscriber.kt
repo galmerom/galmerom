@@ -7,7 +7,6 @@ import android.net.NetworkCapabilities
 import android.util.Log
 import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.domain.CategoryParsing
-import com.galmerom.voicenotebook.domain.Times
 import com.galmerom.voicenotebook.domain.EmptyRecording
 import com.galmerom.voicenotebook.domain.RecordingFile
 import com.galmerom.voicenotebook.domain.SilenceWatch
@@ -124,8 +123,8 @@ class GeminiTranscriber(
                 fail(ideaId, TranscriptionFailure.UNPARSABLE, null, audioBytes, audioMs)
                 TranscribeOutcome.Permanent
             } else {
-                val created = repository.applyTranscription(ideaId, clipId, parsed)
-                announceReminders(ideaId, created)
+                val applied = repository.applyTranscription(ideaId, clipId, parsed)
+                announceReminders(ideaId, applied)
                 val stillPending = repository.idea(ideaId)?.pendingTranscription == true
                 if (!stillPending) notifyOutcome(ideaId, "התמלול מוכן")
                 TranscribeOutcome.Done
@@ -193,21 +192,23 @@ class GeminiTranscriber(
         Log.w(TAG, chain)
     }
 
-    private suspend fun announceReminders(ideaId: String, created: List<com.galmerom.voicenotebook.data.db.ReminderEntity>) {
-        if (created.isEmpty()) return
+    private suspend fun announceReminders(ideaId: String, applied: AppliedReminders) {
+        if (applied.created.isEmpty() && applied.failedCount == 0) return
         val app = context.applicationContext as? VoiceNotebookApp ?: return
         val idea = repository.idea(ideaId) ?: return
         AppNotifications.ensure(context)
-        val manager = context.getSystemService(NotificationManager::class.java)
-        for (row in created) {
+        if (applied.failedCount > 0) {
+            // Requested but undeterminable: nothing was stored or fired.
+            app.reminders.notifyReminderFailed(idea, applied.failedCount)
+        }
+        for (row in applied.created) {
             if (row.fireAt <= System.currentTimeMillis()) {
+                // Only legitimate immediate cases reach a stored row this way:
+                // an explicit "now", or a time said for today that has passed.
                 app.reminders.deliverNow(row, idea)
             } else {
-                app.reminders.schedule(row, idea)
-                manager.notify(
-                    row.id.hashCode(),
-                    AppNotifications.reminderSet(context, row.id, Times.format(java.time.Instant.ofEpochMilli(row.fireAt))),
-                )
+                val outcome = app.reminders.schedule(row, idea)
+                app.reminders.notifyReminderSet(row, idea, outcome)
             }
         }
     }
@@ -240,7 +241,7 @@ class GeminiTranscriber(
                     Schema.obj(
                         mapOf(
                             "date" to Schema.string(description = "YYYY-MM-DD or empty"),
-                            "time" to Schema.string(description = "HH:mm or empty"),
+                            "time" to Schema.string(description = "H:mm or HH:mm (for example 4:00, 9:30 or 16:00), or empty"),
                             "at_iso_local" to Schema.string(description = "empty unless a full local datetime was spoken"),
                             "ambiguous_hour" to Schema.integer(description = "1-12 when the hour has no am/pm, else 0"),
                             "day_part" to Schema.enumeration(listOf("morning", "noon", "evening", "none")),

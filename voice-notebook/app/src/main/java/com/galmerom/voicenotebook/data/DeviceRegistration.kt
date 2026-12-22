@@ -20,7 +20,7 @@ class DeviceRegistration(
         if (!force && settings.current().deviceTokenSent) return
         val built = VnPayloads.deviceFields(
             token = token,
-            appVersion = "1.0",
+            appVersion = com.galmerom.voicenotebook.BuildConfig.VERSION_NAME,
             createdAtMillis = System.currentTimeMillis(),
             deviceModel = Build.MODEL,
         )

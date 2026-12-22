@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
+import com.galmerom.voicenotebook.data.CrashReporter
 import com.galmerom.voicenotebook.ui.NotebookApp
 
 class MainActivity : ComponentActivity() {
@@ -17,6 +18,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashReporter.setStage("main_activity")
+        // Edge-to-edge: Compose content applies safe-drawing insets in
+        // NotebookApp (Scaffold/TopAppBar/drawer), so nothing sits under the
+        // status bar or the navigation bar (APP_RULES 10/21).
         enableEdgeToEdge()
         pendingIdea.value = intent?.getStringExtra(EXTRA_IDEA_ID)
         setContent {

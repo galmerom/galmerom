@@ -1,8 +1,10 @@
 package com.galmerom.voicenotebook.remind
 
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.galmerom.voicenotebook.VoiceNotebookApp
 import com.galmerom.voicenotebook.data.db.ReminderEntity
 import kotlinx.coroutines.launch
@@ -26,10 +28,17 @@ class ReminderReceiver : BroadcastReceiver() {
                     val idea = app.repository.idea(row.ideaId) ?: return@launch
                     app.reminders.deliverNow(row, idea)
                 }
+            } catch (error: Throwable) {
+                // Keep the row: rescheduleAll on the next start delivers it.
+                Log.w(TAG, "Reminder delivery failed", error)
             } finally {
                 pending.finish()
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "VoiceNotebook"
     }
 }
 
@@ -51,8 +60,12 @@ class CancelReminderReceiver : BroadcastReceiver() {
                     val idea = app.repository.idea(ideaId)
                     if (idea != null) app.reminders.schedule(kept, idea)
                 }
-                val manager = context.getSystemService(android.app.NotificationManager::class.java)
+                val manager = context.getSystemService(NotificationManager::class.java)
                 manager.cancel(reminderId.hashCode())
+                manager.cancel(reminderId.hashCode() xor 0x2200)
+                manager.cancel(reminderId.hashCode() xor 0x3300)
+            } catch (error: Throwable) {
+                Log.w(TAG, "Reminder cancel failed", error)
             } finally {
                 pending.finish()
             }
@@ -61,5 +74,7 @@ class CancelReminderReceiver : BroadcastReceiver() {
 
     companion object {
         const val EXTRA_SERIES = "series"
+
+        private const val TAG = "VoiceNotebook"
     }
 }

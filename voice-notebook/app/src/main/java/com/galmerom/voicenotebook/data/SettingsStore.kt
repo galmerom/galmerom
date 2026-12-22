@@ -12,6 +12,23 @@ import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore by preferencesDataStore("voice_notebook_settings")
 
+/**
+ * General font-size levels (APP_RULES 19/20). [MEDIUM] is the regular size and
+ * the minimum: the app font is never scaled below it. [scale] multiplies the
+ * system font scale, so a larger system setting is still respected.
+ */
+enum class FontSizeLevel(val id: String, val scale: Float) {
+    MEDIUM("medium", 1.0f),
+    LARGE("large", 1.2f),
+    EXTRA_LARGE("extra_large", 1.4f),
+    GIANT("giant", 1.6f),
+    ;
+
+    companion object {
+        fun fromId(id: String?): FontSizeLevel = entries.firstOrNull { it.id == id } ?: MEDIUM
+    }
+}
+
 data class SettingsSnapshot(
     val themeId: String = "blue",
     val driveConnected: Boolean = false,
@@ -26,6 +43,7 @@ data class SettingsSnapshot(
     val quietStart: String = "22:00",
     val quietEnd: String = "08:00",
     val ringtoneUri: String? = null,
+    val fontSizeId: String = FontSizeLevel.MEDIUM.id,
 )
 
 class SettingsStore(private val context: Context) {
@@ -44,12 +62,15 @@ class SettingsStore(private val context: Context) {
             quietStart = prefs[Keys.quietStart] ?: "22:00",
             quietEnd = prefs[Keys.quietEnd] ?: "08:00",
             ringtoneUri = prefs[Keys.ringtone]?.takeIf { it.isNotBlank() },
+            fontSizeId = FontSizeLevel.fromId(prefs[Keys.fontSize]).id,
         )
     }
 
     suspend fun current(): SettingsSnapshot = flow.first()
 
     suspend fun setTheme(id: String) = edit { it[Keys.theme] = id }
+
+    suspend fun setFontSize(level: FontSizeLevel) = edit { it[Keys.fontSize] = level.id }
 
     suspend fun setNotifyAfterTranscription(enabled: Boolean) = edit { it[Keys.notifyAfter] = enabled }
 
@@ -98,5 +119,6 @@ class SettingsStore(private val context: Context) {
         val quietStart = stringPreferencesKey("quiet_start")
         val quietEnd = stringPreferencesKey("quiet_end")
         val ringtone = stringPreferencesKey("ringtone_uri")
+        val fontSize = stringPreferencesKey("font_size")
     }
 }

@@ -124,17 +124,8 @@ class NotebookViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val row = repository.addReminder(ideaId, at, kind, recurrence) ?: return@launch
             val idea = repository.idea(ideaId) ?: return@launch
-            voice.reminders.schedule(row, idea)
-            val manager = getApplication<Application>().getSystemService(android.app.NotificationManager::class.java)
-            com.galmerom.voicenotebook.record.AppNotifications.ensure(getApplication())
-            manager.notify(
-                row.id.hashCode(),
-                com.galmerom.voicenotebook.record.AppNotifications.reminderSet(
-                    getApplication(),
-                    row.id,
-                    com.galmerom.voicenotebook.domain.Times.format(java.time.Instant.ofEpochMilli(at)),
-                ),
-            )
+            val outcome = voice.reminders.schedule(row, idea)
+            voice.reminders.notifyReminderSet(row, idea, outcome)
             BackupScheduler.enqueueSoon(voice)
         }
     }

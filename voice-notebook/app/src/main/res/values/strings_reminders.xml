@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Reminder strings added in 1.1 (section 2). Kept apart from strings.xml. -->
+    <string name="reminder_failed">לא הצלחתי לקבוע תזכורת</string>
+    <string name="reminder_failed_body">לא הבנתי לאיזו שעה לקבוע את התזכורת עבור «%1$s». אפשר לקבוע תזכורת ידנית מתוך הרעיון.</string>
+    <string name="reminder_exact_unavailable">אין אישור לתזכורת מדויקת, אז התזכורת עלולה להתעכב מעט.</string>
+    <string name="reminder_exact_allow_action">לאפשר תזכורת מדויקת</string>
+    <string name="reminder_set_today">נקבעה תזכורת להיום %1$s</string>
+    <string name="reminder_set_tomorrow">נקבעה תזכורת למחר %1$s</string>
+    <string name="reminder_set_date">נקבעה תזכורת ל-%1$s</string>
+</resources>

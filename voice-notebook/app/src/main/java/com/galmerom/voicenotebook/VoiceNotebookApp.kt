@@ -2,6 +2,7 @@ package com.galmerom.voicenotebook
 
 import android.app.Application
 import android.content.res.Configuration
+import com.galmerom.voicenotebook.data.CrashReporter
 import com.galmerom.voicenotebook.data.DeviceRegistration
 import com.galmerom.voicenotebook.data.DriveBackup
 import com.galmerom.voicenotebook.data.GeminiTranscriber
@@ -42,7 +43,13 @@ class VoiceNotebookApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Crash handler first, so even an early startup crash is captured to
+        // pending_crash.json (APP_RULES 18).
+        CrashReporter.install(this)
+        CrashReporter.setStage("app_create")
         debugAppCheckToken = AppCheckInstaller.install(this)
+        // Upload a crash from the previous run now that App Check is ready.
+        CrashReporter.flushPending(this)
         val database = NotebookDatabase.create(this)
         settings = SettingsStore(this)
         deviceRegistration = DeviceRegistration(settings)
@@ -51,6 +58,7 @@ class VoiceNotebookApp : Application() {
         transcriber = GeminiTranscriber(this, repository)
         drive = DriveBackup(this, repository, settings)
         AppNotifications.ensure(this)
+        CrashReporter.setStage("ready")
         scope.launch {
             debugAppCheckToken?.let { token -> deviceRegistration.upload(token, force = false) }
             repository.ensureDefaults()

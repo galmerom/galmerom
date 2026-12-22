@@ -133,7 +133,9 @@ fun IdeaScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            // Extra bottom padding: last control stays clear of the navigation
+            // bar (the Scaffold already applies safe-drawing insets).
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Button(
