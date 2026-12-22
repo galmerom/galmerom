@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -67,11 +68,18 @@ fun ActiveWatchCard(
     onStop: () -> Unit,
     resultContent: (@Composable () -> Unit)? = null,
     showStop: Boolean = true,
+    onDelete: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     var confirm by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val until = formatWatchUntil(watch.until.ifBlank { watch.expiresAt })
-    val subline = when (watch.kind) {
-        WatchKind.MEDICINE -> "בודק ${formatMedWatchHours(watch.hours)} (עד $until)"
+    val subline = when {
+        watch.status == "found" -> "נמצא!"
+        watch.status == "expired" -> "המעקב הסתיים"
+        watch.status == "failed" -> "המעקב נכשל"
+        watch.status == "stopped" -> "המעקב הופסק"
+        watch.kind == WatchKind.MEDICINE -> "בודק ${formatMedWatchHours(watch.hours)} (עד $until)"
         else -> "עד $until · בודק כל ${formatWatchIntervalHours(watch.intervalHours ?: 2)} (07:00–22:00)"
     }
     val statusLine = when (watch.kind) {
@@ -83,7 +91,7 @@ fun ActiveWatchCard(
         else -> watchDoctorTitle(watch)
     }
     Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         ),
@@ -103,8 +111,11 @@ fun ActiveWatchCard(
             ) {
                 Text(statusLine, modifier = Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall)
             }
-            watch.lastAnswer.takeIf { it.isNotBlank() }?.let { answer ->
-                CollapsibleAnswer(answer)
+            // Structured results replace the duplicated raw answer text.
+            if (watch.lastResults.isEmpty()) {
+                watch.lastAnswer.takeIf { it.isNotBlank() }?.let { answer ->
+                    CollapsibleAnswer(answer)
+                }
             }
             resultContent?.invoke()
             if (showStop) {
@@ -117,6 +128,18 @@ fun ActiveWatchCard(
                     Text("עצור מעקב", modifier = Modifier.padding(start = 6.dp))
                 }
             }
+            if (onDelete != null) {
+                OutlinedButton(
+                    onClick = { confirmDelete = true },
+                    modifier = Modifier.padding(top = 4.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("מחק", modifier = Modifier.padding(start = 6.dp))
+                }
+            }
         }
     }
     if (confirm) {
@@ -127,6 +150,17 @@ fun ActiveWatchCard(
                 TextButton(onClick = { confirm = false; onStop() }) { Text("עצור") }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("ביטול") } },
+        )
+    }
+    val deleteAction = onDelete
+    if (confirmDelete && deleteAction != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("למחוק את המעקב שהסתיים?") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; deleteAction() }) { Text("מחק") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("ביטול") } },
         )
     }
 }
@@ -179,16 +213,29 @@ fun WatchToggleCard(
     }
 }
 
+/**
+ * One clear structured result per doctor (item 7.5): name, specialty, city
+ * and full address, distance tier, clinic/phone appointment dates and the
+ * direct link to the doctor card — same detail level as the search result.
+ */
 @Composable
-fun DocResultsBlock(results: List<DocResult>, open: (String) -> Unit) {
+fun DocResultsBlock(results: List<DocResult>, specialty: String = "", open: (String) -> Unit) {
     results.forEach { result ->
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Text(result.name, style = MaterialTheme.typography.titleSmall)
+            Text(result.name, style = MaterialTheme.typography.titleMedium)
+            if (specialty.isNotBlank()) Text(specialty, style = MaterialTheme.typography.bodyMedium)
+            val where = listOf(result.city, result.address).filter { it.isNotBlank() }.joinToString(" · ")
+            if (where.isNotBlank()) Text(where, style = MaterialTheme.typography.bodyMedium)
+            if (result.tierHe.isNotBlank()) {
+                Text(result.tierHe, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+            }
             result.slots.forEach { slot ->
                 val kind = slot.typeHe.ifBlank { if (slot.type == "phone") "טלפון" else "מרפאה" }
-                Text("$kind: ${slot.text}", style = MaterialTheme.typography.bodySmall)
+                Text("$kind: ${slot.text}", style = MaterialTheme.typography.bodyMedium)
             }
-            if (result.link.isNotBlank()) TextButton(onClick = { open(result.link) }) { Text("לכרטיס הרופא") }
+            if (result.link.isNotBlank()) {
+                TextButton(onClick = { open(result.link) }) { Text("לכרטיס הרופא במכבי") }
+            }
         }
     }
 }

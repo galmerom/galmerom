@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -44,6 +45,7 @@ import com.galmerom.karmielnow.data.DealsRepository
 import com.galmerom.karmielnow.data.SignRead
 import com.galmerom.karmielnow.data.SignRecognizer
 import com.galmerom.karmielnow.domain.DealChain
+import com.galmerom.karmielnow.domain.dealChainDisplayName
 import com.galmerom.karmielnow.domain.checkCardPassword
 import com.galmerom.karmielnow.domain.DealsCatalog
 import com.galmerom.karmielnow.domain.suggestChains
@@ -207,8 +209,14 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
         val chain = chosen
         if (chain != null) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                Text(chain.nameHe, style = MaterialTheme.typography.headlineSmall)
-                TextButton(onClick = { chosen = null }) { Text("זו לא הרשת, תקן") }
+                // Bold Hebrew + English chain name (item 11), with no
+                // wrong-chain correction button in either flow: editing the
+                // search text or picking another photo clears the chain.
+                Text(
+                    dealChainDisplayName(chain),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
                 if (chain.benefits.isEmpty()) Text("לא מצאתי הטבה ידועה ברשת הזאת")
                 chain.benefits.groupBy { it.clubHe.ifBlank { it.club } }.forEach { (club, rows) ->
                     Text(club, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))

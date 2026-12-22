@@ -1,7 +1,10 @@
 package com.galmerom.karmielnow.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,17 +30,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.galmerom.karmielnow.UiState
 import com.galmerom.karmielnow.domain.FilmCard
 import com.galmerom.karmielnow.domain.cinemaLabel
-import com.galmerom.karmielnow.domain.formatEventWhen
 import com.galmerom.karmielnow.domain.applyHeartsOnly
 import com.galmerom.karmielnow.domain.groupFilms
 import com.galmerom.karmielnow.domain.splitFilmSections
-import com.galmerom.karmielnow.domain.compactScreeningsByDay
+import com.galmerom.karmielnow.domain.screeningDayGroups
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
     var todayOnly by remember { mutableStateOf(true) }
@@ -52,7 +56,7 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
     val (regular, special, kids) = splitFilmSections(cards)
     val listState = rememberLazyListState()
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        Row {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { todayOnly = !todayOnly }) { Text(if (todayOnly) "היום" else "השבוע") }
             TextButton(onClick = { byFilm = !byFilm }) { Text(if (byFilm) "לפי סרט" else "לפי יום") }
             TextButton(onClick = { outside = !outside }) { Text(if (outside) "✓ מחוץ לכרמיאל" else "סרטים מחוץ לכרמיאל") }
@@ -66,6 +70,8 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
                 FilmRow(
                     card,
                     byFilm,
+                    todayOnly,
+                    now,
                     dotFloor,
                     state,
                     expanded = card.filmKey in expanded,
@@ -84,6 +90,8 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
                 FilmRow(
                     card,
                     byFilm,
+                    todayOnly,
+                    now,
                     dotFloor,
                     state,
                     expanded = rowKey in expanded,
@@ -102,6 +110,8 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
                 FilmRow(
                     card,
                     byFilm,
+                    todayOnly,
+                    now,
                     dotFloor,
                     state,
                     expanded = rowKey in expanded,
@@ -119,10 +129,13 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
     zoom?.let { ZoomImageScreen(url = it) { zoom = null } }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilmRow(
     card: FilmCard,
     byFilm: Boolean,
+    todayOnly: Boolean,
+    now: Long,
     dotFloor: Long,
     state: UiState,
     expanded: Boolean,
@@ -133,7 +146,6 @@ private fun FilmRow(
 ) {
     val fresh = state.cinema.any { (it.filmKey ?: it.title) == card.filmKey && (it.firstSeenAt ?: 0L) > dotFloor }
     FeedCard(false, null) {
-        HeartToggle(hearted, onHeart)
         if (fresh) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             if (!card.posterUrl.isNullOrBlank()) {
@@ -158,19 +170,63 @@ private fun FilmRow(
                         modifier = Modifier.clickable(onClick = onSynopsis),
                     )
                 }
-                val ageText = card.ageLabel ?: card.age?.let { age ->
-                    if (age == "מותר לכל" || age.startsWith("0")) "הותר לכל הגילאים" else age
+                // No age rating on cinema cards (item 10): running time only,
+                // with the favorite heart at its End (left in RTL) instead of
+                // on an empty row above the poster.
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        card.minutes?.let { "$it דק׳" }.orEmpty(),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    HeartToggle(hearted, onHeart)
                 }
-                val facts = listOfNotNull(ageText, card.minutes?.let { "$it דק׳" })
-                if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.labelLarge)
                 if (!card.trailerUrl.isNullOrBlank()) {
                     TextButton(onClick = { openHttp(context, card.trailerUrl) }) { Text("טריילר") }
                 }
                 card.cinemas.forEach { block ->
                     val where = listOf(cinemaLabel(block.cinema), block.city).filter { it.isNotBlank() }.joinToString(" · ")
                     Text(where, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                    val lines = compactScreeningsByDay(block.screenings)
-                    Text(lines, style = MaterialTheme.typography.bodyMedium)
+                    screeningDayGroups(block.screenings, todayOnly, now).forEach { group ->
+                        if (!todayOnly) {
+                            // Date once per group; uniform flags once beside it.
+                            val header = listOf(group.dateLabel, group.commonFlags)
+                                .filter { it.isNotBlank() }.joinToString(" · ")
+                            Text(
+                                header,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        } else if (group.commonFlags.isNotBlank()) {
+                            // «היום»: no date text at all, but keep uniform flags.
+                            Text(
+                                group.commonFlags,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) {
+                            group.times.forEach { chip ->
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                ) {
+                                    Text(
+                                        listOf(chip.timeLabel, chip.flags)
+                                            .filter { it.isNotBlank() }.joinToString(" · "),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

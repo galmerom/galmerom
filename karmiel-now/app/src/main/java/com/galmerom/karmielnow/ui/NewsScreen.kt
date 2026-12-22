@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -38,8 +40,8 @@ import coil3.compose.AsyncImage
 import com.galmerom.karmielnow.UiState
 import com.galmerom.karmielnow.domain.FEED_NEWS
 import com.galmerom.karmielnow.domain.NEWS_CHIP_CATEGORIES
-import com.galmerom.karmielnow.domain.newsSummaryCollapsible
-import com.galmerom.karmielnow.domain.newsSummaryVisible
+import com.galmerom.karmielnow.domain.newsSummaryHasControl
+import com.galmerom.karmielnow.domain.newsSummaryMaxLines
 import com.galmerom.karmielnow.domain.NewsItem
 import com.galmerom.karmielnow.domain.applyHeartsOnly
 import com.galmerom.karmielnow.domain.applyHiddenFeed
@@ -54,8 +56,23 @@ import com.galmerom.karmielnow.domain.newsForHome
 import com.galmerom.karmielnow.domain.newsLinks
 import com.galmerom.karmielnow.domain.splitNew
 
+/**
+ * News feed.
+ *
+ * [onYnetAlerts] is the same `setYnetAlerts` the side menu uses (item 8): it
+ * writes `settings.ynetAlerts` and subscribes/unsubscribes the news topic, so
+ * this switch and the side-menu switch always show the same state. The checked
+ * state is read from `state.settings.ynetAlerts` (default `true`). The default
+ * no-op keeps existing call sites compiling until the caller wires it; with the
+ * no-op the switch simply stays at the stored value.
+ */
 @Composable
-fun NewsScreen(state: UiState, now: Long, dotFloor: Long) {
+fun NewsScreen(
+    state: UiState,
+    now: Long,
+    dotFloor: Long,
+    onYnetAlerts: (Boolean) -> Unit = {},
+) {
     val context = LocalContext.current
     val hearts = rememberFeedHearts("news")
     val hidden = rememberFeedHidden("news")
@@ -75,6 +92,17 @@ fun NewsScreen(state: UiState, now: Long, dotFloor: Long) {
         hiddenOnly,
     ) { it.id }
     Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(
+                "התראות חדשות",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(checked = state.settings.ynetAlerts, onCheckedChange = onYnetAlerts)
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             NEWS_CHIP_CATEGORIES.forEach { (id, label) ->
                 TextButton(onClick = { category = id }) {
@@ -159,6 +187,7 @@ private fun NewsCard(
 ) {
     val context = LocalContext.current
     var summaryExpanded by remember(item.id, item.summary) { mutableStateOf(false) }
+    var summaryOverflows by remember(item.id, item.summary) { mutableStateOf(false) }
     FeedCard(highlighted = false, onClick = { openArticle(context, item) }) {
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         when (item.mediaKind) {
@@ -193,9 +222,26 @@ private fun NewsCard(
         item.summaryLine?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
         }
-        item.summary?.let { summary ->
-            Text(newsSummaryVisible(summary, summaryExpanded), style = MaterialTheme.typography.bodyMedium)
-            if (newsSummaryCollapsible(summary)) {
+        item.summary?.takeIf { it.isNotBlank() }?.let { summary ->
+            // Collapsing is by rendered visual lines (item 3), not by '\n':
+            // a single long paragraph collapses to 5 lines with «קרא עוד».
+            // The inner clickable/TextButton consume the tap, so expanding
+            // never triggers the card's open-article click.
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = newsSummaryMaxLines(summaryExpanded),
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { layout ->
+                    if (!summaryExpanded) summaryOverflows = layout.hasVisualOverflow
+                },
+                modifier = Modifier.fillMaxWidth().clickable {
+                    if (newsSummaryHasControl(summary, summaryOverflows, summaryExpanded)) {
+                        summaryExpanded = !summaryExpanded
+                    }
+                },
+            )
+            if (newsSummaryHasControl(summary, summaryOverflows, summaryExpanded)) {
                 TextButton(onClick = { summaryExpanded = !summaryExpanded }) {
                     Text(if (summaryExpanded) "הסתר טקסט" else "קרא עוד")
                 }

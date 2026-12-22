@@ -35,17 +35,27 @@ import com.galmerom.karmielnow.ui.theme.BadgeRed
 
 data class MenuEntry(val screen: String, val label: String)
 
-/** Home grid. First label of each row is the start (right) side in RTL. */
+/**
+ * Home grid. First label of each row is the start (right) side in RTL.
+ *
+ * The base grid is the FAMILY layout: «רפואה» sits in the old «חיפוש רופא»
+ * slot and «פרוטוקולים» in the old «תרופות» slot, so the bottom row keeps
+ * only «פתוח בשבת». For RELATIVE, «פרוטוקולים» takes the «מבצעים» slot in
+ * row 2, «פתוח בשבת» moves up into the row-4 middle slot, and the bottom
+ * row disappears. No tile appears twice in either layout.
+ */
 fun homeIconRows(role: UserRole = UserRole.FAMILY): List<List<MenuEntry>> {
-    val rows = homeIconRowsBase().map { row ->
-        row.map { entry ->
-            if (role == UserRole.RELATIVE && entry.screen == "deals") MenuEntry("info-protocols", "פרוטוקולים")
-            else entry
-        }
-    }
+    val rows = homeIconRowsBase()
     if (role != UserRole.RELATIVE) return rows
     return rows.mapIndexed { index, row ->
-        if (index == rows.lastIndex) row.filter { it.screen != "info-protocols" } else row
+        row.mapNotNull { entry ->
+            when {
+                index == 1 && entry.screen == "deals" -> MenuEntry("info-protocols", "פרוטוקולים")
+                index == 3 && entry.screen == "info-protocols" -> MenuEntry("shabbat", "פתוח בשבת")
+                index == rows.lastIndex && entry.screen == "shabbat" -> null
+                else -> entry
+            }
+        }
     }.filter { it.isNotEmpty() }
 }
 
@@ -67,14 +77,31 @@ private fun homeIconRowsBase(): List<List<MenuEntry>> = listOf(
     ),
     listOf(
         MenuEntry("info", "מידע"),
-        MenuEntry("medicines", "תרופות"),
-        MenuEntry("doctors", "חיפוש רופא"),
+        MenuEntry("info-protocols", "פרוטוקולים"),
+        MenuEntry("health", "רפואה"),
     ),
     listOf(
         MenuEntry("shabbat", "פתוח בשבת"),
-        MenuEntry("info-protocols", "פרוטוקולים"),
     ),
 )
+
+/** «רפואה» sub-menu: doctor search first (right in RTL), then medicine search. */
+fun healthMenu(): List<MenuEntry> = listOf(
+    MenuEntry("doctors", "חיפוש רופא"),
+    MenuEntry("medicines", "חיפוש תרופות"),
+)
+
+@Composable
+fun HealthMenu(onPick: (String) -> Unit) {
+    SubMenuScreen(
+        healthMenu().map { entry ->
+            RoundIcon(
+                entry.label,
+                if (entry.screen == "doctors") R.drawable.kn_home_doctors else R.drawable.kn_home_medicines,
+            ) { onPick(entry.screen) }
+        },
+    )
+}
 
 /** «לאן יוצאים». חוגים is only here, as the seventh icon. */
 fun getawayMenu(): List<MenuEntry> = listOf(

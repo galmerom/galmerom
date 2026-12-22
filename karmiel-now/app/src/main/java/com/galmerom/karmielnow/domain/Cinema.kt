@@ -198,6 +198,69 @@ fun cinemaLabel(cinema: String): String = when (cinema) {
     else -> cinema
 }
 
+/** One screening time chip inside a [ScreeningDayGroup]. [flags] is only set
+ * when the flags differ between times of the same date; uniform flags live
+ * once on the group ([ScreeningDayGroup.commonFlags]). */
+data class ScreeningTimeChip(
+    val start: Long,
+    val timeLabel: String,
+    val flags: String = "",
+)
+
+/** All screenings of one cinema on one calendar date (Asia/Jerusalem). */
+data class ScreeningDayGroup(
+    val date: java.time.LocalDate,
+    /** e.g. «יום חמישי, 17.12» — weekday plus zero-padded `dd.MM`. */
+    val dateLabel: String,
+    /** Flags shared by every time that date, shown once; blank if they differ or there are none. */
+    val commonFlags: String,
+    val times: List<ScreeningTimeChip>,
+)
+
+/**
+ * Groups [screenings] by date for display (item 10), dates and times ascending.
+ *
+ * When [todayOnly] is true only today's screenings (in [zone], relative to
+ * [now]) are kept, so the «היום» view can show time chips with no date text
+ * even if it is handed a whole week. Flags that are identical for every time
+ * of a date are reported once in [ScreeningDayGroup.commonFlags]; when they
+ * differ, each chip carries its own flags so nothing is lost.
+ */
+fun screeningDayGroups(
+    screenings: List<Screening>,
+    todayOnly: Boolean,
+    now: Long,
+    zone: java.time.ZoneId = JERUSALEM,
+): List<ScreeningDayGroup> {
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return screenings
+        .groupBy { java.time.Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate() }
+        .entries
+        .filter { (day, _) -> !todayOnly || day == today }
+        .sortedBy { it.key }
+        .map { (day, rows) ->
+            val sorted = rows.sortedBy { it.start }
+            val flagSets = sorted.map { screeningFlags(it) }.distinct()
+            val commonFlags = if (flagSets.size == 1) flagSets.single() else ""
+            ScreeningDayGroup(
+                date = day,
+                dateLabel = "%s, %02d.%02d".format(java.util.Locale.US, hebrewWeekday(day), day.dayOfMonth, day.monthValue),
+                commonFlags = commonFlags,
+                times = sorted.map { screening ->
+                    ScreeningTimeChip(
+                        start = screening.start,
+                        timeLabel = formatClock(screening.start, zone),
+                        flags = if (commonFlags.isNotEmpty() || flagSets.size == 1) "" else screeningFlags(screening),
+                    )
+                },
+            )
+        }
+}
+
+/**
+ * Legacy one-line-per-day text. The cinema screen no longer uses it (item 10
+ * shows grouped date headers with time chips); kept for existing callers/tests.
+ */
 fun compactScreeningsByDay(
     screenings: List<Screening>,
     zone: java.time.ZoneId = JERUSALEM,

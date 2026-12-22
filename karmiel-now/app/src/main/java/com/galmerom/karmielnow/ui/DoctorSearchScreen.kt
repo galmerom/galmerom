@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.AlertDialog
@@ -49,6 +51,7 @@ import com.galmerom.karmielnow.data.SettingsStore
 import com.galmerom.karmielnow.data.WatchRepository
 import com.galmerom.karmielnow.domain.DISTANCES
 import com.galmerom.karmielnow.domain.KnWatch
+import com.galmerom.karmielnow.domain.WatchKind
 import com.galmerom.karmielnow.domain.UserRole
 import com.galmerom.karmielnow.domain.buildDoctorWatchFields
 import com.galmerom.karmielnow.domain.doctorWatchNeedsSpecialty
@@ -63,7 +66,6 @@ import com.galmerom.karmielnow.domain.untilFor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import java.time.Instant
@@ -101,12 +103,67 @@ class DoctorSearchViewModel(app: Application) : AndroidViewModel(app) {
     private var watchJob: kotlinx.coroutines.Job? = null
     private var boundUid: String? = null
 
+    // Push ids stay in DocInbox/WatchInbox after delivery, so remember which
+    // ones were already consumed: a stale id on a later normal entry must
+    // show the fresh form (item 5), not reopen the old push.
+    private var consumedRequestPush: String? = null
+    private var consumedWatchPush: String? = null
+    private val _highlightWatchId = MutableStateFlow<String?>(null)
+    val highlightWatchId = _highlightWatchId.asStateFlow()
+
     init {
+        // Item 5: do not restore the last search; open on a fresh form.
         viewModelScope.launch {
             _fields.value = configRepo.load().fields
-            val saved = settings.settings.first().docRequestId
-            if (saved.isNotBlank()) open(saved)
         }
+    }
+
+    /**
+     * Called on every entry to the screen and whenever a push id changes
+     * while it is open. A new push opens its request/watch; anything else
+     * (normal navigation, or a stale already-consumed push id) resets to
+     * the fresh search form.
+     */
+    fun onScreenEntered(openedRequest: String?, scrollToWatchId: String?) {
+        val newWatchPush = scrollToWatchId?.takeIf { it.isNotBlank() && it != consumedWatchPush }
+        val newRequestPush = openedRequest?.takeIf { it.isNotBlank() && it != consumedRequestPush }
+        when {
+            newWatchPush != null -> {
+                consumedWatchPush = newWatchPush
+                _highlightWatchId.value = newWatchPush
+                // Clear any old one-time result so «לא נמצא תור מתאים» never
+                // sits above a found watch (item 7.4).
+                clearCurrentResult()
+            }
+            newRequestPush != null -> {
+                consumedRequestPush = newRequestPush
+                _highlightWatchId.value = null
+                open(newRequestPush)
+            }
+            else -> {
+                _highlightWatchId.value = null
+                clearCurrentResult()
+            }
+        }
+    }
+
+    private fun clearCurrentResult() {
+        listenJob?.cancel()
+        listenJob = null
+        _id.value = ""
+        _snap.value = DocSnapshot()
+    }
+
+    /** «נקה חיפושים ישנים»: forget the saved last request; active watches stay. */
+    fun clearOldSearches() {
+        clearCurrentResult()
+        viewModelScope.launch {
+            settings.update { it.copy(docRequestId = "") }
+        }
+    }
+
+    fun deleteWatch(id: String) {
+        viewModelScope.launch { runCatching { watchRepo.delete(id) } }
     }
 
     fun bindUser(uid: String) {
@@ -116,8 +173,16 @@ class DoctorSearchViewModel(app: Application) : AndroidViewModel(app) {
         val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
         watchJob = viewModelScope.launch {
             coroutineScope {
-                launch { watchRepo.listenActive(uid).collect { _activeWatches.value = it } }
-                launch { watchRepo.listenEnded(uid, since).collect { _endedWatches.value = it } }
+                launch {
+                    watchRepo.listenActive(uid).collect { list ->
+                        _activeWatches.value = list.filter { it.kind != WatchKind.MEDICINE }
+                    }
+                }
+                launch {
+                    watchRepo.listenEnded(uid, since).collect { list ->
+                        _endedWatches.value = list.filter { it.kind != WatchKind.MEDICINE }
+                    }
+                }
             }
         }
     }
@@ -213,9 +278,23 @@ fun DoctorSearchScreen(
     var notifyOnMiss by remember { mutableStateOf(false) }
     var showIntervalPicker by remember { mutableStateOf(false) }
     var endedExpanded by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var scrollTargetY by remember { mutableStateOf(0) }
+    val highlightWatchId by model.highlightWatchId.collectAsState()
     val scroll = rememberScrollState()
     LaunchedEffect(uid) { model.bindUser(uid) }
-    LaunchedEffect(openedRequest) { if (!openedRequest.isNullOrBlank()) model.open(openedRequest) }
+    LaunchedEffect(openedRequest, scrollToWatchId) {
+        model.onScreenEntered(openedRequest, scrollToWatchId)
+    }
+    LaunchedEffect(highlightWatchId) {
+        scrollTargetY = 0
+        if (!highlightWatchId.isNullOrBlank()) endedExpanded = true
+    }
+    LaunchedEffect(scrollTargetY, highlightWatchId) {
+        if (scrollTargetY > 0 && !highlightWatchId.isNullOrBlank()) {
+            scroll.animateScrollTo(scrollTargetY)
+        }
+    }
     val today = LocalDate.now(JERUSALEM)
     val until = if (window == "date" && customUntil.isNotBlank()) customUntil else untilFor(window, today)
     val untilChipDays2 = "יומיים · עד ${formatWatchUntil(untilFor("days2", today))}"
@@ -226,6 +305,17 @@ fun DoctorSearchScreen(
     val waiting = snap.status != "failed" && snap.status != "done"
     val timedOut = waiting && snap.createdAt != null && System.currentTimeMillis() - snap.createdAt!! > DOC_WAIT_MS
     val showResults = requestId.isNotBlank() && !editing
+    val foundWatchShown = endedWatches.any { it.status == "found" && (endedExpanded || it.id == highlightWatchId) }
+    val statusText = when {
+        snap.status == "failed" -> snap.errorHe ?: "הבוט לא זמין כרגע"
+        snap.status == "checking" -> "מחפש עכשיו במכבי…"
+        timedOut && snap.status != "done" -> "הבוט לא זמין כרגע"
+        snap.status == "done" && snap.results.isEmpty() && snap.exceptions.isEmpty() ->
+            if (foundWatchShown) "" else "לא נמצא תור מתאים"
+        snap.status == "done" -> "${snap.resultCount} רופאים · מהתור הקרוב ביותר" +
+            snap.specialtyUsed.takeIf { it.isNotBlank() }?.let { " · תחום: $it" }.orEmpty()
+        else -> "הבקשה נשלחה, מחפש…"
+    }
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChipToggle("רופאים", true) { }
@@ -238,19 +328,13 @@ fun DoctorSearchScreen(
         }
         if (showResults) {
             TextButton(onClick = { editing = true }) { Text("חיפוש חדש") }
-            Text(
-                when {
-                    snap.status == "failed" -> snap.errorHe ?: "הבוט לא זמין כרגע"
-                    snap.status == "checking" -> "מחפש עכשיו במכבי…"
-                    timedOut && snap.status != "done" -> "הבוט לא זמין כרגע"
-                    snap.status == "done" && snap.results.isEmpty() && snap.exceptions.isEmpty() -> "לא נמצא תור מתאים"
-                    snap.status == "done" -> "${snap.resultCount} רופאים · מהתור הקרוב ביותר" +
-                        snap.specialtyUsed.takeIf { it.isNotBlank() }?.let { " · תחום: $it" }.orEmpty()
-                    else -> "הבקשה נשלחה, מחפש…"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
+            if (statusText.isNotBlank()) {
+                Text(
+                    statusText,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
             snap.results.forEach { result -> DocResultCard(result) { openHttp(context, it) } }
             if (snap.exceptions.isNotEmpty()) {
                 Text("מחוץ לרשימה (תור תוך יומיים)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
@@ -350,17 +434,25 @@ fun DoctorSearchScreen(
                 Text(if (watchOn) "חפש עכשיו (והפעל מעקב)" else "חפש")
             }
         }
+        TextButton(onClick = { confirmClear = true }, modifier = Modifier.padding(top = 8.dp)) {
+            Text("נקה חיפושים ישנים")
+        }
         if (activeWatches.isNotEmpty()) {
             WatchSectionTitle(activeWatches.size)
             activeWatches.forEach { watch ->
                 ActiveWatchCard(
                     watch = watch,
-                    highlighted = watch.id == scrollToWatchId,
+                    highlighted = watch.id == highlightWatchId,
                     onStop = { model.stopWatch(watch.id) },
                     resultContent = if (watch.lastResults.isNotEmpty()) {
-                        { DocResultsBlock(watch.lastResults) { openHttp(context, it) } }
+                        { DocResultsBlock(watch.lastResults, watch.specialtyName) { openHttp(context, it) } }
                     } else {
                         null
+                    },
+                    modifier = if (watch.id == highlightWatchId) {
+                        Modifier.onGloballyPositioned { scrollTargetY = it.positionInParent().y.toInt() }
+                    } else {
+                        Modifier
                     },
                 )
             }
@@ -373,18 +465,42 @@ fun DoctorSearchScreen(
                 endedWatches.forEach { watch ->
                     ActiveWatchCard(
                         watch = watch,
-                        highlighted = false,
+                        highlighted = watch.id == highlightWatchId,
                         onStop = {},
                         showStop = false,
+                        onDelete = { model.deleteWatch(watch.id) },
                         resultContent = if (watch.lastResults.isNotEmpty()) {
-                            { DocResultsBlock(watch.lastResults) { openHttp(context, it) } }
+                            { DocResultsBlock(watch.lastResults, watch.specialtyName) { openHttp(context, it) } }
                         } else {
                             null
+                        },
+                        modifier = if (watch.id == highlightWatchId) {
+                            Modifier.onGloballyPositioned { scrollTargetY = it.positionInParent().y.toInt() }
+                        } else {
+                            Modifier
                         },
                     )
                 }
             }
         }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("לנקות חיפושים ישנים?") },
+            text = { Text("החיפוש האחרון יימחק מהמסך. מעקבים פעילים לא יימחקו.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    specialty = ""
+                    code = ""
+                    doctor = ""
+                    editing = false
+                    model.clearOldSearches()
+                }) { Text("נקה") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("ביטול") } },
+        )
     }
     if (showIntervalPicker) {
         AlertDialogLikeInterval(

@@ -69,6 +69,21 @@ fun keyMatches(haystack: String, key: String): Boolean {
     return keyMatchesNormalized(normKey(haystack), needle)
 }
 
+/**
+ * Chain name for the results header (item 11): Hebrew and English, e.g.
+ * «מנגו · Mango». If only one name exists, or both are the same (ignoring
+ * case and surrounding spaces), that one name is shown once.
+ */
+fun dealChainDisplayName(chain: DealChain): String {
+    val he = chain.nameHe.trim()
+    val en = chain.nameEn.trim()
+    return when {
+        he.isEmpty() -> en
+        en.isEmpty() || he.equals(en, ignoreCase = true) -> he
+        else -> "$he · $en"
+    }
+}
+
 fun chainMatchTexts(chain: DealChain): List<String> =
     (chain.keys + listOf(chain.nameHe, chain.nameEn) + chain.aliases).filter { it.isNotBlank() }
 

@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,9 +21,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.UiState
+import com.galmerom.karmielnow.data.ArtistsRepository
+import com.galmerom.karmielnow.data.filterFavoriteNorthShows
+import com.galmerom.karmielnow.data.mergeArtistShowsIntoEvents
+import com.google.firebase.auth.FirebaseAuth
 import com.galmerom.karmielnow.domain.EventItem
 import com.galmerom.karmielnow.domain.applyHeartsOnly
 import com.galmerom.karmielnow.domain.applyHiddenFeed
@@ -61,8 +67,19 @@ fun EventsScreen(
     var toDate by remember { mutableStateOf<Long?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var zoom by remember { mutableStateOf<String?>(null) }
+    // Favorite-artist shows (north) join the feed with an «אמן מועדף» mark.
+    val artistUid = remember { FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }
+    val artistsRepo = remember { ArtistsRepository(context) }
+    val artistsFlow = remember(artistUid) { artistsRepo.listenArtists(artistUid) }
+    val artistShowsFlow = remember { artistsRepo.listenNorthShows() }
+    val favoriteArtists by artistsFlow.collectAsState(initial = emptyList())
+    val northShows by artistShowsFlow.collectAsState(initial = emptyList())
+    LaunchedEffect(artistUid) { artistsRepo.ensureSeeded(artistUid) }
+    val favoriteShows = filterFavoriteNorthShows(northShows, favoriteArtists, now)
+    val wazeByShowId = favoriteShows.associate { "artist-show:${it.id}" to it.wazeUrl }
+    val allItems = mergeArtistShowsIntoEvents(state.events, favoriteShows)
     val split = splitEventFeed(
-        items = state.events,
+        items = allItems,
         now = now,
         dotFloor = dotFloor,
         tiers = tiers,
@@ -104,7 +121,7 @@ fun EventsScreen(
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
         hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-        if (state.events.isEmpty()) EmptyNote("אין אירועים להצגה.")
+        if (allItems.isEmpty()) EmptyNote("אין אירועים להצגה.")
         else if (onlyNew && fresh.isEmpty()) EmptyNote("אין אירועים חדשים.")
         else if (heartsOnly && fresh.isEmpty() && feed.isEmpty()) EmptyNote("אין לבבות בסינון הזה.")
         else if (hiddenOnly && fresh.isEmpty() && feed.isEmpty()) EmptyNote("אין פריטים מוסתרים.")
@@ -124,7 +141,10 @@ fun EventsScreen(
                         { hidden.toggle(item.id, !hiddenOnly) },
                         { expanded = if (item.id in expanded) expanded - item.id else expanded + item.id },
                         { item.imageUrl?.let { zoom = it } },
-                    ) { shareText(context, eventShareText(item)) }
+                        { shareText(context, eventShareText(item)) },
+                        item.id.startsWith("artist-show:"),
+                        wazeByShowId[item.id].orEmpty(),
+                    )
                 }
                 item(key = "new-end") { NewSectionEnd() }
             }
@@ -142,7 +162,10 @@ fun EventsScreen(
                         { hidden.toggle(item.id, !hiddenOnly) },
                         { expanded = if (item.id in expanded) expanded - item.id else expanded + item.id },
                         { item.imageUrl?.let { zoom = it } },
-                    ) { shareText(context, eventShareText(item)) }
+                        { shareText(context, eventShareText(item)) },
+                        item.id.startsWith("artist-show:"),
+                        wazeByShowId[item.id].orEmpty(),
+                    )
                 }
             }
         }
@@ -163,11 +186,21 @@ private fun EventCard(
     onMore: () -> Unit,
     onPoster: () -> Unit,
     onShare: () -> Unit,
+    isFavoriteArtist: Boolean = false,
+    wazeUrl: String = "",
 ) {
     val context = LocalContext.current
     FeedCard(false, null) {
         FitPoster(item.imageUrl, eventFallbackDrawable(item.type), item.title, if (item.imageUrl.isNullOrBlank()) null else onPoster)
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        if (isFavoriteArtist) {
+            Text(
+                "★ אמן מועדף",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+            )
+        }
         Text(
             eventDateRange(item.startAt, item.endAt) ?: formatEventWhen(item.startAt),
             style = MaterialTheme.typography.titleMedium,
@@ -200,6 +233,7 @@ private fun EventCard(
                     Text(if (item.urlKind == "event") "לאתר הכרטיסים" else "לפרטים")
                 }
             }
+            if (wazeUrl.isNotBlank()) WazeButton(wazeUrl = wazeUrl)
         }
         if (item.sources.size >= 2) {
             Row {

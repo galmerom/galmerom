@@ -44,6 +44,7 @@ fun SideMenu(
     onFont: (String) -> Unit,
     onYnetAlerts: (Boolean) -> Unit,
     onSignOut: () -> Unit,
+    onOpenArtists: () -> Unit = {},
 ) {
     var confirmSignOut by remember { mutableStateOf(false) }
     Column(
@@ -60,6 +61,10 @@ fun SideMenu(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text("התראות ynet כרמיאל", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Switch(checked = settings.ynetAlerts, onCheckedChange = onYnetAlerts)
+        }
+        // Screen id "artists" (אמנים מועדפים); navigation wired in KarmielNowApp.
+        TextButton(onClick = onOpenArtists, modifier = Modifier.fillMaxWidth()) {
+            Text("אמנים מועדפים", style = MaterialTheme.typography.titleMedium)
         }
         Text("צבע", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

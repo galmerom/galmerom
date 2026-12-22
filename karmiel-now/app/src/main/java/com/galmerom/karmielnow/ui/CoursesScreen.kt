@@ -2,11 +2,10 @@ package com.galmerom.karmielnow.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,7 +20,9 @@ import com.galmerom.karmielnow.domain.Course
 import com.galmerom.karmielnow.domain.applyHeartsOnly
 import com.galmerom.karmielnow.domain.applyHiddenFeed
 import com.galmerom.karmielnow.domain.applyOnlyNew
+import com.galmerom.karmielnow.domain.courseCityFilterOptions
 import com.galmerom.karmielnow.domain.coursesForScreen
+import com.galmerom.karmielnow.domain.splitCourseSections
 import com.galmerom.karmielnow.domain.splitNew
 
 private val DAYS = listOf(
@@ -35,7 +36,6 @@ private val DAYS = listOf(
     "sat" to "שבת",
 )
 private val TIMES = listOf("" to "הכל", "morning" to "בוקר", "noon" to "צהריים", "evening" to "ערב")
-private val CITIES = listOf("" to "הכל", "כרמיאל" to "כרמיאל", "משגב" to "משגב")
 
 @Composable
 fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
@@ -62,7 +62,7 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
             FilterMenu("סוג חוג", category, categories) { category = it }
             FilterMenu("יום", day, DAYS) { day = it }
             FilterMenu("זמן", time, TIMES) { time = it }
-            FilterMenu("מקום", city, CITIES) { city = it }
+            FilterMenu("מקום", city, courseCityFilterOptions(source)) { city = it }
             FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
             FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
         }
@@ -88,29 +88,69 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
                 },
             )
         }
-        val (freshRaw, rest) = splitNew(shown, { it.firstSeenAt }, dotFloor)
-        val fresh = freshRaw.sortedByDescending { it.firstSeenAt ?: 0L }
+        // «רחוק יותר» (item 13): far-city courses below the Karmiel/Misgav
+        // ones. All filters above already applied to both sections; the
+        // heading appears only when far courses remain after filtering.
+        val sections = splitCourseSections(shown)
         ScrollableFeed(Modifier.weight(1f)) {
-            if (fresh.isNotEmpty()) {
-                item(key = "new-header") { NewSectionHeader() }
-                items(fresh, key = { "new-${it.id}" }) { course ->
-                    CourseCard(course, true, course.id in hearts.ids, { hearts.toggle(course.id) }) { openHttp(context, course.sourceUrl) }
-                }
-                item(key = "new-end") { NewSectionEnd() }
+            courseSectionItems("near", sections.near, dotFloor, hearts.ids, hearts.toggle, showCity = false) { course ->
+                openHttp(context, course.sourceUrl)
             }
-            items(rest, key = { it.id }) { course ->
-                CourseCard(course, false, course.id in hearts.ids, { hearts.toggle(course.id) }) { openHttp(context, course.sourceUrl) }
+            if (sections.far.isNotEmpty()) {
+                item(key = "far-header") {
+                    Text(
+                        "רחוק יותר",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                    )
+                }
+                courseSectionItems("far", sections.far, dotFloor, hearts.ids, hearts.toggle, showCity = true) { course ->
+                    openHttp(context, course.sourceUrl)
+                }
             }
         }
     }
 }
 
+/** One courses section, keeping the existing «חדש» grouping inside it. */
+private fun LazyListScope.courseSectionItems(
+    sectionKey: String,
+    courses: List<Course>,
+    dotFloor: Long,
+    heartIds: Set<String>,
+    onHeart: (String) -> Unit,
+    showCity: Boolean,
+    onRegister: (Course) -> Unit,
+) {
+    val (freshRaw, rest) = splitNew(courses, { it.firstSeenAt }, dotFloor)
+    val fresh = freshRaw.sortedByDescending { it.firstSeenAt ?: 0L }
+    if (fresh.isNotEmpty()) {
+        item(key = "$sectionKey-new-header") { NewSectionHeader() }
+        items(fresh, key = { "$sectionKey-new-${it.id}" }) { course ->
+            CourseCard(course, true, course.id in heartIds, { onHeart(course.id) }, showCity) { onRegister(course) }
+        }
+        item(key = "$sectionKey-new-end") { NewSectionEnd() }
+    }
+    items(rest, key = { "$sectionKey-${it.id}" }) { course ->
+        CourseCard(course, false, course.id in heartIds, { onHeart(course.id) }, showCity) { onRegister(course) }
+    }
+}
+
 @Composable
-private fun CourseCard(course: Course, isNew: Boolean, hearted: Boolean, onHeart: () -> Unit, onRegister: () -> Unit) {
+private fun CourseCard(
+    course: Course,
+    isNew: Boolean,
+    hearted: Boolean,
+    onHeart: () -> Unit,
+    showCity: Boolean,
+    onRegister: () -> Unit,
+) {
     FeedCard(false, null) {
-        HeartToggle(hearted, onHeart)
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-        Text(course.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+        FeedTitleRow(course.name, hearted, onHeart)
+        if (showCity && course.city.isNotBlank()) {
+            Text(course.city.trim(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
         if (course.schedule.isNotBlank()) Text(course.schedule, style = MaterialTheme.typography.bodyLarge)
         if (course.venue.isNotBlank()) Text(course.venue, style = MaterialTheme.typography.bodyMedium)
         if (course.price.isNotBlank()) Text(course.price, style = MaterialTheme.typography.bodyMedium)

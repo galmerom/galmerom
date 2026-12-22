@@ -45,7 +45,9 @@ import com.galmerom.karmielnow.domain.CityService
 import com.galmerom.karmielnow.domain.Place
 import com.galmerom.karmielnow.domain.TeremPlace
 import com.galmerom.karmielnow.domain.YardWaste
+import com.galmerom.karmielnow.domain.JERUSALEM
 import com.galmerom.karmielnow.domain.alertsForFeed
+import com.galmerom.karmielnow.domain.bloodDonationRelativeDay
 import com.galmerom.karmielnow.domain.Protocol
 import com.galmerom.karmielnow.domain.formatClock
 import com.galmerom.karmielnow.domain.formatDate
@@ -68,6 +70,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 
 data class InfoState(
     val yard: YardWaste? = null,
@@ -126,18 +129,36 @@ class InfoViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+/**
+ * «מידע» tiles in display order (chunked 3 per row, first is right in RTL).
+ * «התרמת דם» is first; «פינוי גזם» sits in the bottom-row slot it had.
+ */
+fun infoMenuEntries(): List<MenuEntry> = listOf(
+    MenuEntry("blood", "התרמת דם"),
+    MenuEntry("terem", "טרם"),
+    MenuEntry("pharmacies", "בתי מרקחת"),
+    MenuEntry("vet", "וטרינר תורן"),
+    MenuEntry("shabbat", "שבת וחג"),
+    MenuEntry("library", "ספרייה"),
+    MenuEntry("yard", "פינוי גזם"),
+)
+
+private fun infoMenuIcon(screen: String): Int = when (screen) {
+    "blood" -> R.drawable.kn_info_blood
+    "terem" -> R.drawable.kn_info_terem
+    "pharmacies" -> R.drawable.kn_info_pharmacies
+    "vet" -> R.drawable.kn_info_vet
+    "shabbat" -> R.drawable.kn_info_shabbat
+    "library" -> R.drawable.kn_info_library
+    else -> R.drawable.kn_info_yard_waste
+}
+
 @Composable
 fun InfoMenu(onPick: (String) -> Unit) {
     SubMenuScreen(
-        listOf(
-            RoundIcon("פינוי גזם", R.drawable.kn_info_yard_waste) { onPick("yard") },
-            RoundIcon("טרם", R.drawable.kn_info_terem) { onPick("terem") },
-            RoundIcon("בתי מרקחת", R.drawable.kn_info_pharmacies) { onPick("pharmacies") },
-            RoundIcon("וטרינר תורן", R.drawable.kn_info_vet) { onPick("vet") },
-            RoundIcon("שבת וחג", R.drawable.kn_info_shabbat) { onPick("shabbat") },
-            RoundIcon("ספרייה", R.drawable.kn_info_library) { onPick("library") },
-            RoundIcon("התרמת דם", R.drawable.kn_info_blood) { onPick("blood") },
-        ),
+        infoMenuEntries().map { entry ->
+            RoundIcon(entry.label, infoMenuIcon(entry.screen)) { onPick(entry.screen) }
+        },
     )
 }
 
@@ -507,10 +528,19 @@ fun BloodInfoPage(model: InfoViewModel = viewModel()) {
         EmptyNote("אין התרמות בשבועיים הקרובים")
         return
     }
+    val today = LocalDate.now(JERUSALEM)
     ScrollableFeed(Modifier.fillMaxSize(), Modifier.padding(12.dp)) {
         if (doc.phone.isNotBlank()) item { Text("טלפון לקביעת תור ${doc.phone}", style = MaterialTheme.typography.titleMedium) }
         items(doc.drives, key = { it.date + it.location }) { drive ->
             FeedCard(false, null) {
+                bloodDonationRelativeDay(drive.date, today)?.let { relativeDay ->
+                    Text(
+                        relativeDay,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 val whenLine = listOf(drive.date, listOf(drive.from, drive.to).filter { it.isNotBlank() }.joinToString("–"))
                     .filter { it.isNotBlank() }.joinToString(" ")
                 if (whenLine.isNotBlank()) Text(whenLine, style = MaterialTheme.typography.titleMedium)

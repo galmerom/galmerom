@@ -166,6 +166,17 @@ service cloud.firestore {
       allow read, write: if isMember() && request.auth.uid == userId;
     }
 
+    // 1.0.8 (item 14): per-user favorite artists, owner read/write.
+    match /users/{userId}/kn_artists/{id} {
+      allow read, write: if isMember() && request.auth.uid == userId;
+    }
+
+    // 1.0.8 (item 14): upcoming favorite-artist shows; server writes, members read.
+    match /kn_artist_shows/{id} {
+      allow read: if isMember();
+      allow write: if false;
+    }
+
     // P4 (Gal 02.12): family may create+read menu photo uploads; no client update/delete. Box uses admin.
     match /kn_menu_uploads/{id} {
       allow read: if isMember();
@@ -390,6 +401,12 @@ service cloud.firestore {
         && request.resource.data.status == 'stopped';
       allow delete: if isMember() && resource.data.owner_uid == request.auth.uid
         && resource.data.status in ['found', 'expired', 'failed', 'stopped'];
+    }
+
+    // 1.0.8 (item 12): automatic crash / critical-error reports from the app.
+    match /kn_errors/{id} {
+      allow create: if isMember();
+      allow read, update, delete: if false;
     }
 
     match /vn_errors/{id} {

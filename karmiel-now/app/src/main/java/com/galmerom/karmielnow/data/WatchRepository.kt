@@ -1,5 +1,7 @@
 package com.galmerom.karmielnow.data
 
+import android.util.Log
+import com.galmerom.karmielnow.CrashReporter
 import com.galmerom.karmielnow.domain.KnWatch
 import com.galmerom.karmielnow.domain.WatchKind
 import com.galmerom.karmielnow.domain.epochMillis
@@ -7,11 +9,18 @@ import com.galmerom.karmielnow.domain.parseDocResult
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+
+private const val TAG = "WatchRepository"
+
+/** Ended (not active) watches created since [sinceMillis], newest first. Pure, for tests. */
+internal fun filterEndedWatches(watches: List<KnWatch>, sinceMillis: Long): List<KnWatch> =
+    watches
+        .filter { it.status != "active" && (it.createdAt ?: 0L) >= sinceMillis }
+        .sortedByDescending { it.createdAt ?: 0L }
 
 class WatchRepository {
     private val db by lazy { FirebaseFirestore.getInstance() }
@@ -31,31 +40,46 @@ class WatchRepository {
         ).await()
     }
 
-    fun listenActive(uid: String): Flow<List<KnWatch>> = listen(uid, activeOnly = true)
-
-    fun listenEnded(uid: String, sinceMillis: Long): Flow<List<KnWatch>> = callbackFlow {
-        var registration: ListenerRegistration? = null
-        registration = db.collection("kn_watches")
-            .whereEqualTo("owner_uid", uid)
-            .orderBy("created_at", Query.Direction.DESCENDING)
-            .limit(40)
-            .addSnapshotListener { snaps, _ ->
-                val ended = snaps?.documents.orEmpty().mapNotNull { parseWatch(it.id, it.data) }
-                    .filter { it.status != "active" && (it.createdAt ?: 0L) >= sinceMillis }
-                trySend(ended)
-            }
-        awaitClose { registration?.remove() }
+    /** Delete an ended watch. Rules allow the owner to delete found/expired/failed/stopped. */
+    suspend fun delete(id: String) {
+        db.collection("kn_watches").document(id).delete().await()
     }
 
-    private fun listen(uid: String, activeOnly: Boolean): Flow<List<KnWatch>> = callbackFlow {
+    fun listenActive(uid: String): Flow<List<KnWatch>> = callbackFlow {
         var registration: ListenerRegistration? = null
         registration = db.collection("kn_watches")
             .whereEqualTo("owner_uid", uid)
             .whereEqualTo("status", "active")
-            .addSnapshotListener { snaps, _ ->
-                if (!activeOnly) return@addSnapshotListener
+            .addSnapshotListener { snaps, error ->
+                if (error != null) {
+                    Log.w(TAG, "active watches listener failed", error)
+                    CrashReporter.reportNonFatal("watches_active_listener", error)
+                    return@addSnapshotListener
+                }
                 val list = snaps?.documents.orEmpty().mapNotNull { parseWatch(it.id, it.data) }
                 trySend(list)
+            }
+        awaitClose { registration?.remove() }
+    }
+
+    /**
+     * Ended watches from the last 7 days (item 7). Queried by owner only:
+     * adding orderBy("created_at") would need a composite index that does
+     * not exist, which silently broke this list. Filtering and sorting are
+     * done on the client instead.
+     */
+    fun listenEnded(uid: String, sinceMillis: Long): Flow<List<KnWatch>> = callbackFlow {
+        var registration: ListenerRegistration? = null
+        registration = db.collection("kn_watches")
+            .whereEqualTo("owner_uid", uid)
+            .addSnapshotListener { snaps, error ->
+                if (error != null) {
+                    Log.w(TAG, "ended watches listener failed", error)
+                    CrashReporter.reportNonFatal("watches_ended_listener", error)
+                    return@addSnapshotListener
+                }
+                val all = snaps?.documents.orEmpty().mapNotNull { parseWatch(it.id, it.data) }
+                trySend(filterEndedWatches(all, sinceMillis))
             }
         awaitClose { registration?.remove() }
     }

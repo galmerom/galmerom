@@ -139,6 +139,32 @@ val NEWS_CHIP_CATEGORIES = listOf(
 
 const val NEWS_SUMMARY_COLLAPSE_LINES = 5
 
+/**
+ * Rendered-line limit for a news summary in the feed (item 3).
+ *
+ * Collapsing is decided by Compose layout (`hasVisualOverflow` at this many
+ * rendered lines), never by counting `\n` characters: one long paragraph with
+ * no line breaks still collapses to [NEWS_SUMMARY_COLLAPSE_LINES] visual lines.
+ */
+fun newsSummaryMaxLines(expanded: Boolean): Int =
+    if (expanded) Int.MAX_VALUE else NEWS_SUMMARY_COLLAPSE_LINES
+
+/**
+ * Whether the «קרא עוד» / «הסתר טקסט» control is shown for [summary].
+ *
+ * [layoutOverflows] is the `hasVisualOverflow` reported by the collapsed text
+ * layout. Once expanded the control must stay visible (as «הסתר טקסט») even
+ * though the expanded layout no longer overflows. A missing or blank summary
+ * never gets a control.
+ */
+fun newsSummaryHasControl(summary: String?, layoutOverflows: Boolean, expanded: Boolean): Boolean =
+    !summary.isNullOrBlank() && (layoutOverflows || expanded)
+
+/**
+ * Legacy `\n`-counting helpers, still used by the watch answer UI
+ * (`CollapsibleAnswer`). The news feed must not use them; see
+ * [newsSummaryMaxLines] / [newsSummaryHasControl].
+ */
 fun newsSummaryLineCount(text: String): Int = text.lines().size
 
 fun newsSummaryCollapsible(text: String, maxLines: Int = NEWS_SUMMARY_COLLAPSE_LINES): Boolean =

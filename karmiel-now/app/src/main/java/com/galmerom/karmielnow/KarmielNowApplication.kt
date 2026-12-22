@@ -8,6 +8,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 class KarmielNowApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this)
         installKnAppCheck(this)
         ensureYnetChannel(this)
         ensureMedChannel(this)

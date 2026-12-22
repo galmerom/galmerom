@@ -77,6 +77,7 @@ import com.galmerom.karmielnow.domain.ThemeId
 import com.galmerom.karmielnow.domain.alertsForFeed
 import com.galmerom.karmielnow.domain.cinemaLists
 import com.galmerom.karmielnow.domain.filmTime
+import com.galmerom.karmielnow.CrashReporter
 import com.galmerom.karmielnow.domain.newsBadgeCount
 import com.galmerom.karmielnow.domain.newsForFeed
 import com.galmerom.karmielnow.domain.railForFeed
@@ -106,6 +107,8 @@ private fun screenTitle(id: String): String = when (id) {
     "info-protocols" -> "פרוטוקולים"
     "info", "info-yard", "info-terem", "info-pharmacies", "info-vet", "info-shabbat", "info-library", "info-blood" -> "מידע"
     "shabbat", "shabbat-food", "shabbat-super", "shabbat-pharm", "shabbat-leisure" -> "פתוח בשבת"
+    "health" -> "רפואה"
+    "artists" -> "אמנים מועדפים"
     "medicines" -> "תרופות"
     "doctors" -> "חיפוש רופא"
     else -> "כרמיאל עכשיו"
@@ -183,8 +186,10 @@ private fun Home(
         }
     }
     LaunchedEffect(screen) {
+        CrashReporter.setStage(screen)
         if (screen != "home") floors = floors + (screen to viewModel.markOpened(screen))
     }
+    LaunchedEffect(Unit) { CrashReporter.flushPending() }
     if (stack.size > 1 && notice == null) BackHandler { stackRaw = stack.dropLast(1).joinToString(",") }
     LaunchedEffect(Unit) {
         viewModel.toasts.collect { snackbar.showSnackbar(it) }
@@ -200,6 +205,10 @@ private fun Home(
                     onTheme = viewModel::setTheme,
                     onFont = viewModel::setFont,
                     onYnetAlerts = viewModel::setYnetAlerts,
+                    onOpenArtists = {
+                        scope.launch { drawerState.close() }
+                        stackRaw = (stack + "artists").joinToString(",")
+                    },
                     onSignOut = {
                         scope.launch { drawerState.close() }
                         viewModel.signOut()
@@ -271,6 +280,7 @@ private fun Home(
                                 if (id == "deals" && role == com.galmerom.karmielnow.domain.UserRole.RELATIVE) return@AppPage
                                 stackRaw = (stack + id).joinToString(",")
                             },
+                            onYnetAlerts = viewModel::setYnetAlerts,
                             onHide = viewModel::hidePlace,
                             onClearNote = viewModel::clearHideNote,
                             onRememberNew = viewModel::rememberNewEvents,
@@ -295,6 +305,7 @@ private fun AppPage(
     watchId: String?,
     watchKind: String?,
     onOpen: (String) -> Unit,
+    onYnetAlerts: (Boolean) -> Unit,
     onHide: (String, String, Boolean) -> Unit,
     onClearNote: () -> Unit,
     onRememberNew: (Set<String>, Set<String>) -> Unit,
@@ -330,8 +341,7 @@ private fun AppPage(
                             ),
                             onClick = open,
                         )
-                        "medicines" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_medicines, onClick = open)
-                        "doctors" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_doctors, onClick = open)
+                        "health" -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_health, onClick = open)
                         else -> HomeIcon(entry.label, com.galmerom.karmielnow.R.drawable.kn_home_info, onClick = open)
                     }
                 }
@@ -339,7 +349,8 @@ private fun AppPage(
         )
         "weather" -> NowScreen(state, now, viewModelRefresh(state))
         "food" -> FoodScreen(uid, email, name, now, state.refreshing, floors["food"] ?: floor("food"), showDeals)
-        "news" -> NewsScreen(state, now, floors["news"] ?: floor("news"))
+        "news" -> NewsScreen(state, now, floors["news"] ?: floor("news"), onYnetAlerts = onYnetAlerts)
+        "artists" -> ArtistsScreen(uid)
         "events" -> EventsScreen(
             state,
             now,
@@ -374,6 +385,11 @@ private fun AppPage(
         "shabbat-supermarket" -> ShabbatServicePage("supermarket", now)
         "shabbat-pharmacy" -> ShabbatServicePage("pharmacy", now)
         "shabbat-leisure" -> ShabbatServicePage("leisure", now)
+        // «רפואה» sub-menu; Back drops back to home, and from a child screen
+        // opened here Back returns to this sub-menu via the stack. Push deep
+        // links set the stack to "home,doctors" / "home,medicines" directly,
+        // so Back from those still returns home.
+        "health" -> HealthMenu { onOpen(it) }
         "medicines" -> MedicinesScreen(email, uid, role, medRequest, watchId.takeIf { watchKind == "medicine" })
         "doctors" -> DoctorSearchScreen(email, uid, role, docRequest, watchId.takeIf { watchKind != "medicine" })
         else -> Text("אין מסך")

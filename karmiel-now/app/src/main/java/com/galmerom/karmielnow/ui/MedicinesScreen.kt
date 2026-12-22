@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +28,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -56,7 +59,6 @@ import com.galmerom.karmielnow.domain.JERUSALEM
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -92,14 +94,65 @@ class MedicinesViewModel(app: Application) : AndroidViewModel(app) {
     val endedWatches = _endedWatches.asStateFlow()
     private var listenJob: kotlinx.coroutines.Job? = null
     private var watchJob: kotlinx.coroutines.Job? = null
+    private var boundUid: String? = null
     private var lastEmail = ""
     private var lastRole: UserRole = UserRole.FAMILY
 
-    init {
-        viewModelScope.launch {
-            val saved = settings.settings.first().medRequestId
-            if (saved.isNotBlank()) open(saved)
+    // Push ids stay in MedInbox/WatchInbox after delivery, so remember which
+    // ones were already consumed: a stale id on a later normal entry must
+    // show the fresh form (item 5), not reopen the old push.
+    private var consumedRequestPush: String? = null
+    private var consumedWatchPush: String? = null
+    private val _highlightWatchId = MutableStateFlow<String?>(null)
+    val highlightWatchId = _highlightWatchId.asStateFlow()
+
+    // Item 5: no init restore of the last search; open on a fresh form.
+
+    /**
+     * Called on every entry to the screen and whenever a push id changes
+     * while it is open. A new push opens its request/watch; anything else
+     * (normal navigation, or a stale already-consumed push id) resets to
+     * the fresh search form.
+     */
+    fun onScreenEntered(openedRequest: String?, scrollToWatchId: String?) {
+        val newWatchPush = scrollToWatchId?.takeIf { it.isNotBlank() && it != consumedWatchPush }
+        val newRequestPush = openedRequest?.takeIf { it.isNotBlank() && it != consumedRequestPush }
+        when {
+            newWatchPush != null -> {
+                consumedWatchPush = newWatchPush
+                _highlightWatchId.value = newWatchPush
+                clearCurrentResult()
+            }
+            newRequestPush != null -> {
+                consumedRequestPush = newRequestPush
+                _highlightWatchId.value = null
+                open(newRequestPush)
+            }
+            else -> {
+                _highlightWatchId.value = null
+                clearCurrentResult()
+            }
         }
+    }
+
+    private fun clearCurrentResult() {
+        listenJob?.cancel()
+        listenJob = null
+        _id.value = ""
+        _snap.value = MedSnapshot()
+        _delivery.value = ""
+    }
+
+    /** «נקה חיפושים ישנים»: forget the saved last request; active watches stay. */
+    fun clearOldSearches() {
+        clearCurrentResult()
+        viewModelScope.launch {
+            settings.update { it.copy(medRequestId = "") }
+        }
+    }
+
+    fun deleteWatch(id: String) {
+        viewModelScope.launch { runCatching { watchRepo.delete(id) } }
     }
 
     fun open(id: String) {
@@ -113,7 +166,8 @@ class MedicinesViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun bindUser(uid: String) {
-        if (uid.isBlank()) return
+        if (uid.isBlank() || uid == boundUid) return
+        boundUid = uid
         watchJob?.cancel()
         val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
         watchJob = viewModelScope.launch {
@@ -193,10 +247,25 @@ fun MedicinesScreen(
     var hour17 by remember { mutableStateOf(true) }
     var notifyOnMiss by remember { mutableStateOf(false) }
     var endedExpanded by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var scrollTargetY by remember { mutableStateOf(0) }
+    val highlightWatchId by model.highlightWatchId.collectAsState()
+    val scroll = rememberScrollState()
     val activeWatches by model.activeWatches.collectAsState()
     val endedWatches by model.endedWatches.collectAsState()
     LaunchedEffect(uid) { model.bindUser(uid) }
-    LaunchedEffect(openedRequest) { if (!openedRequest.isNullOrBlank()) model.open(openedRequest) }
+    LaunchedEffect(openedRequest, scrollToWatchId) {
+        model.onScreenEntered(openedRequest, scrollToWatchId)
+    }
+    LaunchedEffect(highlightWatchId) {
+        scrollTargetY = 0
+        if (!highlightWatchId.isNullOrBlank()) endedExpanded = true
+    }
+    LaunchedEffect(scrollTargetY, highlightWatchId) {
+        if (scrollTargetY > 0 && !highlightWatchId.isNullOrBlank()) {
+            scroll.animateScrollTo(scrollTargetY)
+        }
+    }
     LaunchedEffect(delivery, requestId) {
         if (delivery == "handoff" && requestId.isNotBlank()) handOff(context, medPrompt(name, requestId), photos.firstOrNull())
     }
@@ -209,7 +278,7 @@ fun MedicinesScreen(
     }
     val waiting = snap.answer.isNullOrBlank() && snap.status != "failed" && snap.status != "done"
     val timedOut = waiting && snap.createdAt != null && System.currentTimeMillis() - snap.createdAt!! > WAIT_MS
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp)) {
         Button(onClick = {
             val file = File(File(context.cacheDir, "camera").apply { mkdirs() }, "med-${System.currentTimeMillis()}.jpg")
             file.createNewFile()
@@ -312,13 +381,26 @@ fun MedicinesScreen(
                 askArea = false
             }) { Text("שלח לאזור") }
         }
+        TextButton(onClick = { confirmClear = true }, modifier = Modifier.padding(top = 8.dp)) {
+            Text("נקה חיפושים ישנים")
+        }
         if (activeWatches.isNotEmpty()) {
             WatchSectionTitle(activeWatches.size)
             activeWatches.forEach { watch ->
                 ActiveWatchCard(
                     watch = watch,
-                    highlighted = watch.id == scrollToWatchId,
+                    highlighted = watch.id == highlightWatchId,
                     onStop = { model.stopWatch(watch.id) },
+                    resultContent = if (watch.lastResults.isNotEmpty()) {
+                        { DocResultsBlock(watch.lastResults) { openHttp(context, it) } }
+                    } else {
+                        null
+                    },
+                    modifier = if (watch.id == highlightWatchId) {
+                        Modifier.onGloballyPositioned { scrollTargetY = it.positionInParent().y.toInt() }
+                    } else {
+                        Modifier
+                    },
                 )
             }
         }
@@ -328,10 +410,42 @@ fun MedicinesScreen(
             }
             if (endedExpanded) {
                 endedWatches.forEach { watch ->
-                    ActiveWatchCard(watch, false, {}, showStop = false)
+                    ActiveWatchCard(
+                        watch = watch,
+                        highlighted = watch.id == highlightWatchId,
+                        onStop = {},
+                        showStop = false,
+                        onDelete = { model.deleteWatch(watch.id) },
+                        resultContent = if (watch.lastResults.isNotEmpty()) {
+                            { DocResultsBlock(watch.lastResults) { openHttp(context, it) } }
+                        } else {
+                            null
+                        },
+                        modifier = if (watch.id == highlightWatchId) {
+                            Modifier.onGloballyPositioned { scrollTargetY = it.positionInParent().y.toInt() }
+                        } else {
+                            Modifier
+                        },
+                    )
                 }
             }
         }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("לנקות חיפושים ישנים?") },
+            text = { Text("החיפוש האחרון יימחק מהמסך. מעקבים פעילים לא יימחקו.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    name = ""
+                    photos = emptyList()
+                    model.clearOldSearches()
+                }) { Text("נקה") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("ביטול") } },
+        )
     }
 }
 
