@@ -9,7 +9,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,8 +68,12 @@ import com.galmerom.botbekalut.domain.Block
 import com.galmerom.botbekalut.domain.BlockDirection
 import com.galmerom.botbekalut.domain.DecorativeLine
 import com.galmerom.botbekalut.domain.DecorativeLineStyle
+import com.galmerom.botbekalut.domain.FeedbackLayoutKind
+import com.galmerom.botbekalut.domain.FeedbackRating
 import com.galmerom.botbekalut.domain.NewsItem
 import com.galmerom.botbekalut.domain.Inline
+import com.galmerom.botbekalut.domain.feedbackMapKey
+import com.galmerom.botbekalut.domain.markdownFeedbackLayout
 import com.galmerom.botbekalut.domain.blockDirection
 import com.galmerom.botbekalut.domain.inlineDirectionSource
 import com.galmerom.botbekalut.domain.BIDI_LRI
@@ -107,6 +110,13 @@ fun MarkdownBlocks(
      * Null (for example in «שמורים») keeps only manual text selection.
      */
     onSaveSnippet: ((String) -> Unit)? = null,
+    messageId: String = "",
+    selectedItemStart: Int? = null,
+    onSelectItem: ((Int) -> Unit)? = null,
+    onClearItemSelection: (() -> Unit)? = null,
+    itemFeedbackEnabled: Boolean = false,
+    feedbackRatings: Map<String, String> = emptyMap(),
+    onRateItem: ((itemKey: String, text: String, rating: FeedbackRating) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val firestore = remember { FirebaseFirestore.getInstance() }
@@ -126,8 +136,10 @@ fun MarkdownBlocks(
     val newsItems = remember(blocks, onSaveSnippet == null) {
         if (onSaveSnippet == null) emptyList() else splitNewsItems(blocks)
     }
-    var selectedItemStart by remember(markdown) { mutableStateOf<Int?>(null) }
     val selectedItem = newsItems.firstOrNull { it.startBlockIndex == selectedItemStart }
+    val itemFeedbackLayout = remember(markdown, itemFeedbackEnabled) {
+        if (!itemFeedbackEnabled) null else markdownFeedbackLayout(markdown)
+    }
     Column(modifier) {
         if (toc.size >= 4) {
             MessageTableOfContents(toc, headingRequesters)
@@ -160,10 +172,10 @@ fun MarkdownBlocks(
                 )
                 .then(
                     if (item != null && !itemSelected && selectableBlock) {
-                        Modifier.pointerInput(markdown, index, item.startBlockIndex) {
-                            detectTapGestures(
-                                onLongPress = { selectedItemStart = item.startBlockIndex },
-                            )
+                        Modifier.pointerInput(markdown, index, item.startBlockIndex, messageId) {
+                            detectNewsItemSelectPress {
+                                onSelectItem?.invoke(item.startBlockIndex)
+                            }
                         }
                     } else {
                         Modifier
@@ -378,7 +390,20 @@ fun MarkdownBlocks(
                     item = selectedItem,
                     markdown = markdown,
                     onSaveSnippet = onSaveSnippet,
-                    onClose = { selectedItemStart = null },
+                    onClose = { onClearItemSelection?.invoke() },
+                )
+            }
+            val feedbackItem = itemFeedbackLayout
+                ?.takeIf { it.kind == FeedbackLayoutKind.PerItem }
+                ?.items
+                ?.firstOrNull { index == it.endBlockIndex - 1 }
+            if (feedbackItem != null && onRateItem != null) {
+                FeedbackButtons(
+                    rating = feedbackRatings[feedbackMapKey(messageId, feedbackItem.itemKey)],
+                    onRate = { rating -> onRateItem(feedbackItem.itemKey, feedbackItem.text, rating) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                 )
             }
         }

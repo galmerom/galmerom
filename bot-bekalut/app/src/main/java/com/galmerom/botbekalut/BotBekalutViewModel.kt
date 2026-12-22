@@ -27,7 +27,17 @@ import com.galmerom.botbekalut.domain.removeReadLater
 import com.galmerom.botbekalut.domain.toggleReadLater
 import com.galmerom.botbekalut.domain.withReadLaterAnchor
 import com.galmerom.botbekalut.domain.ChatMessage
+import com.galmerom.botbekalut.domain.FeedbackMutation
+import com.galmerom.botbekalut.domain.FeedbackRating
+import com.galmerom.botbekalut.domain.NewsItemSelection
 import com.galmerom.botbekalut.domain.PageEntry
+import com.galmerom.botbekalut.domain.ScrollResyncTrigger
+import com.galmerom.botbekalut.domain.feedbackMapKey
+import com.galmerom.botbekalut.domain.feedbackMutation
+import com.galmerom.botbekalut.domain.newsItemSelection
+import com.galmerom.botbekalut.domain.nextScrollResyncNonce
+import com.galmerom.botbekalut.domain.selectionAfterMessageTap
+import com.galmerom.botbekalut.domain.shouldTriggerScrollResync
 import com.galmerom.botbekalut.domain.ScrollAnchor
 import com.galmerom.botbekalut.domain.WEB_CLIENT_ID
 import com.galmerom.botbekalut.domain.mergeKnownBots
@@ -110,6 +120,10 @@ data class UiState(
     val databaseHistorySessionDeletedIds: Set<String> = emptySet(),
     /** Local-only «קריאה מאוחרת» queue; never synced to Firestore. */
     val readLater: ReadLaterState = ReadLaterState(),
+    val newsItemSelection: NewsItemSelection? = null,
+    /** messageId|itemKey → "up" / "down" */
+    val feedbackRatings: Map<String, String> = emptyMap(),
+    val scrollResyncNonce: Long = 0L,
 )
 
 class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
@@ -237,6 +251,9 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                     refreshing = false,
                     signingIn = false,
                     activeBotId = null,
+                    newsItemSelection = null,
+                    feedbackRatings = emptyMap(),
+                    scrollResyncNonce = 0L,
                 )
             }
         }
@@ -584,7 +601,81 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         // stale list, then blocked by its applied-nonce guard after the removal
         // landed). BotMessageList owns the reset once the deletion is visible, and
         // the saved anchor above already points at the next message with offset 0.
+        if (_state.value.newsItemSelection?.messageId == messageId) {
+            _state.update { it.copy(newsItemSelection = null) }
+        }
         reconcileNotificationsForUnread()
+    }
+
+    fun selectNewsItem(messageId: String, startBlockIndex: Int) {
+        _state.update { it.copy(newsItemSelection = newsItemSelection(messageId, startBlockIndex)) }
+    }
+
+    fun onMessageTapped(messageId: String) {
+        _state.update { state ->
+            state.copy(newsItemSelection = selectionAfterMessageTap(state.newsItemSelection, messageId))
+        }
+    }
+
+    fun clearNewsItemSelection() {
+        _state.update { it.copy(newsItemSelection = null) }
+    }
+
+    fun requestScrollResync(trigger: ScrollResyncTrigger) {
+        if (!shouldTriggerScrollResync(trigger)) return
+        _state.update { it.copy(scrollResyncNonce = nextScrollResyncNonce(it.scrollResyncNonce)) }
+    }
+
+    fun rateFeedback(message: ChatMessage, itemKey: String, text: String, tapped: FeedbackRating) {
+        val gate = _state.value.gate as? Gate.Ready ?: return
+        if (message.id.isBlank() || itemKey.isBlank()) return
+        val key = feedbackMapKey(message.id, itemKey)
+        val current = _state.value.feedbackRatings[key]
+        val mutation = feedbackMutation(current, tapped)
+        val owner = ownerKeyForEmail(gate.email)
+        _state.update { state ->
+            val next = state.feedbackRatings.toMutableMap()
+            when (mutation) {
+                is FeedbackMutation.Write -> next[key] = mutation.rating.wire
+                FeedbackMutation.Delete -> next.remove(key)
+            }
+            state.copy(feedbackRatings = next)
+        }
+        viewModelScope.launch {
+            val ok = runCatching {
+                when (mutation) {
+                    is FeedbackMutation.Write -> repo.saveFeedback(
+                        owner = owner,
+                        email = gate.email,
+                        botId = message.botId,
+                        botName = message.botName,
+                        messageId = message.id,
+                        itemKey = itemKey,
+                        rating = mutation.rating,
+                        text = text,
+                    )
+                    FeedbackMutation.Delete -> repo.deleteFeedback(owner, message.id, itemKey)
+                }
+            }.isSuccess
+            if (!ok) {
+                _state.update { state ->
+                    val reverted = state.feedbackRatings.toMutableMap()
+                    if (current == null) reverted.remove(key) else reverted[key] = current
+                    state.copy(feedbackRatings = reverted)
+                }
+                _toasts.emit("לא הצלחתי לשמור דירוג")
+            }
+        }
+    }
+
+    fun reloadFeedback() {
+        val gate = _state.value.gate as? Gate.Ready ?: return
+        viewModelScope.launch {
+            val loaded = runCatching {
+                repo.loadFeedback(ownerKeyForEmail(gate.email))
+            }.getOrNull() ?: return@launch
+            _state.update { it.copy(feedbackRatings = loaded) }
+        }
     }
 
     /** Marks/unmarks a message for «קריאה מאוחרת». Local storage only. */
@@ -730,6 +821,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         uploadToken(fresh.uid)
         pullRemoteSettings(fresh.uid)
         reloadSaved()
+        reloadFeedback()
         positionIfNeeded()
         refreshNow(fresh.uid, userInitiated = false)
         reconcileNotificationsForUnread()
@@ -769,6 +861,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 rememberBots(outcome.messages)
                 syncTopics(_state.value.settings)
+                reloadFeedback()
                 if (userInitiated && added.isEmpty()) _toasts.emit("אין עדכונים חדשים")
                 positionIfNeeded()
                 applyPendingLaunch()

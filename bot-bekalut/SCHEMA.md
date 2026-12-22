@@ -84,6 +84,25 @@ Fields:
 - `publishedAt` (timestamp): the source message's `publishedAt`.
 - `messageId` (string): the source `messages` document id.
 
+## `bb_feedback/{owner}_{messageId}_{itemKey}`
+
+Reader thumbs-up / thumbs-down ratings. The document id is deterministic so a later tap updates or deletes the same row. `itemKey` is `msg` for a whole regular message, or `item_<index>` (0-based) for one item in a split digest (`splitNewsItems`, or two or more `:::details` blocks). Chat documents in `messages` are deleted after 48 hours; `text` stores the full rated message or item so the rating remains useful afterwards.
+
+Fields:
+
+- `owner` (string): `gal`, `rina`, or `shahar`
+- `email` (string): signed-in user email
+- `bot_id` (string)
+- `bot_name` (string)
+- `message_id` (string)
+- `item_key` (string): `msg` or `item_<index>`
+- `rating` (string): `up` or `down`
+- `text` (string): full text of the rated message or item
+- `created_at` (timestamp)
+- `updated_at` (timestamp)
+
+Allowed signed-in users may read, create, update, and delete these documents. Tapping the already-selected thumb deletes the document.
+
 ## `users/{uid}/settings/{docId}`
 
 App preferences that should roam (optional): bot button order, last bot viewed, per-bot mute, font size, theme id, per-bot scroll anchors, read cursors. Local DataStore is also fine for most of these; use Firestore if it is simple. Mute must also drive FCM topic subscribe/unsubscribe.

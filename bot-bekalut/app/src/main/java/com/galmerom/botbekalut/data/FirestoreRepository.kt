@@ -3,6 +3,11 @@ package com.galmerom.botbekalut.data
 import com.galmerom.botbekalut.domain.AppSettings
 import com.galmerom.botbekalut.domain.ChatImage
 import com.galmerom.botbekalut.domain.ChatMessage
+import com.galmerom.botbekalut.domain.FEEDBACK_COLLECTION
+import com.galmerom.botbekalut.domain.FeedbackRating
+import com.galmerom.botbekalut.domain.feedbackDocId
+import com.galmerom.botbekalut.domain.feedbackMapKey
+import com.galmerom.botbekalut.domain.feedbackWriteFields
 import com.galmerom.botbekalut.domain.DISPLAY_WINDOW_MS
 import com.galmerom.botbekalut.domain.MESSAGE_RETENTION_MS
 import com.galmerom.botbekalut.domain.PageEntry
@@ -214,6 +219,59 @@ class FirestoreRepository {
             mime?.takeIf { it.isNotBlank() }?.let { fields["mime"] = it }
         }
         ref.set(fields).await()
+    }
+
+    suspend fun loadFeedback(ownerKey: String): Map<String, String> {
+        val snap = db.collection(FEEDBACK_COLLECTION)
+            .whereEqualTo("owner", ownerKey)
+            .get()
+            .await()
+        return snap.documents.mapNotNull { doc ->
+            val messageId = doc.getString("message_id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val itemKey = doc.getString("item_key")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val rating = FeedbackRating.fromWire(doc.getString("rating")) ?: return@mapNotNull null
+            feedbackMapKey(messageId, itemKey) to rating.wire
+        }.toMap()
+    }
+
+    suspend fun saveFeedback(
+        owner: String,
+        email: String,
+        botId: String,
+        botName: String,
+        messageId: String,
+        itemKey: String,
+        rating: FeedbackRating,
+        text: String,
+    ) {
+        val ref = db.collection(FEEDBACK_COLLECTION).document(feedbackDocId(owner, messageId, itemKey))
+        val existing = ref.get().await()
+        val fields = linkedMapOf<String, Any>(
+            *feedbackWriteFields(
+                owner = owner,
+                email = email,
+                botId = botId,
+                botName = botName,
+                messageId = messageId,
+                itemKey = itemKey,
+                rating = rating,
+                text = text,
+            ).map { it.key to it.value }.toTypedArray(),
+            "updated_at" to FieldValue.serverTimestamp(),
+        )
+        if (existing.exists()) {
+            ref.update(fields).await()
+        } else {
+            fields["created_at"] = FieldValue.serverTimestamp()
+            ref.set(fields).await()
+        }
+    }
+
+    suspend fun deleteFeedback(owner: String, messageId: String, itemKey: String) {
+        db.collection(FEEDBACK_COLLECTION)
+            .document(feedbackDocId(owner, messageId, itemKey))
+            .delete()
+            .await()
     }
 }
 

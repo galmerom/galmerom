@@ -188,6 +188,14 @@ private fun ReadyPane(
                     databaseHistorySessionDeletedIds = state.databaseHistorySessionDeletedIds,
                     databaseHistoryLoading = state.databaseHistoryLoading,
                     onExitDatabaseHistory = viewModel::exitBotDatabaseHistory,
+                    newsItemSelection = state.newsItemSelection,
+                    onSelectNewsItem = viewModel::selectNewsItem,
+                    onMessageTapped = viewModel::onMessageTapped,
+                    onClearNewsItemSelection = viewModel::clearNewsItemSelection,
+                    feedbackRatings = state.feedbackRatings,
+                    onRateFeedback = viewModel::rateFeedback,
+                    scrollResyncNonce = state.scrollResyncNonce,
+                    onScrollResync = viewModel::requestScrollResync,
                 )
                 if (showReadLater) {
                     ReadLaterScreen(
@@ -203,6 +211,12 @@ private fun ReadyPane(
                         onSaveFullMessage = viewModel::saveFullMessage,
                         onSaveImage = viewModel::saveImageToSaved,
                         onSaveVideo = viewModel::saveVideoToSaved,
+                        newsItemSelection = state.newsItemSelection,
+                        onSelectNewsItem = viewModel::selectNewsItem,
+                        onMessageTapped = viewModel::onMessageTapped,
+                        onClearNewsItemSelection = viewModel::clearNewsItemSelection,
+                        feedbackRatings = state.feedbackRatings,
+                        onRateFeedback = viewModel::rateFeedback,
                         modifier = Modifier.fillMaxSize()
                             .background(MaterialTheme.colorScheme.background),
                     )
