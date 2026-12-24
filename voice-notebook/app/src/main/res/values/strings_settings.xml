@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 1.1: dedicated settings screen and font-size picker. -->
+    <string name="settings_title">הגדרות</string>
+    <string name="settings_ringtone_heading">צלצול תזכורת</string>
+    <string name="settings_ringtone_default">צלצול ברירת מחדל</string>
+    <string name="settings_ringtone_selected">צלצול נבחר</string>
+    <string name="settings_quiet_hours_title">שעות שקטות</string>
+    <string name="settings_quiet_hours_description">צלצול שנופל בשעות האלה מגיע כהתראה שקטה.</string>
+    <string name="settings_quiet_hours_from">מ-</string>
+    <string name="settings_quiet_hours_until">עד</string>
+    <string name="settings_quiet_hours_save">שמירת שעות שקטות</string>
+    <string name="font_size_title">גודל גופן</string>
+    <string name="font_size_medium">בינוני</string>
+    <string name="font_size_large">גדול</string>
+    <string name="font_size_extra_large">גדול מאוד</string>
+    <string name="font_size_giant">ענק</string>
+</resources>
