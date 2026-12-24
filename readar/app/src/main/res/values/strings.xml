@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Readar</string>
+    <string name="widget_compact">הקלטת המלצה</string>
+    <string name="widget_wide">הספרים והקלטה</string>
+    <string name="widget_compact_description">כפתור אחד: לחיצה מתחילה הקלטה, לחיצה נוספת עוצרת</string>
+    <string name="widget_wide_description">שניים עד שלושה ספרים מובילים וכפתור הקלטה</string>
+    <string name="widget_empty">עדיין אין ספרים בפיד</string>
+</resources>

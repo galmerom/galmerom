@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "606184434924",
+    "project_id": "readar-books",
+    "storage_bucket": "readar-books.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:606184434924:android:d95b9cfdadb282cd84c9c9",
+        "android_client_info": {
+          "package_name": "com.galmerom.readar"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "606184434924-5slqershj43tbf0nbthmo3osedg4e8fm.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.galmerom.readar",
+            "certificate_hash": "f78ea095e9bde79b0a24c195e4fd672a8c1c3584"
+          }
+        },
+        {
+          "client_id": "606184434924-dni0p6e3lo7ic1o4bpjfq8lo7k61hc12.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB9fubcxKnHk1MhKa2kpq7btsMuqDC2NcI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "606184434924-dni0p6e3lo7ic1o4bpjfq8lo7k61hc12.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
