@@ -20,9 +20,21 @@ const val MOM_PICK_ITEM_KEY_MESSAGE = FEEDBACK_ITEM_KEY_MESSAGE
 
 fun momBulletItemKey(bulletIndex: Int): String = "bullet_$bulletIndex"
 
-/** The «לאמא» button exists only for Gal and only on `koreh` messages. */
-fun momButtonVisible(ownerKey: String?, botId: String?): Boolean =
-    ownerKey == GAL_OWNER_KEY && botId == KOREH_BOT_ID
+/**
+ * Strict Gal check for «לאמא» (1.0.15): only the signed-in email that
+ * explicitly equals Gal's [ALLOWED_EMAIL] counts (trimmed, case-insensitive,
+ * like [isAllowedSignInEmail]). `null`, blank and unrecognized emails never
+ * count as Gal — unlike [ownerKeyForEmail], which maps every email that is
+ * not Rina's or Shahar's to [GAL_OWNER_KEY] and must not decide this.
+ */
+fun isGalEmail(email: String?): Boolean {
+    val normalized = email?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    return normalized.equals(ALLOWED_EMAIL, ignoreCase = true)
+}
+
+/** The «לאמא» button exists only for Gal's exact email and only on `koreh`. */
+fun momButtonVisibleForEmail(email: String?, botId: String?): Boolean =
+    isGalEmail(email) && botId == KOREH_BOT_ID
 
 enum class MomPickStatus(val wire: String) {
     Pending(MOM_PICK_STATUS_PENDING),
@@ -84,7 +96,10 @@ data class MomMedia(
  * (exclusive) locate it in the parsed markdown blocks of its text segment, so
  * the action row can be drawn directly below it (below its `:::details`
  * expansion when it has one). [bulletItemIndex] is set only when the article
- * is one item inside a [Block.BulletList] block.
+ * is one item inside a [Block.BulletList] block; [endBulletItemIndex] is the
+ * last list item that belongs to the article (its last sub-bullet, or the
+ * article item itself when it has none), so the row anchors at the very end
+ * of the article and never right after its opening line.
  */
 data class MomArticle(
     val itemKey: String,
@@ -95,6 +110,7 @@ data class MomArticle(
     val startBlockIndex: Int,
     val endBlockIndex: Int,
     val bulletItemIndex: Int? = null,
+    val endBulletItemIndex: Int? = null,
     val media: List<MomMedia> = emptyList(),
 )
 
@@ -189,17 +205,34 @@ fun momArticleLayoutForMessage(message: ChatMessage): MomArticleLayout {
  * source line and the first bullet share one paragraph (no blank line
  * between them), later bullets are their own paragraphs, and a
  * `:::details` expansion directly follows its bullet.
+ *
+ * Everything that belongs to a top-level bullet stays part of its article
+ * (1.0.15): indented sub-bullets (deeper indentation than the article's own
+ * bullet, including an indented list after a top-level `•` paragraph line),
+ * indented or wrapped continuation lines, a trailing link-only line or
+ * paragraph (for example `[לפוסט](...)`) directly after the article, and a
+ * `:::details` block. The article anchor ([MomArticle.endBlockIndex] /
+ * [MomArticle.endBulletItemIndex]) therefore sits at the very end of the
+ * full article, and sub-bullets never become articles or consume a
+ * `bullet_<n>` key. A following top-level bullet, bold source line, heading
+ * or other block ends the article.
  */
 fun korehBulletArticles(blocks: List<Block>, bulletOffset: Int = 0): List<MomArticle> {
     val articles = mutableListOf<MomArticle>()
     var source = ""
     var bulletIndex = bulletOffset
+    // True while the last article may still collect trailing parts.
+    var open = false
+    // Indentation of the open article's own bullet; deeper items are its
+    // sub-bullets. A `•` paragraph bullet sits at indentation 0.
+    var openBaseIndent = 0
 
     fun addArticle(
         title: String,
         text: String,
         blockIndex: Int,
         bulletItemIndex: Int? = null,
+        baseIndent: Int = 0,
     ) {
         val cleanText = text.trim()
         articles += MomArticle(
@@ -211,10 +244,17 @@ fun korehBulletArticles(blocks: List<Block>, bulletOffset: Int = 0): List<MomArt
             startBlockIndex = blockIndex,
             endBlockIndex = blockIndex + 1,
             bulletItemIndex = bulletItemIndex,
+            endBulletItemIndex = bulletItemIndex,
         )
+        open = true
+        openBaseIndent = baseIndent
     }
 
-    fun appendToLastArticle(extra: String, endBlockIndex: Int) {
+    fun appendToLastArticle(
+        extra: String,
+        endBlockIndex: Int,
+        endBulletItemIndex: Int? = null,
+    ) {
         val last = articles.lastOrNull() ?: return
         val text = listOf(last.text, extra.trim())
             .filter { it.isNotBlank() }
@@ -223,75 +263,157 @@ fun korehBulletArticles(blocks: List<Block>, bulletOffset: Int = 0): List<MomArt
             text = text,
             links = extractArticleLinks(text),
             endBlockIndex = endBlockIndex,
+            endBulletItemIndex = endBulletItemIndex ?: last.endBulletItemIndex,
         )
+    }
+
+    // The last article is open and touches this block: it ends right before
+    // it, or it already extends into it (same paragraph / same list).
+    fun canAppend(blockIndex: Int): Boolean {
+        val last = articles.lastOrNull() ?: return false
+        return open &&
+            (last.endBlockIndex == blockIndex || last.endBlockIndex == blockIndex + 1)
     }
 
     blocks.forEachIndexed { blockIndex, block ->
         when (block) {
             is Block.Paragraph -> {
                 val lines = splitInlineLines(block.inlines)
-                val hasBullet = lines.any { isBulletLine(it) }
                 lines.forEachIndexed { lineIndex, line ->
+                    val plain = inlinesToPlain(line)
                     when {
+                        // A `•` line that is only a link is the trailing
+                        // link of the article above it, not a new article.
+                        isBulletLine(line) && isLinkOnlyLine(line) &&
+                            canAppend(blockIndex) ->
+                            appendToLastArticle(bulletLinePlainText(line), blockIndex + 1)
                         isBulletLine(line) -> addArticle(
                             title = bulletTitle(line),
                             text = bulletLinePlainText(line),
                             blockIndex = blockIndex,
                         )
-                        // A bold title line that introduces bullets (in this
-                        // paragraph or the next block) is the source label.
-                        lineIndex == 0 && isBoldTitleLine(line) &&
-                            (hasBullet || nextBlockHasBullets(blocks, blockIndex)) ->
-                            source = inlinesToPlain(line).trim()
-                        // A wrapped continuation line of the previous bullet.
-                        articles.isNotEmpty() &&
-                            articles.last().endBlockIndex == blockIndex &&
-                            lineIndex > 0 ->
-                            appendToLastArticle(inlinesToPlain(line), blockIndex + 1)
-                        else -> Unit
+                        // A bold title line that introduces bullets (later
+                        // in this paragraph or in the next block) is the
+                        // source label, and it ends the article above it.
+                        isBoldTitleLine(line) &&
+                            (lines.drop(lineIndex + 1).any { isBulletLine(it) } ||
+                                nextBlockHasBullets(blocks, blockIndex)) -> {
+                            source = plain.trim()
+                            open = false
+                        }
+                        // Trailing link-only line/paragraph of the article.
+                        isLinkOnlyLine(line) && canAppend(blockIndex) ->
+                            appendToLastArticle(plain, blockIndex + 1)
+                        // Wrapped continuation in the article's paragraph,
+                        // or an indented continuation paragraph after it.
+                        canAppend(blockIndex) &&
+                            isArticleContinuationLine(
+                                plain,
+                                articles.last(),
+                                blockIndex,
+                                lineIndex,
+                            ) ->
+                            appendToLastArticle(plain, blockIndex + 1)
+                        else -> open = false
                     }
                 }
             }
             is Block.BulletList -> {
                 block.items.forEachIndexed { itemIndex, item ->
-                    if (item.level == 0) {
-                        addArticle(
+                    val plain = inlinesToPlain(item.inlines).trim()
+                    when {
+                        // Sub-bullet: indented deeper than the article's
+                        // own bullet. This covers level >= 1 items in the
+                        // article's list and an indented list (even a
+                        // one-space indent, level 0) after a `•` article.
+                        canAppend(blockIndex) && item.indent > openBaseIndent ->
+                            appendToLastArticle(
+                                "◦ $plain",
+                                blockIndex + 1,
+                                endBulletItemIndex = itemIndex,
+                            )
+                        // A top-level item that is only a link is the
+                        // trailing link of the article above it.
+                        canAppend(blockIndex) && isLinkOnlyParagraph(item.inlines) ->
+                            appendToLastArticle(
+                                plain,
+                                blockIndex + 1,
+                                endBulletItemIndex = itemIndex,
+                            )
+                        item.level == 0 -> addArticle(
                             title = bulletTitle(item.inlines),
-                            text = inlinesToPlain(item.inlines).trim(),
+                            text = plain,
                             blockIndex = blockIndex,
                             bulletItemIndex = itemIndex,
+                            baseIndent = item.indent,
                         )
-                    } else if (articles.isNotEmpty() &&
-                        articles.last().startBlockIndex == blockIndex
-                    ) {
-                        // Sub-bullets belong to the article above them.
-                        appendToLastArticle(
-                            "◦ " + inlinesToPlain(item.inlines).trim(),
-                            blockIndex + 1,
-                        )
+                        // Orphan sub-bullet with no article above it: never
+                        // an article of its own, and it consumes no key.
+                        else -> open = false
                     }
                 }
             }
             is Block.Details -> {
                 val last = articles.lastOrNull()
-                if (last != null && last.endBlockIndex == blockIndex) {
+                if (open && last != null && last.endBlockIndex == blockIndex) {
                     val title = inlinesToPlain(block.title).trim()
                     val body = detailsBodyPlainText(block.bodyMarkdown)
                     appendToLastArticle(
                         listOf(title, body).filter { it.isNotBlank() }.joinToString("\n"),
                         blockIndex + 1,
                     )
+                } else {
+                    open = false
                 }
             }
             is Block.Heading -> {
                 if (nextBlockHasBullets(blocks, blockIndex)) {
                     source = inlinesToPlain(block.inlines).trim()
                 }
+                open = false
             }
-            else -> Unit
+            else -> open = false
         }
     }
     return articles
+}
+
+/**
+ * A plain line that continues the open article: a wrapped line inside the
+ * article's own paragraph, or an indented line in the paragraph directly
+ * after the article. A plain paragraph of its own does not continue it.
+ */
+private fun isArticleContinuationLine(
+    plain: String,
+    article: MomArticle,
+    blockIndex: Int,
+    lineIndex: Int,
+): Boolean = when (article.endBlockIndex) {
+    blockIndex -> plain.startsWith("  ") || plain.startsWith("\t")
+    blockIndex + 1 -> lineIndex > 0
+    else -> false
+}
+
+/** True when [line] is only links plus separators (a trailing link line). */
+private fun isLinkOnlyLine(line: List<Inline>): Boolean {
+    val meaningful = line.filter { it !is Inline.LineBreak }
+    if (meaningful.none { containsLink(it) }) return false
+    return meaningful.all { isLinkOnlyInline(it) }
+}
+
+private fun containsLink(inline: Inline): Boolean = when (inline) {
+    is Inline.Link -> true
+    is Inline.Style -> inline.children.any { containsLink(it) }
+    else -> false
+}
+
+private fun isLinkOnlyInline(inline: Inline): Boolean = when (inline) {
+    is Inline.Link -> true
+    is Inline.Style -> inline.children.all { isLinkOnlyInline(it) }
+    is Inline.Text -> inline.value.all { char ->
+        char.isWhitespace() || char in "·|,•◦-–—"
+    }
+    else -> false
 }
 
 private fun nextBlockHasBullets(blocks: List<Block>, blockIndex: Int): Boolean =

@@ -391,9 +391,13 @@ fun MarkdownBlocks(
                             ?.takeIf { it.kind == MomArticleLayoutKind.BulletDigest }
                             ?.articles
                             ?.firstOrNull {
-                                it.startBlockIndex == index && it.bulletItemIndex == itemIndex &&
-                                    // With a :::details expansion the row is
-                                    // drawn below the expansion instead.
+                                it.startBlockIndex == index &&
+                                    // Anchor at the article's last list item
+                                    // (its last sub-bullet), never right after
+                                    // its opening line. With a trailing link
+                                    // or :::details expansion the row is drawn
+                                    // below that expansion instead.
+                                    (it.endBulletItemIndex ?: it.bulletItemIndex) == itemIndex &&
                                     it.endBlockIndex == index + 1
                             }
                         if (bulletArticle != null && onToggleMomPick != null) {

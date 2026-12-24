@@ -36,6 +36,8 @@ data class BulletItem(
     val ordered: Boolean = false,
     val marker: String = "",
     val inlines: List<Inline> = emptyList(),
+    /** Leading spaces before the marker; [level] is this divided by two. */
+    val indent: Int = 0,
 )
 
 enum class CalloutKind { Tip, Warning, Info, Urgent }

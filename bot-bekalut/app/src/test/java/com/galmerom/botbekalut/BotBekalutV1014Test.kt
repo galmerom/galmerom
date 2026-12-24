@@ -12,11 +12,11 @@ import com.galmerom.botbekalut.domain.MomArticleLayoutKind
 import com.galmerom.botbekalut.domain.MomMedia
 import com.galmerom.botbekalut.domain.MomPickDoc
 import com.galmerom.botbekalut.domain.MomPickMutation
-import com.galmerom.botbekalut.domain.RINA_OWNER_KEY
-import com.galmerom.botbekalut.domain.SHAHAR_OWNER_KEY
+import com.galmerom.botbekalut.domain.RINA_EMAIL
+import com.galmerom.botbekalut.domain.SHAHAR_EMAIL
 import com.galmerom.botbekalut.domain.extractArticleLinks
 import com.galmerom.botbekalut.domain.momArticleLayout
-import com.galmerom.botbekalut.domain.momButtonVisible
+import com.galmerom.botbekalut.domain.momButtonVisibleForEmail
 import com.galmerom.botbekalut.domain.momMediaForArticle
 import com.galmerom.botbekalut.domain.momPickDocId
 import com.galmerom.botbekalut.domain.momPickMapKey
@@ -24,7 +24,6 @@ import com.galmerom.botbekalut.domain.momPickMutation
 import com.galmerom.botbekalut.domain.momPickStatusesFromDocs
 import com.galmerom.botbekalut.domain.momPickWriteFields
 import com.galmerom.botbekalut.domain.nextMomPickStatus
-import com.galmerom.botbekalut.domain.ownerKeyForEmail
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -46,17 +45,17 @@ class BotBekalutV1014Test {
 
     @Test
     fun momButtonShownOnlyForGalAndKoreh() {
-        assertTrue(momButtonVisible(GAL_OWNER_KEY, KOREH_BOT_ID))
-        assertTrue(momButtonVisible(ownerKeyForEmail("energy2@gmail.com"), "koreh"))
-        assertFalse(momButtonVisible(RINA_OWNER_KEY, KOREH_BOT_ID))
-        assertFalse(momButtonVisible(SHAHAR_OWNER_KEY, KOREH_BOT_ID))
-        assertFalse(momButtonVisible(ownerKeyForEmail("rina.merom@gmail.com"), "koreh"))
-        assertFalse(momButtonVisible(ownerKeyForEmail("shxboxgames@gmail.com"), "koreh"))
+        // 1.0.15: strict explicit Gal-email check (see BotBekalutV1015Test).
+        assertTrue(momButtonVisibleForEmail("energy2@gmail.com", KOREH_BOT_ID))
+        assertFalse(momButtonVisibleForEmail(RINA_EMAIL, KOREH_BOT_ID))
+        assertFalse(momButtonVisibleForEmail(SHAHAR_EMAIL, KOREH_BOT_ID))
+        assertFalse(momButtonVisibleForEmail("rina.merom@gmail.com", "koreh"))
+        assertFalse(momButtonVisibleForEmail("shxboxgames@gmail.com", "koreh"))
         for (botId in listOf("ilan", "analyst", "ayelet", "groki", "kore", "KOREH", "")) {
-            assertFalse("bot $botId", momButtonVisible(GAL_OWNER_KEY, botId))
+            assertFalse("bot $botId", momButtonVisibleForEmail("energy2@gmail.com", botId))
         }
-        assertFalse(momButtonVisible(null, KOREH_BOT_ID))
-        assertFalse(momButtonVisible(GAL_OWNER_KEY, null))
+        assertFalse(momButtonVisibleForEmail(null, KOREH_BOT_ID))
+        assertFalse(momButtonVisibleForEmail("energy2@gmail.com", null))
     }
 
     // 2. Article segmentation on the supplied samples
@@ -83,6 +82,12 @@ class BotBekalutV1014Test {
         assertTrue(layout.articles[0].text.contains("נביה ברי"))
         assertTrue(layout.articles[0].text.contains("https://t.me/b3976a/27473"))
         assertFalse(layout.articles[0].text.contains("•"))
+        // 1.0.15 regression: anchors unchanged from 1.0.14 (one paragraph
+        // block per bullet, no list items).
+        assertEquals(listOf(0, 1, 2, 3), layout.articles.map { it.startBlockIndex })
+        assertEquals(listOf(1, 2, 3, 4), layout.articles.map { it.endBlockIndex })
+        assertTrue(layout.articles.all { it.bulletItemIndex == null })
+        assertTrue(layout.articles.all { it.endBulletItemIndex == null })
     }
 
     @Test
@@ -132,6 +137,18 @@ class BotBekalutV1014Test {
             "bullet_6",
             momArticleLayout(SAMPLE_NEWS_1530_3, bulletOffset = 6).articles.first().itemKey,
         )
+        // 1.0.15 regression: anchors unchanged from 1.0.14; bullets 3-5 end
+        // after their :::details block.
+        assertEquals(
+            listOf(0, 1, 2, 3, 5, 7),
+            layout.articles.map { it.startBlockIndex },
+        )
+        assertEquals(
+            listOf(1, 2, 3, 5, 7, 9),
+            layout.articles.map { it.endBlockIndex },
+        )
+        assertTrue(layout.articles.all { it.bulletItemIndex == null })
+        assertTrue(layout.articles.all { it.endBulletItemIndex == null })
     }
 
     @Test
@@ -293,8 +310,8 @@ class BotBekalutV1014Test {
     @Test
     fun versionIs1014() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 15"))
-        assertTrue(gradle.contains("versionName = \"1.0.14\""))
+        assertTrue(gradle.contains("versionCode = 16"))
+        assertTrue(gradle.contains("versionName = \"1.0.15\""))
     }
 
     @Test
@@ -306,7 +323,7 @@ class BotBekalutV1014Test {
         assertTrue(button.contains("primaryContainer"))
         assertTrue(button.contains("contentDescription"))
         val chat = mainSource("com/galmerom/botbekalut/ui/ChatScreen.kt")
-        assertTrue(chat.contains("momButtonVisible(ownerKey, message.botId)"))
+        assertTrue(chat.contains("momAllowed && message.botId == KOREH_BOT_ID"))
         assertTrue(chat.contains("MomPickButton("))
         val readLater = mainSource("com/galmerom/botbekalut/ui/ReadLaterScreen.kt")
         assertTrue(readLater.contains("onToggleMomPick"))

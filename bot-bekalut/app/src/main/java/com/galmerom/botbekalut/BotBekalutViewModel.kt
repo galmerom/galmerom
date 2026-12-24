@@ -34,7 +34,7 @@ import com.galmerom.botbekalut.domain.GAL_OWNER_KEY
 import com.galmerom.botbekalut.domain.MOM_PICK_STATUS_SENT
 import com.galmerom.botbekalut.domain.MomArticle
 import com.galmerom.botbekalut.domain.MomPickMutation
-import com.galmerom.botbekalut.domain.momButtonVisible
+import com.galmerom.botbekalut.domain.momButtonVisibleForEmail
 import com.galmerom.botbekalut.domain.momPickMapKey
 import com.galmerom.botbekalut.domain.momPickMutation
 import com.galmerom.botbekalut.domain.nextMomPickStatus
@@ -763,7 +763,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleMomPick(message: ChatMessage, article: MomArticle) {
         val gate = _state.value.gate as? Gate.Ready ?: return
         if (message.id.isBlank() || article.itemKey.isBlank()) return
-        if (!momButtonVisible(ownerKeyForEmail(gate.email), message.botId)) return
+        if (!momButtonVisibleForEmail(gate.email, message.botId)) return
         val key = momPickMapKey(message.id, article.itemKey)
         val current = _state.value.momPickStatuses[key]
         val mutation = momPickMutation(current)

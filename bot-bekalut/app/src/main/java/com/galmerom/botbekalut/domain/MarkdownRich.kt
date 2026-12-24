@@ -405,6 +405,7 @@ private fun parseListBlock(lines: List<String>, start: Int): ListParse {
                 ordered = itemOrdered,
                 marker = "",
                 inlines = parseInlines(buffer.toString()),
+                indent = markerMatch.groupValues[1].length,
             )
             continue
         }

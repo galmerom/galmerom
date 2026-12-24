@@ -104,7 +104,7 @@ import com.galmerom.botbekalut.domain.MomArticle
 import com.galmerom.botbekalut.domain.MomArticleLayoutKind
 import com.galmerom.botbekalut.domain.momArticleLayout
 import com.galmerom.botbekalut.domain.momArticleLayoutForMessage
-import com.galmerom.botbekalut.domain.momButtonVisible
+import com.galmerom.botbekalut.domain.KOREH_BOT_ID
 import com.galmerom.botbekalut.domain.momPickMapKey
 import com.galmerom.botbekalut.domain.ScrollResyncTrigger
 import com.galmerom.botbekalut.domain.buildChatRows
@@ -194,8 +194,8 @@ fun ChatPane(
     onClearNewsItemSelection: () -> Unit = {},
     feedbackRatings: Map<String, String> = emptyMap(),
     onRateFeedback: (ChatMessage, String, String, FeedbackRating) -> Unit = { _, _, _, _ -> },
-    /** Signed-in owner key; «לאמא» picks show only for Gal on `koreh`. */
-    ownerKey: String = "",
+    /** Strict Gal-email flag; «לאמא» picks show only for Gal on `koreh`. */
+    momAllowed: Boolean = false,
     momPickStatuses: Map<String, String> = emptyMap(),
     onToggleMomPick: (ChatMessage, MomArticle) -> Unit = { _, _ -> },
     scrollResyncNonce: Long = 0L,
@@ -262,6 +262,7 @@ fun ChatPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Spacer(Modifier.weight(1f))
+                WeekPercentChip()
                 SearchIconButton(onOpenSearch)
             }
             PullToRefreshBox(
@@ -464,7 +465,7 @@ fun ChatPane(
                     onClearNewsItemSelection = onClearNewsItemSelection,
                     feedbackRatings = feedbackRatings,
                     onRateFeedback = onRateFeedback,
-                    ownerKey = ownerKey,
+                    momAllowed = momAllowed,
                     momPickStatuses = momPickStatuses,
                     onToggleMomPick = onToggleMomPick,
                     scrollResyncNonce = scrollResyncNonce,
@@ -736,8 +737,8 @@ internal fun BotMessageList(
     onClearNewsItemSelection: () -> Unit = {},
     feedbackRatings: Map<String, String> = emptyMap(),
     onRateFeedback: (ChatMessage, String, String, FeedbackRating) -> Unit = { _, _, _, _ -> },
-    /** Signed-in owner key; «לאמא» picks show only for Gal on `koreh`. */
-    ownerKey: String = "",
+    /** Strict Gal-email flag; «לאמא» picks show only for Gal on `koreh`. */
+    momAllowed: Boolean = false,
     momPickStatuses: Map<String, String> = emptyMap(),
     onToggleMomPick: (ChatMessage, MomArticle) -> Unit = { _, _ -> },
     scrollResyncNonce: Long = 0L,
@@ -919,7 +920,7 @@ internal fun BotMessageList(
                             onRateFeedback = { itemKey, text, rating ->
                                 onRateFeedback(row.message, itemKey, text, rating)
                             },
-                            ownerKey = ownerKey,
+                            momAllowed = momAllowed,
                             momPickStatuses = momPickStatuses,
                             onToggleMomPick = { article ->
                                 onToggleMomPick(row.message, article)
@@ -973,7 +974,7 @@ private fun MessageBubble(
     onClearItemSelection: () -> Unit = {},
     feedbackRatings: Map<String, String> = emptyMap(),
     onRateFeedback: (String, String, FeedbackRating) -> Unit = { _, _, _ -> },
-    ownerKey: String = "",
+    momAllowed: Boolean = false,
     momPickStatuses: Map<String, String> = emptyMap(),
     onToggleMomPick: (MomArticle) -> Unit = {},
 ) {
@@ -1009,7 +1010,7 @@ private fun MessageBubble(
     // inside MarkdownBlocks replace both the source-section thumbs and the
     // whole-message thumbs; a single-article message gets its pill in the
     // bottom row next to the whole-message thumbs.
-    val momEnabled = momButtonVisible(ownerKey, message.botId)
+    val momEnabled = momAllowed && message.botId == KOREH_BOT_ID
     val momLayout = remember(message.id, message.content, message.extendedBody, momEnabled) {
         if (!momEnabled) null else momArticleLayoutForMessage(message)
     }
