@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,10 +16,26 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "1.1.0"
+        versionName = "1.1.1"
+    }
+
+    val ksPropsFile = file("keystore.properties")
+    val ksProps = Properties().apply {
+        if (ksPropsFile.exists()) {
+            ksPropsFile.inputStream().use { load(it) }
+        }
     }
 
     signingConfigs {
+        getByName("debug") {
+            if (ksPropsFile.exists()) {
+                storeFile = file(ksProps.getProperty("storeFile"))
+                storeType = ksProps.getProperty("storeType")
+                storePassword = ksProps.getProperty("storePassword")
+                keyAlias = ksProps.getProperty("keyAlias")
+                keyPassword = ksProps.getProperty("keyPassword")
+            }
+        }
         create("release") {
             val ks = System.getenv("KEYSTORE_PATH")
             if (ks != null && file(ks).exists()) {
