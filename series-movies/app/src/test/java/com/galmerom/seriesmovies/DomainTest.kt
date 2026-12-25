@@ -63,8 +63,9 @@ class DomainTest {
     @Test
     fun halfPointRatings() {
         assertEquals(19, Ratings.VALUES.size)
-        assertEquals(1.0, Ratings.VALUES.first(), 0.0)
-        assertEquals(10.0, Ratings.VALUES.last(), 0.0)
+        // Wheel order (079): 10 first, down to 1.
+        assertEquals(10.0, Ratings.VALUES.first(), 0.0)
+        assertEquals(1.0, Ratings.VALUES.last(), 0.0)
         assertTrue(Ratings.isValid(8.5))
         assertTrue(Ratings.isValid(9.5))
         assertFalse(Ratings.isValid(8.3))
@@ -176,10 +177,13 @@ class DomainTest {
             TitleSorting.defaultSortKey(updatedRecently),
         )
         assertEquals(5000, TitleSorting.defaultSortKey(noWatchDate))
+        // RECENT (079) groups by entry day (updatedAt), not watched month:
+        // tv_2 entered Jun 2026 first; tv_3/tv_1 share the epoch day, both
+        // unrated, so the later updatedAt (tv_3) comes first.
         val sorted = TitleSorting.sort(
             listOf(noWatchDate, updatedRecently, watchedRecently), SortMode.RECENT,
         )
-        assertEquals(listOf("tv_1", "tv_2", "tv_3"), sorted.map { it.tmdbKey })
+        assertEquals(listOf("tv_2", "tv_3", "tv_1"), sorted.map { it.tmdbKey })
     }
 
     @Test

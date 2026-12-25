@@ -466,6 +466,8 @@ fun RatingPicker(
     onRatingChange: (Double?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Wheel order is 10 down to 1 (079 section 2); in RTL the first item
+    // sits on the right, so an unrated wheel opens showing 10 on the right.
     val values = Ratings.VALUES
     val selectedIndex = values.indexOfFirst { it == rating }
     val listState = rememberLazyListState(

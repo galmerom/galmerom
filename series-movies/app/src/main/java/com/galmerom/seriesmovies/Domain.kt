@@ -1,8 +1,11 @@
 package com.galmerom.seriesmovies
 
 import java.net.URLEncoder
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -69,6 +72,26 @@ object TitleLists {
     fun countLabel(count: Int, tabType: TitleType): String = when (tabType) {
         TitleType.SERIES -> "$count סדרות"
         else -> "$count סרטים"
+    }
+
+    /**
+     * Items actually shown in a tab list (079 section 6): the status filter
+     * and the search query both narrow the list, and the header counter is
+     * the size of this list, never the unfiltered tab size.
+     */
+    fun visibleItems(
+        all: List<TitleItem>,
+        statusFilter: WatchStatus?,
+        query: String,
+    ): List<TitleItem> {
+        val q = query.trim()
+        return all.filter { item ->
+            (statusFilter == null || item.status == statusFilter) &&
+                (q.isBlank() ||
+                    item.displayTitle.contains(q, true) ||
+                    item.titleEn.contains(q, true) ||
+                    item.originalTitle.contains(q, true))
+        }
     }
 }
 
@@ -140,8 +163,12 @@ object Ratings {
     const val MAX = 10.0
     const val STEP = 0.5
 
-    /** All selectable values: 1, 1.5, ... 10 (SPEC 2ד decision 2). */
-    val VALUES: List<Double> = (2..20).map { it / 2.0 }
+    /**
+     * All selectable values in wheel order (079 section 2): 10, 9.5, ... 1.
+     * The app is RTL, so a LazyRow places the first item on the right: the
+     * wheel opens with 10 on the right, then 9.5, 9, ... toward the left.
+     */
+    val VALUES: List<Double> = (20 downTo 2).map { it / 2.0 }
 
     fun isValid(rating: Double?): Boolean =
         rating != null && rating in MIN..MAX && (rating * 2) == (rating * 2).roundToInt().toDouble()
@@ -158,6 +185,13 @@ object Ratings {
         rating == rating.roundToInt().toDouble() -> rating.roundToInt().toString()
         else -> rating.toString()
     }
+
+    /**
+     * TMDB score display (079 section 4): always exactly one decimal place,
+     * e.g. 8.618 -> "8.6", 8.0 -> "8.0", 7.25 -> "7.3". The user's own
+     * ratings keep using [format].
+     */
+    fun formatTmdb(value: Double): String = String.format(Locale.US, "%.1f", value)
 
     /** Season ratings are optional per season; invalid entries are dropped, never invented. */
     fun cleanSeasonRatings(raw: Map<Int, Double?>): Map<Int, Double> =
@@ -335,6 +369,8 @@ data class ActorRating(
     val profilePath: String? = null,
     val rating: Double? = null,
     val titles: List<ActorTitleRating> = emptyList(),
+    /** Actor-level note from the profile screen (079 section 4); per-title notes stay in [titles]. */
+    val note: String = "",
     val updatedAt: Long = 0,
 ) {
     val displayName: String get() = nameHe.ifBlank { nameEn }
@@ -421,9 +457,32 @@ object TitleSorting {
     fun defaultSortKey(item: TitleItem): Long =
         max(watchedAtMillis(item.watchedMonth, item.watchedYear) ?: Long.MIN_VALUE, item.updatedAt)
 
+    /**
+     * Entry calendar day as an epoch day in Asia/Jerusalem (079 section 5):
+     * the day of updatedAt, or of createdAt when updatedAt is 0. Null when
+     * both are 0 (such items sort last). The Jerusalem day, not UTC:
+     * 2026-12-17T23:24Z is already 18.12.2026 in Israel.
+     */
+    fun entryEpochDay(item: TitleItem): Long? {
+        val millis = when {
+            item.updatedAt > 0 -> item.updatedAt
+            item.createdAt > 0 -> item.createdAt
+            else -> return null
+        }
+        return Instant.ofEpochMilli(millis)
+            .atZone(ZoneId.of("Asia/Jerusalem"))
+            .toLocalDate()
+            .toEpochDay()
+    }
+
     fun sort(items: List<TitleItem>, mode: SortMode): List<TitleItem> = when (mode) {
+        // «הכי חדש למעלה» (079 section 5): newest entry day first; within a
+        // day, my rating descending (unrated last); then updatedAt, title.
         SortMode.RECENT -> items.sortedWith(
-            compareByDescending<TitleItem> { defaultSortKey(it) }
+            compareBy<TitleItem> { entryEpochDay(it) == null }
+                .thenByDescending { entryEpochDay(it) }
+                .thenBy { it.rating == null }
+                .thenByDescending { it.rating }
                 .thenByDescending { it.updatedAt }
                 .thenBy { it.displayTitle },
         )
@@ -735,16 +794,156 @@ object ActorLogic {
                 (item.cast.any { it.id == personId } || item.creators.any { it.id == personId })
         }
 
-    /** Find a supporting character by character name inside one title's full cast. */
+    /**
+     * Find a supporting character by character name inside one title's full
+     * cast (079 section 7). Plain case-insensitive substring on character
+     * and actor names, plus Hebrew<->English phonetic-skeleton matching so
+     * «ארמסטרונג» finds Armstrong and a Latin query finds a Hebrew name.
+     */
     fun findByCharacter(cast: List<CastMember>, query: String): List<CastMember> {
         val q = query.trim()
         if (q.isBlank()) return emptyList()
-        return cast.filter {
-            it.characterHe.contains(q, ignoreCase = true) ||
-                it.characterEn.contains(q, ignoreCase = true) ||
-                it.displayName.contains(q, ignoreCase = true)
+        return cast.filter { member ->
+            listOf(member.characterHe, member.characterEn, member.nameHe, member.nameEn)
+                .any { candidate -> nameMatches(candidate, q) }
         }
     }
+
+    private fun nameMatches(candidate: String, query: String): Boolean {
+        if (candidate.isBlank()) return false
+        if (candidate.contains(query, ignoreCase = true)) return true
+        // Skeleton matching only across scripts; same-script queries keep
+        // the plain substring behaviour (no short-skeleton false positives).
+        val crossScript = isHebrew(query) != isHebrew(candidate)
+        if (!crossScript) return false
+        val querySkeleton = phoneticSkeleton(query)
+        if (querySkeleton.length < 2) return false
+        return phoneticSkeleton(candidate).contains(querySkeleton)
+    }
+
+    private fun isHebrew(text: String): Boolean = text.any { it in '\u0590'..'\u05FF' }
+
+    /**
+     * Common consonant skeleton for Hebrew and Latin names (079 section 7):
+     * vowels, h/y and niqqud/punctuation are dropped, look-alike consonants
+     * share one letter (ב=v/b, פ=f/p, כ/ח/ק=c/k/q, ס/ש=s/sh, צ=z, ט/ת=t),
+     * and repeated letters collapse. «ארמסטרונג» and Armstrong both give
+     * "rmstrng".
+     */
+    fun phoneticSkeleton(text: String): String {
+        val cleaned = text.replace("צ׳", "כ").replace("צ'", "כ")
+        val out = StringBuilder()
+        for (ch in cleaned) {
+            val mapped = when (ch) {
+                'ב' -> 'b'; 'ג' -> 'g'; 'ד' -> 'd'; 'ז' -> 'z'
+                'ח', 'כ', 'ך', 'ק' -> 'k'
+                'ט', 'ת' -> 't'; 'ל' -> 'l'; 'מ', 'ם' -> 'm'
+                'נ', 'ן' -> 'n'; 'ס', 'ש' -> 's'; 'פ', 'ף' -> 'p'
+                'צ', 'ץ' -> 'z'; 'ר' -> 'r'
+                else -> when (ch.lowercaseChar()) {
+                    'b', 'v', 'w' -> 'b'
+                    'c', 'k', 'q' -> 'k'
+                    'd' -> 'd'; 'f', 'p' -> 'p'; 'g', 'j' -> 'g'
+                    'l' -> 'l'; 'm' -> 'm'; 'n' -> 'n'; 'r' -> 'r'
+                    's' -> 's'; 't' -> 't'; 'z' -> 'z'
+                    'x' -> 'k'
+                    else -> null // vowels, h, y, א/ה/ו/י/ע, niqqud, punctuation
+                }
+            }
+            if (mapped != null && (out.isEmpty() || out[out.length - 1] != mapped)) {
+                out.append(mapped)
+            }
+        }
+        return out.toString()
+    }
+
+    /**
+     * Merge the full server cast with the stored cast by id (079 section 7):
+     * server (billing) order first, no stored entry is dropped, and a
+     * non-blank character/profile/name from either side wins over a blank.
+     */
+    fun mergeCast(existing: List<CastMember>, server: List<CastMember>): List<CastMember> {
+        val existingById = existing.filter { it.id > 0 }.associateBy { it.id }
+        val merged = server.map { member ->
+            val stored = existingById[member.id]
+            if (stored == null) {
+                member
+            } else {
+                val (characterHe, characterEn) = characterFields(
+                    characterHe = member.characterHe.ifBlank { stored.characterHe },
+                    characterEn = member.characterEn.ifBlank { stored.characterEn },
+                    character = "",
+                    roleCharacter = "",
+                )
+                member.copy(
+                    nameHe = member.nameHe.ifBlank { stored.nameHe },
+                    nameEn = member.nameEn.ifBlank { stored.nameEn },
+                    profilePath = member.profilePath ?: stored.profilePath,
+                    characterHe = characterHe,
+                    characterEn = characterEn,
+                    roleHe = member.roleHe.ifBlank { stored.roleHe },
+                )
+            }
+        }
+        val serverIds = server.map { it.id }.filter { it > 0 }.toSet()
+        return merged + existing.filter { it.id <= 0 || it.id !in serverIds }
+    }
+
+    /**
+     * Robust character-field mapping (079 section 7): the server sends the
+     * character in `character` (or roles[0].character); Latin text belongs
+     * in characterEn, Hebrew text in characterHe. Returns (he, en).
+     */
+    fun characterFields(
+        characterHe: String,
+        characterEn: String,
+        character: String,
+        roleCharacter: String,
+    ): Pair<String, String> {
+        var he = characterHe.trim()
+        var en = characterEn.trim()
+        // A Latin value that landed in the Hebrew field moves over.
+        if (en.isBlank() && he.isNotBlank() && !isHebrew(he)) {
+            en = he
+            he = ""
+        }
+        val fallback = character.trim().ifBlank { roleCharacter.trim() }
+        if (fallback.isNotBlank()) {
+            if (isHebrew(fallback)) {
+                if (he.isBlank()) he = fallback
+            } else if (en.isBlank()) {
+                en = fallback
+            }
+        }
+        return he to en
+    }
+
+    /**
+     * Actor-profile save (079 section 4): edits only the overall rating and
+     * the actor-level note, keeping titles (with their per-title ratings
+     * and notes), names and profile path. Creates the document when the
+     * actor has none yet.
+     */
+    fun profileRatingSave(
+        existing: ActorRating?,
+        personId: Long,
+        name: String,
+        profilePath: String?,
+        rating: Double?,
+        note: String,
+        nowMillis: Long,
+    ): ActorRating = existing?.copy(
+        rating = rating,
+        note = note.trim(),
+        updatedAt = nowMillis,
+    ) ?: ActorRating(
+        personId = personId,
+        nameHe = name,
+        profilePath = profilePath,
+        rating = rating,
+        note = note.trim(),
+        updatedAt = nowMillis,
+    )
 }
 
 // ---------------------------------------------------------------- voice dictation parsing (6.3)

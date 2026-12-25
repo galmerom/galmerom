@@ -55,16 +55,22 @@ class ServerTmdbClient(
         return (0 until cast.length()).mapNotNull { i ->
             val o = cast.optJSONObject(i) ?: return@mapNotNull null
             val roles = o.optJSONArray("roles")?.optJSONObject(0)
+            // Server sends the character in `character` / roles[0].character;
+            // Latin goes to characterEn, Hebrew to characterHe (079 section 7).
+            val (characterHe, characterEn) = ActorLogic.characterFields(
+                characterHe = o.optString("characterHe"),
+                characterEn = o.optString("characterEn"),
+                character = o.optString("character"),
+                roleCharacter = roles?.optString("character") ?: "",
+            )
             CastMember(
                 id = o.optLong("id"),
                 nameHe = o.optString("nameHe").ifBlank { o.optString("name") },
                 nameEn = o.optString("nameEn").ifBlank { o.optString("original_name") },
                 profilePath = o.optString("profilePath").ifBlank { o.optString("profile_path") }
                     .ifBlank { null },
-                characterHe = o.optString("characterHe")
-                    .ifBlank { o.optString("character") }
-                    .ifBlank { roles?.optString("character") ?: "" },
-                characterEn = o.optString("characterEn"),
+                characterHe = characterHe,
+                characterEn = characterEn,
                 roleHe = o.optString("roleHe"),
             )
         }

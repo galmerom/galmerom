@@ -189,13 +189,7 @@ fun TitleListScreen(controller: AppController, preferences: AppPreferences, type
             it.status != WatchStatus.WANT
     }
     val query = controller.searchQuery.trim()
-    val filtered = all.filter { item ->
-        (statusFilter == null || item.status == statusFilter) &&
-            (query.isBlank() ||
-                item.displayTitle.contains(query, true) ||
-                item.titleEn.contains(query, true) ||
-                item.originalTitle.contains(query, true))
-    }
+    val filtered = TitleLists.visibleItems(all, statusFilter, query)
     val sorted = TitleSorting.sort(filtered, preferences.sortMode)
 
     // After deletion, settle on the next item without jumping (QA-30).
@@ -254,7 +248,7 @@ fun TitleListScreen(controller: AppController, preferences: AppPreferences, type
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                TitleLists.countLabel(all.size, type),
+                TitleLists.countLabel(sorted.size, type),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -971,7 +965,7 @@ fun RecommendationCard(
                     }
                     val meta = mutableListOf(recommendation.type.hebrew)
                     recommendation.year?.let { meta += it.toString() }
-                    recommendation.tmdbRating?.let { meta += "TMDB " + Ratings.format(it) }
+                    recommendation.tmdbRating?.let { meta += "TMDB " + Ratings.formatTmdb(it) }
                     TmdbTags.durationText(draft)?.let { meta += it }
                     Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
                     if (!recommendation.providersIL.isEmpty) {

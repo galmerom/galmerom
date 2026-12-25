@@ -813,6 +813,12 @@ fun WatchedDateDialog(
 @Composable
 fun ActorScreen(controller: AppController, screen: Screen.Actor) {
     val rating = controller.actorRatings.firstOrNull { it.personId == screen.personId }
+    var profileRating by remember(screen.personId, rating?.personId) {
+        mutableStateOf(rating?.rating)
+    }
+    var profileNote by remember(screen.personId, rating?.personId) {
+        mutableStateOf(rating?.note ?: "")
+    }
     val myTitles = ActorLogic.titlesOfPerson(screen.personId, controller.items)
     var more by remember(screen.personId) { mutableStateOf<List<TmdbSearchResult>>(emptyList()) }
     var moreError by remember { mutableStateOf<String?>(null) }
@@ -843,6 +849,31 @@ fun ActorScreen(controller: AppController, screen: Screen.Actor) {
                 Text(bidi(screen.name), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 rating?.rating?.let { RatingPill(it) }
             }
+        }
+        // Rate the actor directly on the profile (079 section 4).
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            RatingPicker(rating = profileRating, onRatingChange = { profileRating = it })
+            OutlinedTextField(
+                value = profileNote,
+                onValueChange = { profileNote = it },
+                label = { Text("+ הערה קצרה") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            PrimaryActionButton("שמור ציון לשחקן", onClick = {
+                controller.saveActorRating(
+                    ActorLogic.profileRatingSave(
+                        existing = rating,
+                        personId = screen.personId,
+                        name = screen.name,
+                        profilePath = screen.profilePath,
+                        rating = profileRating,
+                        note = profileNote,
+                        nowMillis = System.currentTimeMillis(),
+                    ),
+                )
+                controller.toast("הציון של " + screen.name + " נשמר")
+            })
         }
         if (rating != null && rating.titles.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -889,7 +920,7 @@ fun ActorScreen(controller: AppController, screen: Screen.Actor) {
                             listOfNotNull(
                                 result.type.hebrew,
                                 result.year?.toString(),
-                                result.tmdbRating?.let { "TMDB " + Ratings.format(it) },
+                                result.tmdbRating?.let { "TMDB " + Ratings.formatTmdb(it) },
                             ).joinToString(" · "),
                         )
                     }
@@ -920,22 +951,38 @@ fun RateActorsScreen(controller: AppController, tmdbKey: String) {
     var loadError by remember { mutableStateOf<String?>(null) }
     var characterQuery by remember { mutableStateOf("") }
     var showCharacterSearch by remember { mutableStateOf(false) }
+    // Full cast (079 section 7): imported titles already carry 8-10 main
+    // actors, so the full credits must be fetched even when cast is not
+    // empty, once per title in this session.
+    var fullCastFetched by remember(tmdbKey) { mutableStateOf(false) }
+    var fullCastLoading by remember(tmdbKey) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(tmdbKey) {
-        if (cast.isEmpty() && item.tmdbId > 0) {
+    fun fetchFullCast() {
+        if (item.tmdbId <= 0 || fullCastFetched || fullCastLoading) return
+        fullCastLoading = true
+        scope.launch {
             runCatching { controller.tmdb.credits(item.type, item.tmdbId) }
                 .onSuccess { loaded ->
-                    cast = loaded
-                    if (loaded.isNotEmpty()) {
-                        controller.saveItem(item.copy(cast = loaded), listOf("cast"))
+                    fullCastFetched = true
+                    val merged = ActorLogic.mergeCast(cast, loaded)
+                    cast = merged
+                    if (merged != item.cast) {
+                        controller.saveItem(item.copy(cast = merged), listOf("cast"))
                     }
                 }
                 .onFailure { error ->
-                    loadError = (error as? TmdbUnavailableException)?.message
-                        ?: ServerFunctionConfig.OFFLINE_MESSAGE_HE
+                    // Keep showing the stored cast; error only when empty.
+                    if (cast.isEmpty()) {
+                        loadError = (error as? TmdbUnavailableException)?.message
+                            ?: ServerFunctionConfig.OFFLINE_MESSAGE_HE
+                    }
                 }
+            fullCastLoading = false
         }
     }
+
+    LaunchedEffect(tmdbKey) { fetchFullCast() }
 
     val visibleCast = if (characterQuery.isBlank()) {
         cast
@@ -960,7 +1007,10 @@ fun RateActorsScreen(controller: AppController, tmdbKey: String) {
                     MaterialTheme.colorScheme.outline,
                     RoundedCornerShape(16.dp),
                 )
-                .clickable { showCharacterSearch = !showCharacterSearch }
+                .clickable {
+                    showCharacterSearch = !showCharacterSearch
+                    if (showCharacterSearch) fetchFullCast()
+                }
                 .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -1057,6 +1107,7 @@ private fun ActorRatingRow(controller: AppController, item: TitleItem, member: C
                         profilePath = member.profilePath,
                         rating = rating ?: existing?.rating,
                         titles = titles,
+                        note = existing?.note ?: "",
                         updatedAt = now,
                     ),
                 )

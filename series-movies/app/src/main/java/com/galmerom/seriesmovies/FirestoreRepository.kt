@@ -569,6 +569,7 @@ private fun ActorRating.toMap(): Map<String, Any?> = mapOf(
     "nameEn" to nameEn,
     "profilePath" to profilePath,
     "rating" to rating,
+    "note" to note,
     "titles" to titles.map {
         mapOf(
             "tmdbKey" to it.tmdbKey,
@@ -594,6 +595,7 @@ private fun DocumentSnapshot.toActorRating(): ActorRating {
         nameEn = getString("nameEn") ?: "",
         profilePath = getString("profilePath"),
         rating = doubleOrNull("rating"),
+        note = getString("note") ?: "",
         titles = titlesRaw.map { m ->
             ActorTitleRating(
                 tmdbKey = m["tmdbKey"] as? String ?: "",
