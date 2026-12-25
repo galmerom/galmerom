@@ -64,6 +64,92 @@ jobs:
       - name: Unit tests and debug APK
         run: ./gradlew testDebugUnitTest assembleDebug --stacktrace --no-daemon
 
+      - name: Verify APK signing certificate
+        working-directory: .
+        env:
+          KS_PROPS: karmiel-now/app/keystore.properties
+          APK_PATH: karmiel-now/app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          python3 - <<'PY'
+          import glob, os, re, shutil, subprocess, sys
+
+          def fail(msg):
+              print("::error::APK signing check failed: " + msg)
+              sys.exit(1)
+
+          def norm(fp):
+              return fp.replace(":", "").strip().lower()
+
+          props_path = os.environ.get("KS_PROPS", "")
+          apk = os.environ.get("APK_PATH", "")
+          ks_direct = os.environ.get("KS_FILE", "")
+
+          if not os.path.isfile(apk):
+              fail("APK not found at " + apk)
+
+          props = {}
+          if props_path:
+              if not os.path.isfile(props_path):
+                  fail("keystore.properties is missing at " + props_path)
+              with open(props_path, encoding="utf-8") as f:
+                  for line in f:
+                      line = line.strip()
+                      if not line or line.startswith(("#", "!")) or "=" not in line:
+                          continue
+                      k, v = line.split("=", 1)
+                      props[k.strip()] = v.strip()
+              store = props.get("storeFile", "")
+              if not store:
+                  fail("keystore.properties does not define storeFile")
+              ks = store if os.path.isabs(store) else os.path.join(os.path.dirname(os.path.abspath(props_path)), store)
+              alias = props.get("keyAlias", "")
+              store_type = props.get("storeType", "")
+              os.environ["KS_VERIFY_STOREPASS"] = props.get("storePassword", "")
+          else:
+              ks = ks_direct
+              alias = os.environ.get("KEY_ALIAS", "")
+              store_type = ""
+
+          if not ks or not os.path.isfile(ks) or os.path.getsize(ks) == 0:
+              fail("stable keystore file is missing" + (" at " + ks if ks else ""))
+
+          cmd = ["keytool", "-list", "-v", "-keystore", ks, "-storepass:env", "KS_VERIFY_STOREPASS"]
+          if store_type:
+              cmd += ["-storetype", store_type]
+          if alias:
+              cmd += ["-alias", alias]
+          r = subprocess.run(cmd, capture_output=True, text=True)
+          m = re.search(r"SHA256:\s*([0-9A-Fa-f:]{64,95})", r.stdout)
+          if r.returncode != 0 or not m:
+              fail("could not read the SHA-256 certificate fingerprint from the stable keystore")
+          expected = norm(m.group(1))
+
+          actual = None
+          source = "keytool -printcert -jarfile"
+          kt = subprocess.run(["keytool", "-printcert", "-jarfile", apk], capture_output=True, text=True)
+          m2 = re.search(r"SHA256:\s*([0-9A-Fa-f:]{64,95})", kt.stdout)
+          if m2:
+              actual = norm(m2.group(1))
+          else:
+              # These APKs are signed with APK Signature Scheme v2 only, which keytool -printcert -jarfile cannot read.
+              apksigner = shutil.which("apksigner")
+              if not apksigner:
+                  sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or ""
+                  found = sorted(glob.glob(os.path.join(sdk, "build-tools", "*", "apksigner")))
+                  apksigner = found[-1] if found else None
+              if not apksigner:
+                  fail("could not read the APK certificate (no v1 JAR signature, and apksigner is unavailable)")
+              ar = subprocess.run([apksigner, "verify", "--print-certs", apk], capture_output=True, text=True)
+              m3 = re.search(r"certificate SHA-256 digest:\s*([0-9A-Fa-f]{64})", ar.stdout)
+              if not m3:
+                  fail("could not read the APK signing certificate SHA-256")
+              actual = norm(m3.group(1))
+              source = "apksigner"
+
+          if actual != expected:
+              fail("APK certificate SHA-256 " + actual + " does not match the stable keystore SHA-256 " + expected + ". Not publishing.")
+          print("APK signing certificate matches the stable keystore (SHA-256 " + expected + ", read via " + source + ").")
+          PY
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
