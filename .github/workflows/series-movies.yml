@@ -1,0 +1,89 @@
+name: Series Movies
+
+on:
+  push:
+    paths:
+      - "series-movies/**"
+      - ".github/workflows/series-movies.yml"
+  pull_request:
+    paths:
+      - "series-movies/**"
+      - ".github/workflows/series-movies.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.event_name == 'push' && 'series-movies-latest-release' || format('series-movies-pr-{0}', github.ref) }}
+  cancel-in-progress: false
+
+jobs:
+  assemble-debug:
+    name: Test and assemble debug APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: series-movies
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Stable signing key
+        working-directory: .
+        run: |
+          set -euo pipefail
+          dest_key="series-movies/app/bot-bekalut-debug.keystore"
+          dest_props="series-movies/app/keystore.properties"
+          if [[ -f "$dest_key" && -f "$dest_props" ]]; then
+            exit 0
+          fi
+          git fetch --depth=1 origin main || true
+          git show origin/main:bot-bekalut/app/bot-bekalut-debug.keystore > "$dest_key"
+          git show origin/main:bot-bekalut/app/keystore.properties > "$dest_props"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Unit tests and debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace --no-daemon
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: series-movies-debug-apk
+          path: series-movies/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: series-movies
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "${RUNNER_TEMP}/series-movies.apk"
+          NOTES="Debug APK from ${GITHUB_SHA}."
+          if gh release view series-movies-latest >/dev/null 2>&1; then
+            gh release upload series-movies-latest "${RUNNER_TEMP}/series-movies.apk" --clobber
+            gh release edit series-movies-latest \
+              --prerelease \
+              --title "Series Movies latest debug" \
+              --notes "${NOTES}"
+          else
+            gh api --method DELETE "repos/${GH_REPO}/git/refs/tags/series-movies-latest" >/dev/null 2>&1 || true
+            gh release create series-movies-latest "${RUNNER_TEMP}/series-movies.apk" \
+              --prerelease \
+              --target "${GITHUB_SHA}" \
+              --title "Series Movies latest debug" \
+              --notes "${NOTES}"
+          fi

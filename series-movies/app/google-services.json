@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "434050175479",
+    "project_id": "series-movies-gal",
+    "storage_bucket": "series-movies-gal.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:434050175479:android:ed30b51f34cd24be195ef2",
+        "android_client_info": {
+          "package_name": "com.galmerom.seriesmovies"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBCXXeFh9zJGi6POFO-YBwY_Xy3SqbyC6o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

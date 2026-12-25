@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Poster downloaded to the cache for WhatsApp sharing (SPEC 6.9). -->
+    <cache-path name="shared_posters" path="shared_posters/" />
+</paths>
