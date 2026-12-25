@@ -21,10 +21,26 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -37,10 +53,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -140,129 +159,154 @@ fun TitleDetailsScreen(controller: AppController, screen: Screen.Details) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            PosterImage(
-                posterPath = item.posterPath,
-                title = item.displayTitle,
-                modifier = Modifier.size(width = 132.dp, height = 198.dp),
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        // Dark navy header (mockup 02): poster, title, meta, status pill.
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = StatusColors.navyHeader),
+            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text(
-                    bidi(item.displayTitle),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
+                PosterImage(
+                    posterPath = item.posterPath,
+                    title = item.displayTitle,
+                    modifier = Modifier.size(width = 110.dp, height = 165.dp),
                 )
-                val english = item.titleEn.ifBlank { item.originalTitle }
-                if (english.isNotBlank() && english != item.displayTitle) {
-                    Text(bidi(english), style = MaterialTheme.typography.bodyLarge)
-                }
-                val meta = mutableListOf(item.type.hebrew)
-                item.year?.let { y ->
-                    meta += if (item.yearEnd != null && item.yearEnd != y) {
-                        "$y–${item.yearEnd}"
-                    } else {
-                        y.toString()
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        bidi(item.displayTitle),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                    val english = item.titleEn.ifBlank { item.originalTitle }
+                    if (english.isNotBlank() && english != item.displayTitle) {
+                        Text(
+                            bidi(english),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White.copy(alpha = 0.85f),
+                        )
+                    }
+                    val meta = mutableListOf(item.type.hebrew)
+                    item.year?.let { y ->
+                        meta += if (item.yearEnd != null && item.yearEnd != y) {
+                            "$y–${item.yearEnd}"
+                        } else {
+                            y.toString()
+                        }
+                    }
+                    if (item.genres.isNotEmpty()) meta += item.genres.joinToString(", ")
+                    Text(
+                        meta.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White.copy(alpha = 0.85f),
+                    )
+                    TagRow(titleTags(item))
+                    TmdbTags.durationText(item)?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White.copy(alpha = 0.85f),
+                        )
+                    }
+                    if (item.hasNewSeasonTag) {
+                        SecondaryActionButton("ראיתי שיוצאת עונה חדשה", onClick = {
+                            update(
+                                item.copy(
+                                    newSeasonAvailable = item.newSeasonAvailable?.copy(seen = true),
+                                ),
+                                listOf("newSeasonAvailable"),
+                            )
+                        })
                     }
                 }
-                if (item.genres.isNotEmpty()) meta += item.genres.joinToString(", ")
-                Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
-                TagRow(titleTags(item))
-                TmdbTags.durationText(item)?.let {
-                    Text(it, style = MaterialTheme.typography.bodyLarge)
-                }
-                if (item.hasNewSeasonTag) {
-                    SecondaryActionButton("ראיתי שיוצאת עונה חדשה", onClick = {
-                        update(
-                            item.copy(
-                                newSeasonAvailable = item.newSeasonAvailable?.copy(seen = true),
-                            ),
-                            listOf("newSeasonAvailable"),
-                        )
-                    })
-                }
             }
         }
 
-        RatingPicker(
-            rating = item.rating,
-            onRatingChange = { update(item.copy(rating = it), listOf("rating")) },
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("חודש ושנת צפייה:", fontWeight = FontWeight.Bold)
-            SecondaryActionButton(
-                HebrewDates.monthYear(item.watchedMonth, item.watchedYear) ?: "לא נרשם — לחץ להוספה",
-                onClick = { showWatchedDate = true },
+        // Rating + watch date tiles in one white card (mockup 02, fix 8).
+        SectionCard {
+            RatingPicker(
+                rating = item.rating,
+                onRatingChange = { update(item.copy(rating = it), listOf("rating")) },
             )
-        }
-
-        SectionTitle("סטטוס")
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            statusesFor(item.type).forEach { status ->
-                FilterChip(
-                    selected = item.status == status,
-                    onClick = {
-                        val now = LocalDate.now()
-                        update(
-                            item.copy(
-                                status = status,
-                                watchedMonth = if (status == WatchStatus.WATCHED) {
-                                    item.watchedMonth ?: now.monthValue
-                                } else {
-                                    item.watchedMonth
-                                },
-                                watchedYear = if (status == WatchStatus.WATCHED) {
-                                    item.watchedYear ?: now.year
-                                } else {
-                                    item.watchedYear
-                                },
-                                droppedAt = if (status == WatchStatus.DROPPED) {
-                                    System.currentTimeMillis()
-                                } else {
-                                    item.droppedAt
-                                },
-                            ),
-                            listOf("status"),
-                        )
-                    },
-                    label = { Text(status.hebrew) },
-                )
-            }
-        }
-
-        if (item.type == TitleType.SERIES) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    progressText(item)?.let { "הגעתי ל$it" } ?: "עוד לא רשמתי לאיזו עונה הגעתי",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f),
+                Icon(
+                    Icons.Filled.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
-                SecondaryActionButton("עדכון", onClick = { showSeasonUpdate = true })
+                Text("צפיתי ב:", fontWeight = FontWeight.Bold)
+                SecondaryActionButton(
+                    HebrewDates.monthYear(item.watchedMonth, item.watchedYear)
+                        ?: "לא נרשם — לחץ להוספה",
+                    onClick = { showWatchedDate = true },
+                )
             }
         }
 
-        // + שרון toggle and «דעת שרון» (6.6)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
+        SectionCard(title = "סטטוס והתקדמות") {
+            StatusDropdown(
+                current = item.status,
+                options = statusesFor(item.type),
+                onSelect = { status ->
+                    val now = LocalDate.now()
+                    update(
+                        item.copy(
+                            status = status,
+                            watchedMonth = if (status == WatchStatus.WATCHED) {
+                                item.watchedMonth ?: now.monthValue
+                            } else {
+                                item.watchedMonth
+                            },
+                            watchedYear = if (status == WatchStatus.WATCHED) {
+                                item.watchedYear ?: now.year
+                            } else {
+                                item.watchedYear
+                            },
+                            droppedAt = if (status == WatchStatus.DROPPED) {
+                                System.currentTimeMillis()
+                            } else {
+                                item.droppedAt
+                            },
+                        ),
+                        listOf("status"),
+                    )
+                },
+            )
+            if (item.type == TitleType.SERIES) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        progressText(item)?.let { "הגעתי ל$it" }
+                            ?: "עוד לא רשמתי לאיזו עונה הגעתי",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SecondaryActionButton("עדכון", onClick = { showSeasonUpdate = true })
+                }
+            }
+            // Compact «+ שרון» toggle (mockup 02).
+            SoftChip(
                 selected = item.watchedWithSharon,
+                label = if (item.watchedWithSharon) "עם שרון" else "+ שרון",
+                icon = if (item.watchedWithSharon) Icons.Filled.Check else null,
                 onClick = {
                     update(
                         item.copy(watchedWithSharon = !item.watchedWithSharon),
                         listOf("watchedWithSharon"),
                     )
                 },
-                label = { Text(if (item.watchedWithSharon) "✓ עם שרון" else "+ שרון") },
             )
             if (item.watchedWithSharon) {
                 Row(
@@ -366,14 +410,12 @@ fun TitleDetailsScreen(controller: AppController, screen: Screen.Details) {
         }
 
         if (item.overviewHe.isNotBlank()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SectionTitle("תקציר")
+            SectionCard(title = "תקציר") {
                 Text(item.overviewHe, style = MaterialTheme.typography.bodyLarge)
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionTitle("איפה לצפות בישראל")
+        SectionCard(title = "איפה לצפות בישראל") {
             if (item.providersIL.isEmpty) {
                 Text("לא נמצא מידע על צפייה בישראל")
             } else {
@@ -383,11 +425,11 @@ fun TitleDetailsScreen(controller: AppController, screen: Screen.Details) {
         }
 
         // Cast strip + «איפה ראיתי אותו?!» (6.10)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("שחקנים ובמאי")
+                SectionTitle("שחקנים")
                 Box(modifier = Modifier.weight(1f))
-                SecondaryActionButton("דרג שחקנים", onClick = {
+                PrimaryActionButton("דרג שחקנים", onClick = {
                     controller.navigate(Screen.RateActors(item.tmdbKey))
                 })
             }
@@ -452,6 +494,11 @@ fun TitleDetailsScreen(controller: AppController, screen: Screen.Details) {
                 },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Icon(
+                    Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
                 Text(
                     "מתרבותי על הסדרה",
                     style = MaterialTheme.typography.titleMedium,
@@ -461,7 +508,14 @@ fun TitleDetailsScreen(controller: AppController, screen: Screen.Details) {
                 if (threads.any { it.status == "answered" && !it.read }) {
                     TagRow(listOf("תשובה חדשה" to StatusColors.newBadge))
                 }
-                Text(if (tarbutiExpanded) "▲" else "▼")
+                Icon(
+                    if (tarbutiExpanded) {
+                        Icons.Filled.KeyboardArrowUp
+                    } else {
+                        Icons.Filled.KeyboardArrowDown
+                    },
+                    contentDescription = if (tarbutiExpanded) "סגור" else "פתח",
+                )
             }
             if (tarbutiExpanded) {
                 SecondaryActionButton("תזכיר לי מה היה", onClick = {
@@ -517,7 +571,7 @@ fun TitleDetailsScreen(controller: AppController, screen: Screen.Details) {
                         )
                         if (thread.question.isNotBlank()) Text(thread.question)
                         if (thread.status == "answered" && thread.answerHe.isNotBlank()) {
-                            ReasonBox(thread.answerHe, title = "✦ תשובת תרבותי")
+                            ReasonBox(thread.answerHe, title = "תשובת תרבותי")
                         } else {
                             Text("ממתין לתשובה מתרבותי…")
                         }
@@ -536,10 +590,10 @@ fun TitleDetailsScreen(controller: AppController, screen: Screen.Details) {
             )
             SecondaryActionButton("מורידים", onClick = { openMoridim(context, item) })
         }
-        PrimaryActionButton(
+        WhatsappButton(
             "שתף המלצה לווטסאפ",
             onClick = { showShare = true },
-            modifier = Modifier.fillMaxWidth().height(54.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
         SecondaryActionButton("מחיקת הכותר", onClick = { showDelete = true })
         Box(modifier = Modifier.navigationBarsPadding())
@@ -662,10 +716,11 @@ fun SeasonUpdateDialog(
                     singleLine = true,
                 )
             }
-            FilterChip(
+            SoftChip(
                 selected = completed,
+                label = "העונה הושלמה",
+                icon = if (completed) Icons.Filled.Check else null,
                 onClick = { completed = !completed },
-                label = { Text("העונה הושלמה") },
             )
             Text("ציון לעונה הזאת (אופציונלי, אפשר להשאיר ריק)", fontWeight = FontWeight.Bold)
             RatingPicker(rating = seasonRating, onRatingChange = { seasonRating = it })
@@ -694,16 +749,47 @@ fun WatchedDateDialog(
             modifier = Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                HebrewDates.MONTHS.forEachIndexed { index, name ->
-                    FilterChip(
-                        selected = month == index + 1,
-                        onClick = { month = index + 1 },
-                        label = { Text(name) },
-                    )
+            var monthMenuOpen by remember { mutableStateOf(false) }
+            Box {
+                Surface(
+                    modifier = Modifier.clip(RoundedCornerShape(14.dp))
+                        .clickable { monthMenuOpen = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.CalendarMonth, contentDescription = null)
+                        Text(
+                            HebrewDates.MONTHS[month - 1],
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "בחירת חודש")
+                    }
+                }
+                DropdownMenu(
+                    expanded = monthMenuOpen,
+                    onDismissRequest = { monthMenuOpen = false },
+                ) {
+                    HebrewDates.MONTHS.forEachIndexed { index, name ->
+                        DropdownMenuItem(
+                            text = { Text(name, maxLines = 1, softWrap = false) },
+                            leadingIcon = if (month == index + 1) {
+                                { Icon(Icons.Filled.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                month = index + 1
+                                monthMenuOpen = false
+                            },
+                        )
+                    }
                 }
             }
             Row(
@@ -711,7 +797,11 @@ fun WatchedDateDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SecondaryActionButton("−", onClick = { year -= 1 })
-                Text(year.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    year.toString(),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
                 SecondaryActionButton("+", onClick = { year += 1 })
             }
         }
@@ -751,9 +841,7 @@ fun ActorScreen(controller: AppController, screen: Screen.Actor) {
             ProfileImage(screen.profilePath ?: rating?.profilePath, screen.name, Modifier.size(96.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(bidi(screen.name), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                rating?.rating?.let {
-                    Text("הציון שלי: " + Ratings.format(it) + " ★", style = MaterialTheme.typography.titleMedium)
-                }
+                rating?.rating?.let { RatingPill(it) }
             }
         }
         if (rating != null && rating.titles.isNotEmpty()) {
@@ -763,7 +851,7 @@ fun ActorScreen(controller: AppController, screen: Screen.Actor) {
                     Text(
                         buildString {
                             append(titleRating.titleHe)
-                            titleRating.rating?.let { append(" — ").append(Ratings.format(it)).append(" ★") }
+                            titleRating.rating?.let { append(" — ").append(Ratings.format(it)) }
                             if (titleRating.note.isNotBlank()) append(": ").append(titleRating.note)
                         },
                         style = MaterialTheme.typography.bodyLarge,
@@ -865,10 +953,23 @@ fun RateActorsScreen(controller: AppController, tmdbKey: String) {
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
-        SecondaryActionButton(
-            if (showCharacterSearch) "סגור חיפוש דמות" else "+ חפש דמות משנה",
-            onClick = { showCharacterSearch = !showCharacterSearch },
-        )
+        Box(
+            modifier = Modifier.fillMaxWidth()
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outline,
+                    RoundedCornerShape(16.dp),
+                )
+                .clickable { showCharacterSearch = !showCharacterSearch }
+                .padding(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                if (showCharacterSearch) "סגור חיפוש דמות" else "+ חפש דמות משנה",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         if (showCharacterSearch) {
             OutlinedTextField(
                 value = characterQuery,
@@ -924,13 +1025,14 @@ private fun ActorRatingRow(controller: AppController, item: TitleItem, member: C
                     if (previous != null) {
                         TagRow(listOf(ActorLogic.badgeText(previous) to StatusColors.newSeason))
                     }
+                    RatingPill(rating)
                 }
             }
             RatingPicker(rating = rating, onRatingChange = { rating = it })
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = { Text("הערה קצרה (אופציונלי)") },
+                label = { Text("+ הערה קצרה") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
@@ -977,7 +1079,7 @@ fun MyActorsScreen(controller: AppController) {
         if (actors.isEmpty()) {
             EmptyMessage("עוד לא דירגת שחקנים. פתח כותר ולחץ על «דרג שחקנים».")
         }
-        actors.forEach { actor ->
+        actors.forEachIndexed { index, actor ->
             val myTitles = ActorLogic.titlesOfPerson(actor.personId, controller.items)
             val seriesCount = myTitles.count { it.type == TitleType.SERIES }
             val movieCount = myTitles.count { it.type != TitleType.SERIES }
@@ -993,6 +1095,12 @@ fun MyActorsScreen(controller: AppController) {
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Text(
+                        (index + 1).toString(),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusColors.starAmber,
+                    )
                     ProfileImage(actor.profilePath, actor.displayName, Modifier.size(72.dp))
                     Column(
                         modifier = Modifier.weight(1f),
@@ -1002,7 +1110,7 @@ fun MyActorsScreen(controller: AppController) {
                         val best = actor.rating
                             ?: actor.titles.mapNotNull { it.rating }.maxOrNull()
                         if (best != null) {
-                            Text("הציון שלי: " + Ratings.format(best) + " ★")
+                            RatingPill(best)
                         }
                         val counts = mutableListOf<String>()
                         if (seriesCount > 0) counts += "$seriesCount סדרות"
@@ -1021,7 +1129,6 @@ fun MyActorsScreen(controller: AppController) {
 
 // ---------------------------------------------------------------- stats (6.13)
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreen(controller: AppController) {
     val context = LocalContext.current
@@ -1031,36 +1138,40 @@ fun StatsScreen(controller: AppController) {
     val (seriesThisYear, moviesThisYear) = Statistics.watchedInYear(controller.items, year)
     val recommenders = Statistics.recommenderReliability(controller.items)
     val dropped = Statistics.dropped(controller.items)
+    val thisYear = LocalDate.now().year
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("הטופ שלי")
-                Box(modifier = Modifier.weight(1f))
-                FilterChip(
-                    selected = topCount == 5,
-                    onClick = { topCount = 5 },
-                    label = { Text("טופ 5") },
+        // «הטופ שלי בכל הזמנים» white card, segmented top 5/10 (mockup 07).
+        SectionCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    Icons.Filled.EmojiEvents,
+                    contentDescription = null,
+                    tint = StatusColors.starAmber,
                 )
-                FilterChip(
-                    selected = topCount == 10,
-                    onClick = { topCount = 10 },
-                    label = { Text("טופ 10") },
+                SectionTitle("הטופ שלי בכל הזמנים")
+                Box(modifier = Modifier.weight(1f))
+                SegmentedControl(
+                    labels = listOf("טופ 5", "טופ 10"),
+                    selectedIndex = if (topCount == 5) 0 else 1,
+                    onSelect = { topCount = if (it == 0) 5 else 10 },
                 )
             }
             if (top.isEmpty()) {
-                Text("עוד אין כותרים עם ציון.")
+                EmptyMessage("עוד אין כותרים עם ציון.")
             }
             top.forEachIndexed { index, item ->
                 Row(
                     modifier = Modifier.fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
                         .clickable { controller.openDetails(item) }
-                        .padding(10.dp),
+                        .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1068,61 +1179,201 @@ fun StatsScreen(controller: AppController) {
                         (index + 1).toString(),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
+                        color = StatusColors.starAmber,
                     )
-                    PosterImage(item.posterPath, item.displayTitle, Modifier.size(width = 48.dp, height = 72.dp))
-                    Text(bidi(item.displayTitle), modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                    Text(Ratings.format(item.rating) + " ★", style = MaterialTheme.typography.titleMedium)
+                    PosterImage(
+                        item.posterPath,
+                        item.displayTitle,
+                        Modifier.size(width = 44.dp, height = 66.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            bidi(item.displayTitle),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            item.type.hebrew,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RatingPill(item.rating)
                 }
             }
             if (top.isNotEmpty()) {
-                PrimaryActionButton("שתף את הטופ שלי", onClick = {
-                    shareTextToWhatsapp(context, WhatsappShare.topText(top), "שתף את הטופ שלי")
-                })
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle("כמה ראיתי השנה")
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SecondaryActionButton("−", onClick = { year -= 1 })
-                Text(year.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                SecondaryActionButton("+", onClick = { year += 1 })
-            }
-            Text(
-                "$seriesThisYear סדרות · $moviesThisYear סרטים",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle("אמינות ממליצים")
-            if (recommenders.isEmpty()) {
-                Text("עוד אין נתונים על ממליצים.")
-            }
-            recommenders.forEach { stats ->
-                Text(
-                    buildString {
-                        append(stats.name).append(": ").append(stats.count).append(" כותרים")
-                        stats.averageRating?.let {
-                            append(" · ממוצע הציונים שלי ")
-                                .append(Ratings.format(Ratings.snap(it)))
-                        }
+                WhatsappButton(
+                    "שתף את הטופ שלי",
+                    onClick = {
+                        shareTextToWhatsapp(context, WhatsappShare.topText(top), "שתף את הטופ שלי")
                     },
-                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle("פרשתי")
+        // «כמה ראיתי השנה»: year segmented/stepper + light-blue tiles.
+        SectionCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    Icons.Filled.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                SectionTitle("כמה ראיתי השנה")
+                Box(modifier = Modifier.weight(1f))
+                SegmentedControl(
+                    labels = listOf(thisYear.toString(), (thisYear - 1).toString()),
+                    selectedIndex = if (year == thisYear) 0 else 1,
+                    onSelect = { year = if (it == 0) thisYear else thisYear - 1 },
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SecondaryActionButton("שנה קודמת", onClick = { year -= 1 })
+                Text(
+                    year.toString(),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                )
+                SecondaryActionButton("שנה הבאה", onClick = { year += 1 })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            seriesThisYear.toString(),
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text("סדרות", style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            moviesThisYear.toString(),
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text("סרטים", style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        }
+
+        // «אמינות ממליצים»: avatar circle, name, count, average pill.
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("אמינות ממליצים")
+                Box(modifier = Modifier.weight(1f))
+                Text(
+                    "לפי ממוצע",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (recommenders.isEmpty()) {
+                EmptyMessage("עוד אין נתונים על ממליצים.")
+            }
+            recommenders.forEach { stats ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier.size(44.dp).clip(
+                            androidx.compose.foundation.shape.CircleShape,
+                        ).background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            stats.name.firstOrNull()?.toString() ?: "?",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stats.name, fontWeight = FontWeight.Bold)
+                        Text(
+                            stats.count.toString() + " כותרים",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    stats.averageRating?.let { RatingPill(Ratings.snap(it)) }
+                }
+            }
+        }
+
+        // «פרשתי»: compact rows with status tag.
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("פרשתי")
+                Box(modifier = Modifier.weight(1f))
+                if (dropped.isNotEmpty()) {
+                    Text(
+                        dropped.size.toString() + " כותרים",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             if (dropped.isEmpty()) {
-                Text("לא פרשת מאף כותר.")
+                EmptyMessage("לא פרשת מאף כותר.")
             }
             dropped.forEach { item ->
-                TitleCard(item = item, onClick = { controller.openDetails(item) })
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { controller.openDetails(item) }
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TagRow(listOf("פרשתי" to StatusColors.dropped))
+                    Text(
+                        bidi(item.displayTitle),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!item.dropReason.isNullOrBlank()) {
+                        Text(
+                            item.dropReason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
 
@@ -1144,34 +1395,89 @@ fun ReturningScreen(controller: AppController) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Text(
+            "סדרות שראית ועדיין רצות, עם תאריך העונה הבאה מ־TMDB",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (returning.isEmpty()) {
             EmptyMessage("אין סדרות עם תאריך עלייה מתוכנן לעונה הבאה.")
         }
         returning.forEach { item ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                TitleCard(item = item, onClick = { controller.openDetails(item) })
-                val airDate = item.nextSeasonAirDate ?: ""
-                Text(
-                    buildString {
-                        item.nextSeasonNumber?.let { append("עונה ").append(it).append(" · ") }
-                        append(ReturningSoon.monthYearHe(airDate))
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                SecondaryActionButton("תזכיר לי מה היה", onClick = {
-                    controller.createThread(
-                        TarbutiThread(
-                            tmdbKey = item.tmdbKey,
-                            kind = "recap",
-                            season = item.season,
-                            question = "תזכיר לי מה היה בעונה הקודמת, כולל הדמויות והיחסים ביניהן, בלי ספוילרים.",
-                            status = "requested",
-                            createdAt = System.currentTimeMillis(),
-                        ),
-                        "הבקשה נשלחה לתרבותי, התשובה תופיע בפרטי הסדרה",
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    PosterImage(
+                        posterPath = item.posterPath,
+                        title = item.displayTitle,
+                        modifier = Modifier.size(width = 84.dp, height = 126.dp),
+                        onClick = { controller.openDetails(item) },
                     )
-                })
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            bidi(item.displayTitle),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        item.nextSeasonNumber?.let {
+                            Text(
+                                "עונה " + it,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        val airDate = item.nextSeasonAirDate ?: ""
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Filled.CalendarMonth,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    ReturningSoon.monthYearHe(airDate),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        SecondaryActionButton("תזכיר לי מה היה", onClick = {
+                            controller.createThread(
+                                TarbutiThread(
+                                    tmdbKey = item.tmdbKey,
+                                    kind = "recap",
+                                    season = item.season,
+                                    question = "תזכיר לי מה היה בעונה הקודמת, כולל הדמויות והיחסים ביניהן, בלי ספוילרים.",
+                                    status = "requested",
+                                    createdAt = System.currentTimeMillis(),
+                                ),
+                                "הבקשה נשלחה לתרבותי, התשובה תופיע בפרטי הסדרה",
+                            )
+                        })
+                    }
+                }
             }
         }
         Box(modifier = Modifier.navigationBarsPadding())

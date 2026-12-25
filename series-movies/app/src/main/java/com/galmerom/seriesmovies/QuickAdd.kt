@@ -25,8 +25,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -208,7 +212,13 @@ fun QuickAddScreen(controller: AppController, screen: Screen.QuickAdd) {
                 modifier = Modifier.weight(1f),
                 singleLine = true,
             )
-            PrimaryActionButton("🎤 הכתבה", onClick = { startVoice() })
+            Button(
+                onClick = { startVoice() },
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Icon(Icons.Filled.Mic, contentDescription = null)
+                Text(" הכתבה", maxLines = 1, softWrap = false)
+            }
         }
         voiceMessage?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
         if (micDenied) {
@@ -277,7 +287,7 @@ fun QuickAddScreen(controller: AppController, screen: Screen.QuickAdd) {
                     SecondaryActionButton("פתח", onClick = { controller.openDetails(already) })
                 } else {
                     SecondaryActionButton(
-                        if (selected?.tmdbKey == result.tmdbKey) "נבחר ✓" else "בחר",
+                        if (selected?.tmdbKey == result.tmdbKey) "נבחר" else "בחר",
                         onClick = { selected = result },
                     )
                 }
@@ -298,39 +308,33 @@ fun QuickAddScreen(controller: AppController, screen: Screen.QuickAdd) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
+                    SoftChip(
                         selected = manualType == TitleType.SERIES,
+                        label = "סדרה",
                         onClick = { manualType = TitleType.SERIES },
-                        label = { Text("סדרה") },
                     )
-                    FilterChip(
+                    SoftChip(
                         selected = manualType == TitleType.MOVIE,
+                        label = "סרט",
                         onClick = { manualType = TitleType.MOVIE },
-                        label = { Text("סרט") },
                     )
                 }
             }
         }
 
         if (selected != null || showManual) {
+            SectionCard {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 SectionTitle(
                     "פרטי ההוספה — " +
                         (selected?.displayTitle ?: manualTitle.ifBlank { "כותר חדש" }),
                 )
                 Text("סטטוס", fontWeight = FontWeight.Bold)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    statusesFor(selected?.type ?: manualType).forEach { option ->
-                        FilterChip(
-                            selected = status == option,
-                            onClick = { status = option },
-                            label = { Text(option.hebrew) },
-                        )
-                    }
-                }
+                StatusDropdown(
+                    current = status,
+                    options = statusesFor(selected?.type ?: manualType),
+                    onSelect = { status = it },
+                )
                 RatingPicker(rating = rating, onRatingChange = { rating = it })
                 if ((selected?.type ?: manualType) == TitleType.SERIES) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -487,6 +491,7 @@ fun QuickAddScreen(controller: AppController, screen: Screen.QuickAdd) {
                     },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                 )
+            }
             }
         }
         Box(modifier = Modifier.navigationBarsPadding())

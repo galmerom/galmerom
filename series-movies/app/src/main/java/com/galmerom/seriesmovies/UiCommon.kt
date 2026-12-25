@@ -21,11 +21,28 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -48,7 +65,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
@@ -95,7 +115,7 @@ fun PosterImage(
                 contentScale = contentScale,
             )
         } else {
-            Text("🎬", style = MaterialTheme.typography.headlineMedium)
+            Icon(Icons.Filled.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
         }
     }
     // QA-25: tapping a poster opens it full-size without cropping.
@@ -128,6 +148,9 @@ fun ProfileImage(profilePath: String?, name: String, modifier: Modifier = Modifi
                 contentDescription = "תמונה של $name",
                 modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,
+                // TMDB headshots are vertical: bias to the top so heads are
+                // never cropped inside circular avatars (075 fix 7).
+                alignment = Alignment.TopCenter,
             )
         } else {
             val initials = name.split(" ").mapNotNull { it.firstOrNull() }.take(2).joinToString("")
@@ -136,8 +159,246 @@ fun ProfileImage(profilePath: String?, name: String, modifier: Modifier = Modifi
     }
 }
 
-/** Chips that wrap to the next line at large font sizes (QA-17). */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+/**
+ * Soft pill chip matching the approved mockups: no heavy outline, selected
+ * is light blue (theme tint) with bold accent text. Text never wraps.
+ */
+@Composable
+fun SoftChip(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    Surface(
+        modifier = modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(50),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        border = if (selected) {
+            null
+        } else {
+            androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        },
+        shadowElevation = if (selected) 0.dp else 1.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+            Text(
+                label,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Visible,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+}
+
+/** One horizontally scrollable row of soft chips (RTL starts at the right). */
+@Composable
+fun SoftChipRow(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+    ) {
+        items(labels.indices.toList()) { index ->
+            SoftChip(
+                selected = index == selectedIndex,
+                label = labels[index],
+                onClick = { onSelect(index) },
+            )
+        }
+    }
+}
+
+/**
+ * Compact segmented control (Tarbuti mode, top 5/10, year): light track,
+ * white selected segment, single line at every font size.
+ */
+@Composable
+fun SegmentedControl(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    icons: List<ImageVector?> = emptyList(),
+    fillWidth: Boolean = false,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Row(
+            modifier = Modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            labels.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                Surface(
+                    modifier = Modifier.then(if (fillWidth) Modifier.weight(1f) else Modifier)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onSelect(index) },
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.surface
+                    } else {
+                        Color.Transparent
+                    },
+                    shadowElevation = if (selected) 2.dp else 0.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.then(
+                            if (fillWidth) Modifier.fillMaxWidth() else Modifier,
+                        ).padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(
+                            6.dp,
+                            Alignment.CenterHorizontally,
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        icons.getOrNull(index)?.let { icon ->
+                            Icon(
+                                icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Text(
+                            label,
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** White rounded section card used across details/stats/actors (mockups). */
+@Composable
+fun SectionCard(
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (title != null) SectionTitle(title)
+            content()
+        }
+    }
+}
+
+/** Amber rating pill with a vector star, as in the mockups. */
+@Composable
+fun RatingPill(rating: Double?, modifier: Modifier = Modifier) {
+    if (rating == null) return
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = StatusColors.ratingPillBackground,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                Ratings.format(rating),
+                fontWeight = FontWeight.Bold,
+                color = StatusColors.ratingPillText,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Icon(
+                Icons.Filled.Star,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = StatusColors.starAmber,
+            )
+        }
+    }
+}
+
+/** Green WhatsApp share button (mockups); share icon, no emoji. */
+@Composable
+fun WhatsappButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(54.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = StatusColors.whatsappGreen,
+            contentColor = Color.White,
+        ),
+    ) {
+        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(20.dp))
+        Text(
+            "  " + text,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/**
+ * Single-choice chips in ONE horizontally scrollable row. Standing rule
+ * (075): never a multi-row wall of options anywhere in the app.
+ */
 @Composable
 fun ChipFlow(
     options: List<String>,
@@ -145,16 +406,15 @@ fun ChipFlow(
     onSelect: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    FlowRow(
+    LazyRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        options.forEach { option ->
-            FilterChip(
+        items(options) { option ->
+            SoftChip(
                 selected = selected == option,
+                label = option,
                 onClick = { onSelect(if (selected == option) null else option) },
-                label = { Text(option) },
             )
         }
     }
@@ -170,10 +430,10 @@ fun TagRow(tags: List<Pair<String, Color>>, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         tags.forEach { (label, color) ->
-            Surface(shape = RoundedCornerShape(50), color = color) {
+            Surface(shape = RoundedCornerShape(50), color = color.copy(alpha = 0.16f)) {
                 Text(
                     label,
-                    color = Color.White,
+                    color = color,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
@@ -189,44 +449,123 @@ fun titleTags(item: TitleItem): List<Pair<String, Color>> {
     TmdbTags.statusTag(item)?.let { tag ->
         tags += tag to if (tag == "בוטלה בלי סוף") StatusColors.canceled else Color(0xFF546E7A)
     }
-    if (item.watchedWithSharon) tags += "✓ עם שרון" to StatusColors.withSharon
+    if (item.watchedWithSharon) tags += "עם שרון" to StatusColors.withSharon
     if (item.tarbutiUnread) tags += "תשובה מתרבותי" to StatusColors.newBadge
     return tags
 }
 
-/** Half-point rating picker: 1..10 in 0.5 steps, wrapping at large fonts. */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+/**
+ * Compact rating control (075, Gal's explicit rule): NEVER a multi-row grid
+ * of 1..10 buttons. One card with a large score badge, -0.5/+0.5 stepper,
+ * and a single horizontally scrollable wheel row of half-point values.
+ * Tapping the selected value again clears the rating.
+ */
 @Composable
 fun RatingPicker(
     rating: Double?,
     onRatingChange: (Double?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "הציון שלי: " + if (rating == null) "עוד לא דירגתי" else Ratings.format(rating) + " ★",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+    val values = Ratings.VALUES
+    val selectedIndex = values.indexOfFirst { it == rating }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (selectedIndex > 2) selectedIndex - 2 else 0,
+    )
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Ratings.VALUES.forEach { value ->
-                FilterChip(
-                    selected = rating == value,
-                    onClick = { onRatingChange(if (rating == value) null else value) },
-                    label = { Text(Ratings.format(value)) },
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "הציון שלי",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    if (rating == null) "עוד לא דירגתי" else "מתוך 10 · בחצאים",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // Stepper: -0.5 / badge / +0.5 (RTL: minus on the right side of badge row end)
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.size(44.dp).clip(CircleShape).clickable {
+                    onRatingChange(Ratings.step(rating, -Ratings.STEP))
+                },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Remove, contentDescription = "הורד חצי נקודה")
+                }
+            }
+            Surface(shape = RoundedCornerShape(14.dp), color = StatusColors.ratingPillBackground) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (rating == null) "—" else Ratings.format(rating),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusColors.ratingPillText,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Icon(
+                        Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = StatusColors.starAmber,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.size(44.dp).clip(CircleShape).clickable {
+                    onRatingChange(Ratings.step(rating, Ratings.STEP))
+                },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Add, contentDescription = "הוסף חצי נקודה")
+                }
+            }
+        }
+        LazyRow(
+            state = listState,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(values) { value ->
+                SoftChip(
+                    selected = rating == value,
+                    label = Ratings.format(value),
+                    onClick = { onRatingChange(if (rating == value) null else value) },
+                )
+            }
+        }
+        if (rating != null) {
+            TextButton(onClick = { onRatingChange(null) }) { Text("נקה ציון") }
         }
     }
 }
 
 @Composable
 fun EmptyMessage(text: String, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.bodyLarge)
+    Box(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -250,18 +589,29 @@ fun ErrorMessage(text: String, onRetry: (() -> Unit)? = null) {
  * bullets with a bold lead, light-yellow background. Text is never cut.
  */
 @Composable
-fun ReasonBox(reasonHe: String, modifier: Modifier = Modifier, title: String = "✦ למה תרבותי המליץ") {
+fun ReasonBox(reasonHe: String, modifier: Modifier = Modifier, title: String = "למה תרבותי המליץ") {
     val blocks = remember(reasonHe) { ReasonFormatter.parse(reasonHe) }
     val scrollState = rememberScrollState()
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(StatusColors.reasonBoxBackground, RoundedCornerShape(12.dp))
-            .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+            .border(1.dp, StatusColors.notesCardBorder, RoundedCornerShape(12.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = StatusColors.starAmber,
+            )
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
         Row(modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(scrollState),
@@ -384,7 +734,15 @@ fun MoridimTag(item: TitleItem) {
     when (item.availableOnMoridim) {
         true -> AssistChip(
             onClick = { openMoridim(context, item) },
-            label = { Text("✓ קיים במורידים") },
+            label = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("קיים במורידים")
+                }
+            },
             colors = AssistChipDefaults.assistChipColors(
                 containerColor = StatusColors.moridimAvailable,
                 labelColor = Color.White,
@@ -505,15 +863,102 @@ fun SectionTitle(text: String) {
 
 @Composable
 fun PrimaryActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Button(onClick = onClick, modifier = modifier) { Text(text) }
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+    ) { Text(text, maxLines = 1, softWrap = false) }
 }
 
 @Composable
 fun SecondaryActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    OutlinedButton(onClick = onClick, modifier = modifier) { Text(text) }
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+    ) { Text(text, maxLines = 1, softWrap = false) }
 }
 
 @Composable
 fun TextActionButton(text: String, onClick: () -> Unit) {
     TextButton(onClick = onClick) { Text(text) }
+}
+
+/**
+ * Compact status selector (075 fix 9): one rounded dropdown button showing
+ * the current status on a single line, instead of a two-row chip grid.
+ */
+@Composable
+fun StatusDropdown(
+    current: WatchStatus,
+    options: List<WatchStatus>,
+    onSelect: (WatchStatus) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        Surface(
+            modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable { expanded = true },
+            shape = RoundedCornerShape(14.dp),
+            color = StatusColors.forStatus(current).copy(alpha = 0.16f),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                StatusColors.forStatus(current).copy(alpha = 0.45f),
+            ),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = StatusColors.forStatus(current),
+                )
+                Text(
+                    current.hebrew,
+                    fontWeight = FontWeight.Bold,
+                    color = StatusColors.forStatus(current),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Icon(
+                    Icons.Filled.KeyboardArrowDown,
+                    contentDescription = "בחירת סטטוס",
+                    modifier = Modifier.size(20.dp),
+                    tint = StatusColors.forStatus(current),
+                )
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { status ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            status.hebrew,
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = if (status == current) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Normal
+                            },
+                        )
+                    },
+                    leadingIcon = if (status == current) {
+                        { Icon(Icons.Filled.Check, contentDescription = null) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        expanded = false
+                        if (status != current) onSelect(status)
+                    },
+                )
+            }
+        }
+    }
 }

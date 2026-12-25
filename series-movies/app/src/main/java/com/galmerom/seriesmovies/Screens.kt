@@ -3,6 +3,7 @@ package com.galmerom.seriesmovies
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,18 +19,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -41,9 +60,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -71,6 +92,7 @@ fun TitleCard(
                 },
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
@@ -89,18 +111,26 @@ fun TitleCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    bidi(item.displayTitle),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        bidi(item.displayTitle),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    RatingPill(item.rating)
+                }
                 val english = item.titleEn.ifBlank { item.originalTitle }
                 if (english.isNotBlank() && english != item.displayTitle) {
                     Text(bidi(english), style = MaterialTheme.typography.bodyMedium)
                 }
                 val meta = mutableListOf<String>()
+                if (item.type == TitleType.MOVIE_COLLECTION) meta += "סדרת סרטים"
                 item.year?.let { meta += it.toString() }
-                item.rating?.let { meta += Ratings.format(it) + " ★" }
                 progressText(item)?.let { meta += it }
                 if (meta.isNotEmpty()) {
                     Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
@@ -155,7 +185,8 @@ fun TitleListScreen(controller: AppController, preferences: AppPreferences, type
     val listState = rememberLazyListState()
 
     val all = controller.items.filter {
-        !it.deleted && it.type == type && it.status != WatchStatus.WANT
+        !it.deleted && TitleLists.belongsToTab(it.type, type) &&
+            it.status != WatchStatus.WANT
     }
     val query = controller.searchQuery.trim()
     val filtered = all.filter { item ->
@@ -183,51 +214,120 @@ fun TitleListScreen(controller: AppController, preferences: AppPreferences, type
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        // One scrollable filter row (mockup 01): הכול, statuses, חוזרות בקרוב.
+        val filterStatuses = statusesFor(type)
+            .filter { it != WatchStatus.WANT && it != WatchStatus.NOT_FOR_ME }
+        val filterLabels = listOf("הכול") + filterStatuses.map { it.hebrew } +
+            if (type == TitleType.SERIES) listOf("חוזרות בקרוב") else emptyList()
+        val selectedFilterIndex = when {
+            statusFilter == null -> 0
+            else -> 1 + filterStatuses.indexOf(statusFilter)
+        }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         ) {
-            if (type == TitleType.SERIES) {
-                FilterChip(
-                    selected = false,
-                    onClick = { controller.navigate(Screen.Returning) },
-                    label = { Text("חוזרות בקרוב") },
+            items(filterLabels.indices.toList()) { index ->
+                SoftChip(
+                    selected = index == selectedFilterIndex,
+                    label = filterLabels[index],
+                    onClick = {
+                        when {
+                            index == 0 -> statusFilter = null
+                            type == TitleType.SERIES && index == filterLabels.lastIndex ->
+                                controller.navigate(Screen.Returning)
+                            else -> {
+                                val status = filterStatuses[index - 1]
+                                statusFilter = if (statusFilter == status) null else status
+                            }
+                        }
+                    },
                 )
             }
-            FilterChip(
-                selected = statusFilter == null,
-                onClick = { statusFilter = null },
-                label = { Text("הכול") },
-            )
-            statusesFor(type).filter { it != WatchStatus.WANT && it != WatchStatus.NOT_FOR_ME }
-                .forEach { status ->
-                    FilterChip(
-                        selected = statusFilter == status,
-                        onClick = { statusFilter = if (statusFilter == status) null else status },
-                        label = { Text(status.hebrew) },
-                    )
-                }
         }
+        // One compact sort row: count on the right, dropdown on the left.
+        var sortMenuOpen by remember { mutableStateOf(false) }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("מיון:", style = MaterialTheme.typography.labelLarge)
-            SortMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = preferences.sortMode == mode,
-                    onClick = {
-                        scope.launch {
-                            controller.prefsStore.setSortMode(mode)
-                            controller.repository.savePreferences(
-                                preferences.copy(sortMode = mode),
-                            )
-                        }
-                    },
-                    label = { Text(mode.hebrew) },
-                )
+            Text(
+                TitleLists.countLabel(all.size, type),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Box {
+                Surface(
+                    modifier = Modifier.clip(RoundedCornerShape(50))
+                        .clickable { sortMenuOpen = true },
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.Sort,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            "מיון: " + preferences.sortMode.shortHebrew,
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = sortMenuOpen,
+                    onDismissRequest = { sortMenuOpen = false },
+                ) {
+                    SortMode.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    mode.hebrew,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    fontWeight = if (preferences.sortMode == mode) {
+                                        FontWeight.Bold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                )
+                            },
+                            leadingIcon = if (preferences.sortMode == mode) {
+                                { Icon(Icons.Filled.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                sortMenuOpen = false
+                                scope.launch {
+                                    controller.prefsStore.setSortMode(mode)
+                                    controller.repository.savePreferences(
+                                        preferences.copy(sortMode = mode),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
 
@@ -311,24 +411,17 @@ fun QuickMenuDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             SectionTitle("סטטוס")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                statusesFor(item.type).forEach { status ->
-                    FilterChip(
-                        selected = item.status == status,
-                        onClick = {
-                            controller.saveItem(
-                                item.copy(status = status, updatedAt = System.currentTimeMillis()),
-                                listOf("status"),
-                            )
-                            onDismiss()
-                        },
-                        label = { Text(status.hebrew) },
+            StatusDropdown(
+                current = item.status,
+                options = statusesFor(item.type),
+                onSelect = { status ->
+                    controller.saveItem(
+                        item.copy(status = status, updatedAt = System.currentTimeMillis()),
+                        listOf("status"),
                     )
-                }
-            }
+                    onDismiss()
+                },
+            )
             RatingPicker(rating = rating, onRatingChange = { rating = it })
             PrimaryActionButton("שמור ציון", onClick = {
                 controller.saveItem(
@@ -366,10 +459,11 @@ fun WantScreen(controller: AppController, preferences: AppPreferences) {
     var shareItem by remember { mutableStateOf<TitleItem?>(null) }
 
     val query = controller.searchQuery.trim()
+    val selectedType = typeFilter
     val items = TitleSorting.sort(
         controller.items.filter { item ->
             !item.deleted && item.status == WatchStatus.WANT &&
-                (typeFilter == null || item.type == typeFilter) &&
+                (selectedType == null || TitleLists.belongsToTab(item.type, selectedType)) &&
                 filters.matches(item) &&
                 (query.isBlank() ||
                     item.displayTitle.contains(query, true) ||
@@ -379,37 +473,50 @@ fun WantScreen(controller: AppController, preferences: AppPreferences) {
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         ) {
-            FilterChip(
-                selected = typeFilter == null,
-                onClick = { typeFilter = null },
-                label = { Text("הכול") },
-            )
-            FilterChip(
-                selected = typeFilter == TitleType.SERIES,
-                onClick = { typeFilter = TitleType.SERIES },
-                label = { Text("סדרות") },
-            )
-            FilterChip(
-                selected = typeFilter == TitleType.MOVIE,
-                onClick = { typeFilter = TitleType.MOVIE },
-                label = { Text("סרטים") },
-            )
-            FilterChip(
-                selected = filters.activeCount > 0,
-                onClick = { showFilters = true },
-                label = {
-                    Text(
-                        "⚙ סינון" +
-                            if (filters.activeCount > 0) " (" + filters.activeCount + ")" else "",
-                    )
-                },
-            )
+            item {
+                SoftChip(
+                    selected = typeFilter == null,
+                    label = "הכול",
+                    onClick = { typeFilter = null },
+                )
+            }
+            item {
+                SoftChip(
+                    selected = typeFilter == TitleType.SERIES,
+                    label = "סדרות",
+                    onClick = { typeFilter = TitleType.SERIES },
+                )
+            }
+            item {
+                SoftChip(
+                    selected = typeFilter == TitleType.MOVIE,
+                    label = "סרטים",
+                    onClick = {
+                        typeFilter = if (typeFilter == TitleType.MOVIE) null else TitleType.MOVIE
+                    },
+                )
+            }
+            item {
+                SoftChip(
+                    selected = filters.activeCount > 0,
+                    label = "סינון" +
+                        if (filters.activeCount > 0) " (" + filters.activeCount + ")" else "",
+                    icon = Icons.Filled.Tune,
+                    onClick = { showFilters = true },
+                )
+            }
         }
+        Text(
+            items.size.toString() + " כותרים",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
 
         if (controller.loading) {
             EmptyMessage("טוען את הרשימה…")
@@ -474,10 +581,10 @@ fun WantScreen(controller: AppController, preferences: AppPreferences) {
                     selected = filters.genre,
                     onSelect = { filters = filters.copy(genre = it) },
                 )
-                FilterChip(
+                SoftChip(
                     selected = filters.excludeHorror,
+                    label = "בלי אימה",
                     onClick = { filters = filters.copy(excludeHorror = !filters.excludeHorror) },
-                    label = { Text("בלי אימה") },
                 )
                 Text("אורך", fontWeight = FontWeight.Bold)
                 FlowRow(
@@ -485,14 +592,14 @@ fun WantScreen(controller: AppController, preferences: AppPreferences) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     LengthCategories.OPTIONS.forEach { (value, label) ->
-                        FilterChip(
+                        SoftChip(
                             selected = filters.lengthCategory == value,
+                            label = label,
                             onClick = {
                                 filters = filters.copy(
                                     lengthCategory = if (filters.lengthCategory == value) null else value,
                                 )
                             },
-                            label = { Text(label) },
                         )
                     }
                 }
@@ -502,14 +609,14 @@ fun WantScreen(controller: AppController, preferences: AppPreferences) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf("together" to "צפייה משותפת", "alone" to "לבד").forEach { (value, label) ->
-                        FilterChip(
+                        SoftChip(
                             selected = filters.companyFit == value,
+                            label = label,
                             onClick = {
                                 filters = filters.copy(
                                     companyFit = if (filters.companyFit == value) null else value,
                                 )
                             },
-                            label = { Text(label) },
                         )
                     }
                 }
@@ -561,22 +668,14 @@ fun WantScreen(controller: AppController, preferences: AppPreferences) {
 fun TarbutiScreen(controller: AppController) {
     var mode by remember { mutableStateOf("recommend") }
     Column(modifier = Modifier.fillMaxSize()) {
-        FlowRow(
+        SegmentedControl(
+            labels = listOf("בקש המלצה", "בדוק כותר"),
+            selectedIndex = if (mode == "recommend") 0 else 1,
+            onSelect = { mode = if (it == 0) "recommend" else "check_title" },
+            icons = listOf(Icons.Filled.AutoAwesome, Icons.Filled.Search),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = mode == "recommend",
-                onClick = { mode = "recommend" },
-                label = { Text("בקש המלצה") },
-            )
-            FilterChip(
-                selected = mode == "check_title",
-                onClick = { mode = "check_title" },
-                label = { Text("בדוק כותר") },
-            )
-        }
+            fillWidth = true,
+        )
         if (mode == "recommend") {
             TarbutiRecommendMode(controller)
         } else {
@@ -625,21 +724,22 @@ private fun TarbutiRecommendMode(controller: AppController) {
         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
     ) {
         item {
+            SectionCard {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("סוג", fontWeight = FontWeight.Bold)
-                FlowRow(
+                Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
+                    Text("סוג", fontWeight = FontWeight.Bold, modifier = Modifier.width(72.dp))
+                    SoftChip(
                         selected = type == TitleType.SERIES,
+                        label = "סדרה",
                         onClick = { type = if (type == TitleType.SERIES) null else TitleType.SERIES },
-                        label = { Text("סדרה") },
                     )
-                    FilterChip(
+                    SoftChip(
                         selected = type == TitleType.MOVIE,
+                        label = "סרט",
                         onClick = { type = if (type == TitleType.MOVIE) null else TitleType.MOVIE },
-                        label = { Text("סרט") },
                     )
                 }
                 Text("ז׳אנר", fontWeight = FontWeight.Bold)
@@ -648,10 +748,10 @@ private fun TarbutiRecommendMode(controller: AppController) {
                     selected = genre,
                     onSelect = { genre = it },
                 )
-                FilterChip(
+                SoftChip(
                     selected = excludeHorror,
+                    label = "בלי אימה",
                     onClick = { excludeHorror = !excludeHorror },
-                    label = { Text("בלי אימה") },
                 )
                 Text("אורך ומצב רוח", fontWeight = FontWeight.Bold)
                 ChipFlow(
@@ -670,15 +770,15 @@ private fun TarbutiRecommendMode(controller: AppController) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
+                    SoftChip(
                         selected = company == "alone",
+                        label = "לבד",
                         onClick = { company = if (company == "alone") null else "alone" },
-                        label = { Text("לבד") },
                     )
-                    FilterChip(
+                    SoftChip(
                         selected = company == "with_sharon",
+                        label = "עם שרון",
                         onClick = { company = if (company == "with_sharon") null else "with_sharon" },
-                        label = { Text("עם שרון") },
                     )
                 }
                 PrimaryActionButton(
@@ -712,8 +812,11 @@ private fun TarbutiRecommendMode(controller: AppController) {
                     Text(
                         "עוד אין המלצות. בקש המלצה כשיתחשק לך לראות משהו.",
                         style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
+            }
             }
         }
         itemsIndexed(ordered, key = { _, rec -> rec.id }) { _, recommendation ->
@@ -883,7 +986,7 @@ fun RecommendationCard(
             if (recommendation.reasonHe.isNotBlank()) {
                 ReasonBox(
                     reasonHe = recommendation.reasonHe,
-                    title = if (checkTitleMode) "✦ חוות הדעת של תרבותי" else "✦ למה תרבותי המליץ",
+                    title = if (checkTitleMode) "חוות הדעת של תרבותי" else "למה תרבותי המליץ",
                 )
             }
             FlowRow(
@@ -1064,7 +1167,7 @@ private fun TarbutiCheckTitleMode(controller: AppController) {
                             )
                         }
                         SecondaryActionButton(
-                            if (selected?.tmdbKey == result.tmdbKey) "נבחר ✓" else "בחר",
+                            if (selected?.tmdbKey == result.tmdbKey) "נבחר" else "בחר",
                             onClick = { selected = result },
                         )
                     }

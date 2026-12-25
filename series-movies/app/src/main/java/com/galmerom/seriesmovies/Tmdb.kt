@@ -92,7 +92,7 @@ object ServerFunctionConfig {
      * Empty until the function is deployed (out of scope for task 068);
      * integration fills this in. It is a URL, not a secret.
      */
-    const val BASE_URL = ""
+    const val BASE_URL = "https://europe-west1-series-movies-gal.cloudfunctions.net/seriesMoviesApi"
 
     const val UNAVAILABLE_MESSAGE_HE =
         "החיפוש עדיין לא מחובר לשרת. אפשר להוסיף כותר ידנית, והחיפוש יעבוד כשהחיבור יופעל."

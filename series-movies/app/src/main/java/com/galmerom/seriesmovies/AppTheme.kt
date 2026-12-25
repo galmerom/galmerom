@@ -18,18 +18,36 @@ fun colorSchemeFor(theme: AppThemeId) = lightColorScheme(
     primary = Color(theme.accentArgb),
     onPrimary = Color.White,
     primaryContainer = Color(theme.surfaceTintArgb),
-    onPrimaryContainer = Color(0xFF1B1B1F),
+    onPrimaryContainer = Color(theme.accentArgb),
     secondary = Color(theme.accentArgb),
     onSecondary = Color.White,
     secondaryContainer = Color(theme.surfaceTintArgb),
-    onSecondaryContainer = Color(0xFF1B1B1F),
+    onSecondaryContainer = Color(0xFF1B2A4A),
+    tertiary = Color(theme.accentArgb),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(theme.surfaceTintArgb),
+    onTertiaryContainer = Color(0xFF1B2A4A),
     background = Color(theme.backgroundArgb),
-    onBackground = Color(0xFF1B1B1F),
+    onBackground = Color(0xFF1B2A4A),
     surface = Color.White,
-    onSurface = Color(0xFF1B1B1F),
+    onSurface = Color(0xFF1B2A4A),
     surfaceVariant = Color(theme.surfaceTintArgb),
-    onSurfaceVariant = Color(0xFF44474F),
-    outline = Color(0xFF74777F),
+    onSurfaceVariant = Color(0xFF5A6B84),
+    surfaceTint = Color(theme.accentArgb),
+    inverseSurface = Color(0xFF1B2A4A),
+    inverseOnSurface = Color.White,
+    inversePrimary = Color(theme.surfaceTintArgb),
+    outline = Color(0xFFB9C6D8),
+    outlineVariant = Color(0xFFD7E1EF),
+    // Every container level is pinned to the theme tint/white so default
+    // Material pink-purple surfaces never leak into bars and cards (075).
+    surfaceBright = Color.White,
+    surfaceDim = Color(theme.surfaceTintArgb),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(theme.backgroundArgb),
+    surfaceContainer = Color(theme.surfaceTintArgb),
+    surfaceContainerHigh = Color(theme.surfaceTintArgb),
+    surfaceContainerHighest = Color(theme.surfaceTintArgb),
 )
 
 /** Status-tag colors: constant across all themes (QA-21). */
@@ -46,6 +64,11 @@ object StatusColors {
     val withSharon = Color(0xFFAD1457)
     val newBadge = Color(0xFFC62828)
     val canceled = Color(0xFFD84315)
+    val navyHeader = Color(0xFF10243E)
+    val whatsappGreen = Color(0xFF1FA855)
+    val ratingPillBackground = Color(0xFFFFF1D6)
+    val ratingPillText = Color(0xFF8A5A00)
+    val starAmber = Color(0xFFF5A623)
     val notesCardBackground = Color(0xFFFFF8E1)
     val notesCardBorder = Color(0xFFFF8F00)
     val reasonBoxBackground = Color(0xFFFFFDE7)

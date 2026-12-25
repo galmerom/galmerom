@@ -53,11 +53,35 @@ fun statusesFor(type: TitleType): List<WatchStatus> = when (type) {
     )
 }
 
-enum class SortMode(val firestoreValue: String, val hebrew: String) {
+/**
+ * Which tab a title belongs to (075 part C): movie collections
+ * (`movie_collection`, tagged «סדרת סרטים») live in the movies tab together
+ * with plain movies, and count in the movies count.
+ */
+object TitleLists {
+    fun belongsToTab(itemType: TitleType, tabType: TitleType): Boolean = when (tabType) {
+        TitleType.MOVIE ->
+            itemType == TitleType.MOVIE || itemType == TitleType.MOVIE_COLLECTION
+        else -> itemType == tabType
+    }
+
+    /** Count label above a list, e.g. «97 סדרות» / «23 סרטים» (mockup 01). */
+    fun countLabel(count: Int, tabType: TitleType): String = when (tabType) {
+        TitleType.SERIES -> "$count סדרות"
+        else -> "$count סרטים"
+    }
+}
+
+enum class SortMode(
+    val firestoreValue: String,
+    val hebrew: String,
+    /** Short label for the one-line sort dropdown (mockup 01, task 075). */
+    val shortHebrew: String,
+) {
     /** Final decision 25.12.2026: later of watch date and updatedAt, newest first. */
-    RECENT("recent", "נצפה או עודכן לאחרונה"),
-    RATING("rating", "לפי ציון"),
-    ALPHABETICAL("alphabetical", "א־ב");
+    RECENT("recent", "נצפה או עודכן לאחרונה", "הכי חדש למעלה"),
+    RATING("rating", "לפי ציון", "לפי ציון"),
+    ALPHABETICAL("alphabetical", "א־ב", "א־ב");
 
     companion object {
         fun fromFirestore(value: String?): SortMode =
@@ -141,6 +165,17 @@ object Ratings {
             val snapped = snap(rating)
             if (season > 0 && snapped != null) season to snapped else null
         }.toMap().toSortedMap()
+
+    /**
+     * One stepper move of the compact rating control (075): from no rating,
+     * +0.5 starts at the middle (5) and -0.5 stays unrated; moves clamp to
+     * 1..10 and always land on a half point.
+     */
+    fun step(current: Double?, delta: Double): Double? = when {
+        current == null && delta > 0 -> 5.0
+        current == null -> null
+        else -> snap((current + delta).coerceIn(MIN, MAX))
+    }
 
     fun seasonAverage(seasonRatings: Map<Int, Double>): Double? =
         if (seasonRatings.isEmpty()) null else seasonRatings.values.average()

@@ -32,6 +32,13 @@ class FirestoreRepository(
 
     companion object {
         const val V1_UID = "gal"
+
+        /**
+         * Process-wide single-flight guard (075 part D): AppShell and
+         * NewSeasonWorker use different repository instances, so the mutex
+         * must live here, not on an instance.
+         */
+        private val signInGuard = SingleFlightSignInGuard()
         @Volatile private var persistenceEnabled = false
 
         fun enableOfflinePersistence() {
@@ -51,12 +58,18 @@ class FirestoreRepository(
         }
     }
 
-    /** Silent anonymous sign-in; no login screen in v1. */
+    /**
+     * Silent anonymous sign-in; no login screen in v1. Guarded by the shared
+     * [signInGuard] so concurrent first-launch callers (AppShell +
+     * NewSeasonWorker) create exactly one anonymous user; a persisted user
+     * restored by Firebase is never replaced.
+     */
     suspend fun ensureSignedIn(): Result<Unit> = runCatching {
         val auth = FirebaseAuth.getInstance()
-        if (auth.currentUser == null) {
-            auth.signInAnonymously().await()
-        }
+        signInGuard.ensure(
+            currentUser = { auth.currentUser },
+            signIn = { auth.signInAnonymously().await().user },
+        )
         Unit
     }.onFailure { ErrorReporter.report(context, it, "anonymous_auth") }
 

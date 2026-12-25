@@ -24,7 +24,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DrawerValue
@@ -32,6 +44,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,12 +53,14 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -297,16 +314,32 @@ fun AppShell(preferences: AppPreferences, prefsStore: PrefsStore) {
             topBar = {
                 Column {
                     TopAppBar(
-                        title = { Text(bidi(title), fontWeight = FontWeight.Bold) },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            titleContentColor = MaterialTheme.colorScheme.onBackground,
+                            navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                            actionIconContentColor = MaterialTheme.colorScheme.onBackground,
+                        ),
+                        title = {
+                            Text(
+                                bidi(title),
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.headlineSmall,
+                                maxLines = 1,
+                            )
+                        },
                         navigationIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 // Menu button on the right (start side in RTL), drawer opens from the right.
                                 IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                    Text("≡", style = MaterialTheme.typography.headlineMedium)
+                                    Icon(Icons.Filled.Menu, contentDescription = "תפריט")
                                 }
                                 if (!isTab) {
                                     IconButton(onClick = { controller.back() }) {
-                                        Text("→", style = MaterialTheme.typography.headlineSmall)
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = "חזרה",
+                                        )
                                     }
                                 }
                             }
@@ -317,7 +350,7 @@ fun AppShell(preferences: AppPreferences, prefsStore: PrefsStore) {
                                     controller.searchQuery =
                                         if (controller.searchQuery.isEmpty()) " " else ""
                                 }) {
-                                    Text("🔍", style = MaterialTheme.typography.titleLarge)
+                                    Icon(Icons.Filled.Search, contentDescription = "חיפוש")
                                 }
                             }
                         },
@@ -338,21 +371,49 @@ fun AppShell(preferences: AppPreferences, prefsStore: PrefsStore) {
             },
             bottomBar = {
                 if (isTab) {
-                    NavigationBar(modifier = Modifier.navigationBarsPadding()) {
+                    NavigationBar(
+                        modifier = Modifier.navigationBarsPadding(),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        tonalElevation = 0.dp,
+                    ) {
                         AppTab.entries.forEach { tab ->
+                            val selected = (current as? Screen.Tab)?.tab == tab
                             NavigationBarItem(
-                                selected = (current as? Screen.Tab)?.tab == tab,
+                                selected = selected,
                                 onClick = { controller.openTab(tab) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
                                 icon = {
                                     if (tab == AppTab.TARBUTI && tarbutiHasNew) {
-                                        BadgedBox(badge = { Badge() }) {
-                                            Text(tabIcon(tab), style = MaterialTheme.typography.titleMedium)
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(containerColor = StatusColors.newBadge)
+                                            },
+                                        ) {
+                                            Icon(tabIcon(tab), contentDescription = tab.hebrew)
                                         }
                                     } else {
-                                        Text(tabIcon(tab), style = MaterialTheme.typography.titleMedium)
+                                        Icon(tabIcon(tab), contentDescription = tab.hebrew)
                                     }
                                 },
-                                label = { Text(tab.hebrew) },
+                                label = {
+                                    Text(
+                                        tab.hebrew,
+                                        fontWeight = if (selected) {
+                                            FontWeight.Bold
+                                        } else {
+                                            FontWeight.Normal
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                },
                             )
                         }
                     }
@@ -366,15 +427,34 @@ fun AppShell(preferences: AppPreferences, prefsStore: PrefsStore) {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        // White microphone above the dark blue + (mockup 01).
                         FloatingActionButton(
                             onClick = { controller.navigate(Screen.QuickAdd(startVoice = true)) },
+                            modifier = Modifier.size(56.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            elevation = FloatingActionButtonDefaults.elevation(
+                                defaultElevation = 6.dp,
+                            ),
                         ) {
-                            Text("🎤", style = MaterialTheme.typography.titleLarge)
+                            Icon(Icons.Filled.Mic, contentDescription = "הוספה בקול")
                         }
                         FloatingActionButton(
                             onClick = { controller.navigate(Screen.QuickAdd()) },
+                            modifier = Modifier.size(64.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = Color.White,
+                            elevation = FloatingActionButtonDefaults.elevation(
+                                defaultElevation = 8.dp,
+                            ),
                         ) {
-                            Text("+", style = MaterialTheme.typography.headlineMedium)
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = "הוספה",
+                                modifier = Modifier.size(32.dp),
+                            )
                         }
                     }
                 }
@@ -405,11 +485,11 @@ fun AppShell(preferences: AppPreferences, prefsStore: PrefsStore) {
     }
 }
 
-private fun tabIcon(tab: AppTab): String = when (tab) {
-    AppTab.SERIES -> "📺"
-    AppTab.MOVIES -> "🎬"
-    AppTab.WANT -> "👀"
-    AppTab.TARBUTI -> "✦"
+private fun tabIcon(tab: AppTab): ImageVector = when (tab) {
+    AppTab.SERIES -> Icons.Filled.Tv
+    AppTab.MOVIES -> Icons.Filled.Movie
+    AppTab.WANT -> Icons.Filled.Bookmark
+    AppTab.TARBUTI -> Icons.Filled.AutoAwesome
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -470,7 +550,7 @@ private fun DrawerContent(
                         contentAlignment = Alignment.Center,
                     ) {
                         if (preferences.theme == theme) {
-                            Text("✓", color = Color.White, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White)
                         }
                     }
                     Text(theme.hebrew, style = MaterialTheme.typography.labelMedium)
@@ -479,13 +559,14 @@ private fun DrawerContent(
         }
 
         SectionTitle("גודל גופן")
-        FlowRow(
+        androidx.compose.foundation.lazy.LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FontSizeLevel.entries.forEach { level ->
-                FilterChip(
+            items(FontSizeLevel.entries.size) { index ->
+                val level = FontSizeLevel.entries[index]
+                SoftChip(
                     selected = preferences.fontSize == level,
+                    label = level.hebrew,
                     onClick = {
                         scope.launch {
                             controller.prefsStore.setFontSize(level)
@@ -494,7 +575,6 @@ private fun DrawerContent(
                             )
                         }
                     },
-                    label = { Text(level.hebrew) },
                 )
             }
         }
