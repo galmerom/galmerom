@@ -253,7 +253,7 @@ private fun TableCell(
             }
             Text(
                 annotated,
-                modifier = Modifier.fillMaxWidth().glossaryWavyUnderline(annotated, textLayout),
+                modifier = Modifier.fillMaxWidth().glossaryDottedUnderline(annotated, textLayout),
                 onTextLayout = { textLayout = it },
                 style = style.copy(
                     textDirection = textDirection,
@@ -317,9 +317,9 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
             }
             is Inline.Badge -> appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, onGlossary)
             is Inline.Glossary -> {
-                // Deep green with a smooth rounded wavy underline (ui/
-                // GlossaryUnderline.kt), like in messages; tapping still
-                // opens the definition popup.
+                // Deep green with a light green round dotted underline
+                // (ui/GlossaryUnderline.kt), like in messages; tapping
+                // still opens the definition popup.
                 withLink(glossaryLinkAnnotation { onGlossary(inline) }) {
                     val mark = pushGlossaryTermAnnotation()
                     appendInlinesForTable(inline.term, linkColor, context, isolateEmbeddedLtr, onGlossary)

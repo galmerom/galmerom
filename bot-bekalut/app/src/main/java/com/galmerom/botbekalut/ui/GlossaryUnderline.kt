@@ -2,10 +2,7 @@ package com.galmerom.botbekalut.ui
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -16,28 +13,30 @@ import androidx.compose.ui.unit.dp
 import com.galmerom.botbekalut.domain.BIDI_LRI
 import com.galmerom.botbekalut.domain.BIDI_PDI
 import com.galmerom.botbekalut.ui.theme.GlossaryGreen
+import com.galmerom.botbekalut.ui.theme.GlossaryUnderlineGreen
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Glossary terms (`[[term|definition]]`) in deep green with a smooth rounded
- * wavy underline, so they no longer look like regular links (1.0.17, task
- * 087). Shared by MessageView and TableView: the span style, the range
- * marking in the annotated string, and the wavy drawing all live here.
+ * Glossary terms (`[[term|definition]]`) in deep green with a light green
+ * round dotted underline, so they no longer look like regular links and the
+ * mark stays gentle in paragraphs with several terms (1.0.18, task 089).
+ * Shared by MessageView and TableView:
+ * the span style, the range marking in the annotated string, and the dotted
+ * drawing all live here.
  */
 
 /** String-annotation tag marking the character range of a glossary term. */
 const val GLOSSARY_TERM_ANNOTATION_TAG = "glossary-term"
 
-/** Wavy underline geometry, in dp (converted to px at draw time). */
-const val GLOSSARY_WAVY_STROKE_DP = 1.55f
-const val GLOSSARY_WAVY_AMPLITUDE_DP = 1.75f
-const val GLOSSARY_WAVY_WAVELENGTH_DP = 7f
+/** Dotted underline geometry, in dp (converted to px at draw time). */
+const val GLOSSARY_DOT_DIAMETER_DP = 1.15f
+const val GLOSSARY_DOT_SPACING_DP = 5.5f
 
-/** Distance from the text baseline to the center of the wavy line, in dp. */
-const val GLOSSARY_WAVY_BASELINE_OFFSET_DP = 2.2f
+/** Distance from the text baseline to the center of the dots, in dp. */
+const val GLOSSARY_DOT_BASELINE_OFFSET_DP = 2.2f
 
-/** Deep green, no straight underline: the wave below carries the mark. */
+/** Deep green, no straight underline: the dots below carry the mark. */
 fun glossarySpanStyle(): SpanStyle = SpanStyle(
     color = GlossaryGreen,
     textDecoration = TextDecoration.None,
@@ -56,7 +55,7 @@ fun glossaryLinkAnnotation(onClick: () -> Unit): LinkAnnotation.Clickable =
 
 /**
  * Marks the glossary term appended after this call, so its character range
- * can be read back with [glossaryTermRanges] for the wavy underline. Pair
+ * can be read back with [glossaryTermRanges] for the dotted underline. Pair
  * with `pop(index)` using the returned index.
  */
 fun AnnotatedString.Builder.pushGlossaryTermAnnotation(): Int =
@@ -68,62 +67,51 @@ fun AnnotatedString.glossaryTermRanges(): List<IntRange> =
         .filter { it.end > it.start }
         .map { it.start until it.end }
 
-/** One visual span of a term on one line: horizontal extent and wave center. */
+/** One visual span of a term on one line: horizontal extent and dot center. */
 data class GlossaryLineSpan(
     val left: Float,
     val right: Float,
     val centerY: Float,
 )
 
-/** One quadratic half wave of the wavy underline. */
-data class WavyQuad(
-    val controlX: Float,
-    val controlY: Float,
-    val endX: Float,
-    val endY: Float,
-)
-
-/** A complete wavy curve for one line span, as quadratic segments. */
-data class WavyCurve(
-    val startX: Float,
-    val startY: Float,
-    val quads: List<WavyQuad>,
+/** One round dot of the dotted underline. */
+data class GlossaryDot(
+    val centerX: Float,
+    val centerY: Float,
+    val radius: Float,
 )
 
 /**
- * Builds the smooth rounded wavy curve for each line span. Half waves of
- * [wavelengthPx] / 2 alternate up and down around the span center; each is a
- * quadratic segment whose control point sits twice the amplitude away, so
- * the curve itself peaks at [amplitudePx]. Empty or zero-width spans (and
- * non-positive geometry) produce no curve. A term split over two lines is
- * two spans and yields two curves.
+ * Places the round dots for each line span: one horizontal row per span,
+ * centers [spacingPx] apart starting one radius in from the span start, so
+ * every dot stays inside the span and clearly separated from its neighbors
+ * (no wave, no up/down alternation). A span narrower than one dot still
+ * gets a single centered dot. Empty or zero-width spans (and non-positive
+ * geometry) produce no dots. A term split over two lines is two spans and
+ * yields two dotted segments.
  */
-fun wavyUnderlineCurves(
+fun glossaryDots(
     spans: List<GlossaryLineSpan>,
-    wavelengthPx: Float,
-    amplitudePx: Float,
-): List<WavyCurve> {
-    if (wavelengthPx <= 0f || amplitudePx < 0f) return emptyList()
-    val halfWave = wavelengthPx / 2f
-    return spans.mapNotNull { span ->
+    spacingPx: Float,
+    radiusPx: Float,
+): List<GlossaryDot> {
+    if (spacingPx <= 0f || radiusPx <= 0f) return emptyList()
+    return spans.flatMap { span ->
         val left = min(span.left, span.right)
         val right = max(span.left, span.right)
-        if (right - left <= 0f) return@mapNotNull null
-        val quads = mutableListOf<WavyQuad>()
-        var x = left
-        var direction = 1f
-        while (x < right) {
-            val endX = min(x + halfWave, right)
-            quads += WavyQuad(
-                controlX = (x + endX) / 2f,
-                controlY = span.centerY + direction * 2f * amplitudePx,
-                endX = endX,
-                endY = span.centerY,
+        if (right - left <= 0f) return@flatMap emptyList()
+        if (right - left < 2f * radiusPx) {
+            return@flatMap listOf(
+                GlossaryDot(centerX = (left + right) / 2f, centerY = span.centerY, radius = radiusPx),
             )
-            x = endX
-            direction = -direction
         }
-        if (quads.isEmpty()) null else WavyCurve(left, span.centerY, quads)
+        val dots = mutableListOf<GlossaryDot>()
+        var centerX = left + radiusPx
+        while (centerX <= right - radiusPx) {
+            dots += GlossaryDot(centerX = centerX, centerY = span.centerY, radius = radiusPx)
+            centerX += spacingPx
+        }
+        dots
     }
 }
 
@@ -170,11 +158,12 @@ fun glossaryLineSpans(
 }
 
 /**
- * Draws the green wavy underline under every glossary term marked in
- * [annotated], using the [layout] reported by `onTextLayout`. Text without
- * glossary terms (or before the first layout) is left untouched.
+ * Draws the light green round dotted underline under every glossary term
+ * marked in [annotated], using the [layout] reported by `onTextLayout`.
+ * Text without glossary terms (or before the first layout) is left
+ * untouched.
  */
-fun Modifier.glossaryWavyUnderline(
+fun Modifier.glossaryDottedUnderline(
     annotated: AnnotatedString,
     layout: TextLayoutResult?,
 ): Modifier {
@@ -186,27 +175,20 @@ fun Modifier.glossaryWavyUnderline(
                 layout = layout,
                 text = annotated.text,
                 range = range,
-                baselineOffsetPx = GLOSSARY_WAVY_BASELINE_OFFSET_DP.dp.toPx(),
+                baselineOffsetPx = GLOSSARY_DOT_BASELINE_OFFSET_DP.dp.toPx(),
             )
         }
-        val curves = wavyUnderlineCurves(
+        val dots = glossaryDots(
             spans = spans,
-            wavelengthPx = GLOSSARY_WAVY_WAVELENGTH_DP.dp.toPx(),
-            amplitudePx = GLOSSARY_WAVY_AMPLITUDE_DP.dp.toPx(),
+            spacingPx = GLOSSARY_DOT_SPACING_DP.dp.toPx(),
+            radiusPx = GLOSSARY_DOT_DIAMETER_DP.dp.toPx() / 2f,
         )
-        val stroke = Stroke(
-            width = GLOSSARY_WAVY_STROKE_DP.dp.toPx(),
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        )
-        curves.forEach { curve ->
-            val path = Path().apply {
-                moveTo(curve.startX, curve.startY)
-                curve.quads.forEach { quad ->
-                    quadraticBezierTo(quad.controlX, quad.controlY, quad.endX, quad.endY)
-                }
-            }
-            drawPath(path = path, color = GlossaryGreen, style = stroke)
+        dots.forEach { dot ->
+            drawCircle(
+                color = GlossaryUnderlineGreen,
+                radius = dot.radius,
+                center = Offset(dot.centerX, dot.centerY),
+            )
         }
     }
 }

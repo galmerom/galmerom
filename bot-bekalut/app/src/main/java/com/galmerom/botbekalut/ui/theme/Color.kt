@@ -35,6 +35,9 @@ val WarmSurface = Color(0xFFFFFFFF)
 /** Glossary terms: deep green in every theme, never the theme primary. */
 val GlossaryGreen = Color(0xFF1B7A43)
 
+/** Glossary dotted underline: light green, gentler than the term text. */
+val GlossaryUnderlineGreen = Color(0xFF7EC89A)
+
 val ErrorRed = Color(0xFF9A3B32)
 val ErrorSoft = Color(0xFFF8E6E3)
 

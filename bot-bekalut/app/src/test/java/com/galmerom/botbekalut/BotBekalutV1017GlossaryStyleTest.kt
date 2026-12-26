@@ -3,17 +3,13 @@ package com.galmerom.botbekalut
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
-import com.galmerom.botbekalut.ui.GLOSSARY_WAVY_AMPLITUDE_DP
-import com.galmerom.botbekalut.ui.GLOSSARY_WAVY_STROKE_DP
-import com.galmerom.botbekalut.ui.GLOSSARY_WAVY_WAVELENGTH_DP
-import com.galmerom.botbekalut.ui.GlossaryLineSpan
 import com.galmerom.botbekalut.ui.glossaryLinkAnnotation
 import com.galmerom.botbekalut.ui.glossarySpanStyle
 import com.galmerom.botbekalut.ui.glossaryTermRanges
 import com.galmerom.botbekalut.ui.pushGlossaryTermAnnotation
 import com.galmerom.botbekalut.ui.theme.GlossaryGreen
-import com.galmerom.botbekalut.ui.wavyUnderlineCurves
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
@@ -22,99 +18,14 @@ import java.nio.file.Paths
 import kotlin.io.path.readText
 
 /**
- * 1.0.17 glossary style (task 087): deep green `#1B7A43` with a smooth
- * rounded wavy underline instead of the link-style straight underline, in
- * messages and in table cells. Regular links keep the theme color and the
- * straight underline; tapping a term still opens the definition popup.
+ * Glossary style from 1.0.18 (task 087), kept true in 1.0.18 (task 089):
+ * deep green `#1B7A43` term text with no straight underline, in messages
+ * and in table cells; the underline itself is now light green round dots
+ * (see BotBekalutV1018GlossaryDottedTest). Regular links keep the theme
+ * color and the straight underline; tapping a term still opens the
+ * definition popup.
  */
 class BotBekalutV1017GlossaryStyleTest {
-
-    // ---- Wavy curve computation (pure logic) ----
-
-    @Test
-    fun wavyCurveIsSmoothAlternatingAndStaysInSpan() {
-        val curves = wavyUnderlineCurves(
-            spans = listOf(GlossaryLineSpan(left = 10f, right = 80f, centerY = 100f)),
-            wavelengthPx = 14f,
-            amplitudePx = 3.5f,
-        )
-        assertEquals(1, curves.size)
-        val curve = curves.single()
-        assertEquals(10f, curve.startX, 0.001f)
-        assertEquals(100f, curve.startY, 0.001f)
-        // 70px at a 7px half wave: ten quadratic half waves, no zigzag.
-        assertEquals(10, curve.quads.size)
-        curve.quads.forEachIndexed { index, quad ->
-            // Every half wave ends back on the center line, inside the span.
-            assertEquals(100f, quad.endY, 0.001f)
-            assertTrue(quad.endX in 10f..80f)
-            assertTrue(quad.controlX in 10f..80f)
-            // Control points alternate below/above at twice the amplitude,
-            // so the curve itself peaks at the amplitude.
-            val expectedControlY = if (index % 2 == 0) 107f else 93f
-            assertEquals(expectedControlY, quad.controlY, 0.001f)
-            if (index > 0) {
-                assertTrue(quad.endX > curve.quads[index - 1].endX)
-            }
-        }
-        assertEquals(80f, curve.quads.last().endX, 0.001f)
-    }
-
-    @Test
-    fun wavyCurveUsesSpecifiedWavelengthAndAmplitude() {
-        // One full wavelength is two half waves: down, then up.
-        val curve = wavyUnderlineCurves(
-            spans = listOf(GlossaryLineSpan(left = 0f, right = 28f, centerY = 50f)),
-            wavelengthPx = 28f,
-            amplitudePx = 7f,
-        ).single()
-        assertEquals(2, curve.quads.size)
-        assertEquals(14f, curve.quads[0].endX, 0.001f)
-        assertEquals(64f, curve.quads[0].controlY, 0.001f)
-        assertEquals(28f, curve.quads[1].endX, 0.001f)
-        assertEquals(36f, curve.quads[1].controlY, 0.001f)
-
-        // The shipped geometry stays inside the owner's mockup ranges.
-        assertTrue(GLOSSARY_WAVY_STROKE_DP in 1.5f..1.6f)
-        assertTrue(GLOSSARY_WAVY_AMPLITUDE_DP in 1.5f..2f)
-        assertTrue(GLOSSARY_WAVY_WAVELENGTH_DP in 6f..8f)
-    }
-
-    @Test
-    fun termSplitOverTwoLinesGivesTwoSegments() {
-        val curves = wavyUnderlineCurves(
-            spans = listOf(
-                GlossaryLineSpan(left = 200f, right = 260f, centerY = 40f),
-                GlossaryLineSpan(left = 20f, right = 90f, centerY = 64f),
-            ),
-            wavelengthPx = 14f,
-            amplitudePx = 3.5f,
-        )
-        assertEquals(2, curves.size)
-        assertEquals(200f, curves[0].startX, 0.001f)
-        assertEquals(260f, curves[0].quads.last().endX, 0.001f)
-        assertEquals(20f, curves[1].startX, 0.001f)
-        assertEquals(90f, curves[1].quads.last().endX, 0.001f)
-    }
-
-    @Test
-    fun emptyOrZeroWidthSpanGivesNothing() {
-        assertTrue(
-            wavyUnderlineCurves(
-                spans = listOf(GlossaryLineSpan(left = 30f, right = 30f, centerY = 10f)),
-                wavelengthPx = 14f,
-                amplitudePx = 3.5f,
-            ).isEmpty(),
-        )
-        assertTrue(wavyUnderlineCurves(emptyList(), 14f, 3.5f).isEmpty())
-        assertTrue(
-            wavyUnderlineCurves(
-                spans = listOf(GlossaryLineSpan(left = 0f, right = 50f, centerY = 10f)),
-                wavelengthPx = 0f,
-                amplitudePx = 3.5f,
-            ).isEmpty(),
-        )
-    }
 
     // ---- Glossary ranges in the annotated string ----
 
@@ -170,8 +81,8 @@ class BotBekalutV1017GlossaryStyleTest {
             // Glossary terms go through the shared helper, ranges marked.
             assertTrue(source.contains("glossaryLinkAnnotation"))
             assertTrue(source.contains("pushGlossaryTermAnnotation()"))
-            // The wavy underline is drawn from the text layout.
-            assertTrue(source.contains("glossaryWavyUnderline(annotated, textLayout)"))
+            // The dotted underline is drawn from the text layout.
+            assertTrue(source.contains("glossaryDottedUnderline(annotated, textLayout)"))
             assertTrue(source.contains("onTextLayout = { textLayout = it }"))
             // Exactly one straight underline remains: the regular link,
             // still in the theme primary color.
@@ -181,22 +92,23 @@ class BotBekalutV1017GlossaryStyleTest {
 
         val helper = mainSource("com/galmerom/botbekalut/ui/GlossaryUnderline.kt")
         assertTrue(helper.contains("drawBehind"))
-        assertTrue(helper.contains("quadraticBezierTo"))
-        assertTrue(helper.contains("StrokeCap.Round"))
-        assertTrue(helper.contains("StrokeJoin.Round"))
+        assertTrue(helper.contains("drawCircle"))
+        assertTrue(helper.contains("GlossaryUnderlineGreen"))
+        assertFalse(helper.contains("quadraticBezierTo"))
         assertTrue(helper.contains("getBoundingBox"))
         assertTrue(helper.contains("getLineBaseline"))
         assertTrue(helper.contains("GlossaryGreen"))
 
         val color = mainSource("com/galmerom/botbekalut/ui/theme/Color.kt")
         assertTrue(color.contains("val GlossaryGreen = Color(0xFF1B7A43)"))
+        assertTrue(color.contains("val GlossaryUnderlineGreen = Color(0xFF7EC89A)"))
     }
 
     @Test
-    fun versionIs1017AndSigningStillReadsKeystoreProperties() {
+    fun versionIs1018AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 18"))
-        assertTrue(gradle.contains("versionName = \"1.0.17\""))
+        assertTrue(gradle.contains("versionCode = 19"))
+        assertTrue(gradle.contains("versionName = \"1.0.18\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 
