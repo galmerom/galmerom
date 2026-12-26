@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -20,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** List UI state kept in the shell, so returning from a card does not reset or jump. */
@@ -35,6 +38,16 @@ class SpeakerListState {
     var keywordState by mutableStateOf(KeywordState())
     var sort by mutableStateOf(SpeakerSort.SHARON_RATING)
     val listState = LazyListState()
+
+    /**
+     * Last sort/filters/keyword the list was shown with, remembered outside
+     * composition. The screen scrolls to the top only when the current values
+     * differ from these, so returning from a speaker card or switching tabs
+     * and coming back keeps the scroll position. Null until first shown.
+     */
+    var rememberedSort: SpeakerSort? = null
+    var rememberedFilters: SpeakerFilters? = null
+    var rememberedKeywordState: KeywordState? = null
 }
 
 /**
@@ -70,6 +83,23 @@ fun SpeakerListScreen(
     }
     val subcategoryOptions = remember(uiState.taxonomy, filters.domain, uiState.speakers) {
         subcategoryOptions(uiState.taxonomy, filters.domain, uiState.visibleSpeakers)
+    }
+
+    // Scroll back to the top when the sort, the filters or the keyword search
+    // changes, so the first speaker of the new result is at the top. The
+    // remembered values live in SpeakerListState (outside composition), so
+    // simply re-entering this screen does not scroll.
+    LaunchedEffect(listState.sort, filters, keywordState) {
+        val changed = listState.rememberedSort != null &&
+            (listState.rememberedSort != listState.sort ||
+                listState.rememberedFilters != filters ||
+                listState.rememberedKeywordState != keywordState)
+        listState.rememberedSort = listState.sort
+        listState.rememberedFilters = filters
+        listState.rememberedKeywordState = keywordState
+        if (changed && results.isNotEmpty()) {
+            listState.listState.scrollToItem(0)
+        }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -234,14 +264,28 @@ fun SpeakerListScreen(
 
         // 4) Speaker cards.
         if (results.isEmpty()) {
-            EmptyMessage(
-                when {
-                    uiState.status.kind == RepoStatusKind.LOADING -> "טוען מרצים…"
-                    keywordState.keywords.isNotEmpty() ->
+            if (uiState.status.kind == RepoStatusKind.LOADING) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator()
+                    Text(
+                        text = "טוען מאגר מרצים…",
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                EmptyMessage(
+                    if (keywordState.keywords.isNotEmpty()) {
                         "לא נמצאו מרצים שמתאימים למילות המפתח"
-                    else -> "אין מרצים שמתאימים לסינון"
-                },
-            )
+                    } else {
+                        "אין מרצים שמתאימים לסינון"
+                    },
+                )
+            }
         } else {
             LazyColumn(
                 state = listState.listState,

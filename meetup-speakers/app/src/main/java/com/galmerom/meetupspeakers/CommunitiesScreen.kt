@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -106,6 +108,9 @@ fun RelevanceScreen(
                         speaker = speaker,
                         onOpen = { onOpenSpeaker(speaker.id) },
                         bottomContent = {
+                            // One row, equal weights, single-line labels. The
+                            // «מעניינים» tab has exactly two buttons; the
+                            // «לא רלוונטיים» tab also keeps the move-back action.
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -113,31 +118,52 @@ fun RelevanceScreen(
                                 OutlinedButton(
                                     onClick = { onOpenSpeaker(speaker.id) },
                                     modifier = Modifier.weight(1f),
-                                ) { Text("פתיחת כרטיס") }
-                                OutlinedButton(
-                                    onClick = {
-                                        onSetRelevance(
-                                            speaker.id,
-                                            if (tab == Relevance.INTERESTING) {
-                                                Relevance.IRRELEVANT
-                                            } else {
-                                                Relevance.INTERESTING
-                                            },
-                                        )
-                                    },
-                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(
+                                        horizontal = 4.dp,
+                                        vertical = 8.dp,
+                                    ),
                                 ) {
                                     Text(
-                                        if (tab == Relevance.INTERESTING) {
-                                            "העברה ללא רלוונטיים"
-                                        } else {
-                                            "העברה למעניינים"
-                                        },
+                                        "פתיחת כרטיס",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
+                                }
+                                if (tab == Relevance.IRRELEVANT) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onSetRelevance(
+                                                speaker.id,
+                                                Relevance.INTERESTING,
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(
+                                            horizontal = 4.dp,
+                                            vertical = 8.dp,
+                                        ),
+                                    ) {
+                                        Text(
+                                            "העברה למעניינים",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                                 OutlinedButton(
                                     onClick = { onSetRelevance(speaker.id, Relevance.NONE) },
-                                ) { Text("הסרה") }
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(
+                                        horizontal = 4.dp,
+                                        vertical = 8.dp,
+                                    ),
+                                ) {
+                                    Text(
+                                        "הסרה",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         },
                     )

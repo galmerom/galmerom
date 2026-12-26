@@ -39,6 +39,50 @@ data class RepoStatus(
     val isReady: Boolean get() = kind == RepoStatusKind.READY
 }
 
+const val REPO_CONNECTION_ERROR_MESSAGE: String =
+    "לא הצלחנו להתחבר למסד הנתונים. בדקו את החיבור לאינטרנט ונסו שוב."
+
+const val REPO_PERMISSION_DENIED_MESSAGE: String =
+    "המכשיר הזה אינו מורשה לגשת למאגר המרצים. " +
+        "אם זה הטלפון הנכון, צריך לאשר אותו במסד הנתונים."
+
+/**
+ * Status after a snapshot of the speakers collection was delivered (a cached
+ * snapshot counts). Loading finishes only here — never right after the
+ * listeners are attached — and an error status is never overwritten by READY.
+ */
+fun statusAfterSpeakersSnapshot(current: RepoStatus): RepoStatus = when (current.kind) {
+    RepoStatusKind.LOADING, RepoStatusKind.READY -> RepoStatus(RepoStatusKind.READY)
+    RepoStatusKind.NOT_CONFIGURED,
+    RepoStatusKind.PERMISSION_DENIED,
+    RepoStatusKind.ERROR -> current
+}
+
+/**
+ * Status after the speakers listener failed. A permission failure always
+ * shows PERMISSION_DENIED (as before). Any other failure before the first
+ * snapshot ends the loading state with ERROR instead of leaving the app
+ * stuck in LOADING; after the first snapshot the current status is kept.
+ * An existing error or NOT_CONFIGURED status is never downgraded.
+ */
+fun statusAfterSpeakersListenerError(
+    current: RepoStatus,
+    permissionDenied: Boolean,
+    firstSnapshotArrived: Boolean,
+): RepoStatus = when {
+    current.kind == RepoStatusKind.NOT_CONFIGURED -> current
+    permissionDenied -> RepoStatus(
+        RepoStatusKind.PERMISSION_DENIED,
+        REPO_PERMISSION_DENIED_MESSAGE,
+    )
+    firstSnapshotArrived -> current
+    current.kind == RepoStatusKind.LOADING -> RepoStatus(
+        RepoStatusKind.ERROR,
+        REPO_CONNECTION_ERROR_MESSAGE,
+    )
+    else -> current
+}
+
 /**
  * Data access behind an interface, with an in-memory fake for unit tests.
  * The app writes only the user fields plus new pending documents.
@@ -146,6 +190,10 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var started = false
 
+    /** True once the first speakers snapshot (cache or server) was delivered. */
+    @Volatile
+    private var firstSpeakersSnapshotArrived = false
+
     override val speakers = MutableStateFlow<List<Speaker>>(emptyList())
     override val communities = MutableStateFlow<List<Community>>(emptyList())
     override val metaState = MutableStateFlow(MetaState())
@@ -179,13 +227,16 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
                 }
                 signInAnonymously()
                 attachListeners(firestore)
-                status.value = RepoStatus(RepoStatusKind.READY)
+                // Stay LOADING until the first speakers snapshot arrives; the
+                // speakers listener switches to READY (see attachListeners).
             } catch (e: Exception) {
                 report("firestore_start", e)
-                status.value = RepoStatus(
-                    RepoStatusKind.ERROR,
-                    "לא הצלחנו להתחבר למסד הנתונים. בדקו את החיבור לאינטרנט ונסו שוב.",
-                )
+                if (status.value.kind == RepoStatusKind.LOADING) {
+                    status.value = RepoStatus(
+                        RepoStatusKind.ERROR,
+                        REPO_CONNECTION_ERROR_MESSAGE,
+                    )
+                }
             }
         }
     }
@@ -203,14 +254,27 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
         ErrorReporter.report(appContext, error, screen = stage)
     }
 
-    private fun onListenerError(stage: String, error: FirebaseFirestoreException?) {
+    private fun onListenerError(
+        stage: String,
+        error: FirebaseFirestoreException?,
+        speakersListener: Boolean = false,
+    ) {
         if (error == null) return
         report(stage, error)
-        if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+        val permissionDenied =
+            error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+        if (speakersListener) {
+            status.value = statusAfterSpeakersListenerError(
+                current = status.value,
+                permissionDenied = permissionDenied,
+                firstSnapshotArrived = firstSpeakersSnapshotArrived,
+            )
+        } else if (permissionDenied &&
+            status.value.kind != RepoStatusKind.NOT_CONFIGURED
+        ) {
             status.value = RepoStatus(
                 RepoStatusKind.PERMISSION_DENIED,
-                "המכשיר הזה אינו מורשה לגשת למאגר המרצים. " +
-                    "אם זה הטלפון הנכון, צריך לאשר אותו במסד הנתונים.",
+                REPO_PERMISSION_DENIED_MESSAGE,
             )
         }
     }
@@ -224,11 +288,13 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
     private fun attachListeners(firestore: FirebaseFirestore) {
         firestore.collection(Collections.SPEAKERS)
             .addSnapshotListener { snapshot, error ->
-                onListenerError("speakers_listener", error)
+                onListenerError("speakers_listener", error, speakersListener = true)
                 if (snapshot != null) {
                     speakers.value = snapshot.documents.map { doc ->
                         speakerFromMap(doc.id, plainMap(doc.data))
                     }
+                    firstSpeakersSnapshotArrived = true
+                    status.value = statusAfterSpeakersSnapshot(status.value)
                 }
             }
         firestore.collection(Collections.COMMUNITIES)

@@ -1,14 +1,21 @@
 package com.galmerom.meetupspeakers
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -27,8 +34,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -43,6 +53,7 @@ fun SpeakerDetailScreen(
 ) {
     val context = LocalContext.current
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showContactDialog by remember { mutableStateOf(false) }
     var contactNotes by remember(speaker.id) { mutableStateOf(speaker.contactNotes) }
     var notes by remember(speaker.id) { mutableStateOf(speaker.notes) }
 
@@ -62,7 +73,32 @@ fun SpeakerDetailScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.Top) {
-                SpeakerPhoto(speaker = speaker, size = 88.dp)
+                // Tapping the profile photo opens the contact details dialog.
+                // A small green dot marks that contact details are saved.
+                Box(
+                    modifier = Modifier
+                        .semantics { contentDescription = "פרטי קשר" }
+                        .clickable {
+                            contactNotes = speaker.contactNotes
+                            showContactDialog = true
+                        },
+                ) {
+                    SpeakerPhoto(speaker = speaker, size = 88.dp)
+                    if (speaker.contactNotes.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(StatusColors.interesting)
+                                .border(
+                                    2.dp,
+                                    MaterialTheme.colorScheme.surface,
+                                    CircleShape,
+                                ),
+                        )
+                    }
+                }
                 Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(
                         text = bidi(speaker.name),
@@ -92,10 +128,75 @@ fun SpeakerDetailScreen(
             if (speaker.headline.isNotBlank() && speaker.headline != speaker.title) {
                 Text(text = speaker.headline, style = MaterialTheme.typography.bodyMedium)
             }
-            if (speaker.shortBio.isNotBlank()) {
+            if (showSummaryCard(speaker.headline, speaker.shortBio)) {
                 SectionCard(title = "תקציר") {
                     Text(text = speaker.shortBio, style = MaterialTheme.typography.bodyMedium)
                 }
+            }
+
+            // One compact row: rating dropdown, outreach dropdown, green
+            // meetup-count circle. Short labels and small padding keep it on
+            // one line also at the largest font size.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompactDropdown(
+                    label = "ציון",
+                    valueText = ratingDropdownValueText(speaker.sharonRating),
+                    options = RATING_DROPDOWN_OPTIONS,
+                    onSelect = { index ->
+                        appState.setRating(speaker.id, ratingForDropdownIndex(index))
+                    },
+                    modifier = Modifier.weight(0.85f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                )
+                CompactDropdown(
+                    label = "פנייה",
+                    valueText = speaker.outreachStatus.hebrew,
+                    options = OutreachStatus.entries.map { it.hebrew },
+                    onSelect = { index ->
+                        appState.setOutreach(speaker.id, OutreachStatus.entries[index])
+                    },
+                    modifier = Modifier.weight(1.15f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                )
+                MeetupCountCircle(count = greenCircleCount(speaker), size = 44.dp)
+            }
+
+            SectionCard(title = "הרצאות קודמות") {
+                val talks = talksNewestFirst(speaker)
+                if (talks.isEmpty()) {
+                    Text("אין הרצאות קודמות במאגר.")
+                } else {
+                    talks.forEachIndexed { index, talk ->
+                        if (index > 0) {
+                            Spacer(Modifier.height(6.dp))
+                            HorizontalDivider()
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        TalkSubCard(talk = talk)
+                    }
+                }
+            }
+
+            SectionCard(title = "הערות של שרון") {
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    placeholder = { Text("הערות חופשיות") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                )
+                Button(
+                    onClick = {
+                        appState.saveNotes(speaker.id, notes) {
+                            appState.showMessage("ההערות נשמרו.")
+                        }
+                    },
+                    enabled = notes != speaker.notes,
+                ) { Text("שמירת הערות") }
             }
 
             Row(
@@ -123,96 +224,6 @@ fun SpeakerDetailScreen(
                 onIrrelevant = { appState.setRelevance(speaker.id, Relevance.IRRELEVANT) },
             )
 
-            SectionCard(title = "פרטי קשר") {
-                OutlinedTextField(
-                    value = contactNotes,
-                    onValueChange = { contactNotes = it },
-                    placeholder = { Text("טלפון, מייל או פרט קשר אחר") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(
-                    onClick = {
-                        appState.saveContactNotes(speaker.id, contactNotes) {
-                            appState.showMessage("פרטי הקשר נשמרו.")
-                        }
-                    },
-                    enabled = contactNotes != speaker.contactNotes,
-                ) { Text("שמירת פרטי קשר") }
-            }
-
-            SectionCard(title = "סטטוס פנייה") {
-                TagFlow {
-                    OutreachStatus.entries.forEach { status ->
-                        FilterChip(
-                            selected = speaker.outreachStatus == status,
-                            onClick = { appState.setOutreach(speaker.id, status) },
-                            label = { Text(status.hebrew) },
-                        )
-                    }
-                }
-            }
-
-            SectionCard(title = "ציון של שרון") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    StarsRow(
-                        rating = speaker.sharonRating,
-                        starSizeSp = 34,
-                        onTap = { star ->
-                            appState.setRating(
-                                speaker.id,
-                                toggledRating(speaker.sharonRating, star),
-                            )
-                        },
-                    )
-                    MeetupCountCircle(count = greenCircleCount(speaker), size = 56.dp)
-                }
-                Text(
-                    text = MEETUP_COUNT_TOOLTIP + ": " + greenCircleCount(speaker),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = "לחיצה על כוכב קובעת ציון 1–5, לחיצה נוספת על אותו כוכב מוחקת.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            SectionCard(title = "הערות של שרון") {
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    placeholder = { Text("הערות חופשיות") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                )
-                Button(
-                    onClick = {
-                        appState.saveNotes(speaker.id, notes) {
-                            appState.showMessage("ההערות נשמרו.")
-                        }
-                    },
-                    enabled = notes != speaker.notes,
-                ) { Text("שמירת הערות") }
-            }
-
-            SectionCard(title = "הרצאות קודמות") {
-                val talks = talksNewestFirst(speaker)
-                if (talks.isEmpty()) {
-                    Text("אין הרצאות קודמות במאגר.")
-                } else {
-                    talks.forEachIndexed { index, talk ->
-                        if (index > 0) {
-                            Spacer(Modifier.height(6.dp))
-                            HorizontalDivider()
-                            Spacer(Modifier.height(6.dp))
-                        }
-                        TalkSubCard(talk = talk)
-                    }
-                }
-            }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -228,6 +239,30 @@ fun SpeakerDetailScreen(
             },
         ) {
             Text("למחוק את " + speaker.name + " מהרשימה? המרצה לא יופיע שוב בשום מסך.")
+        }
+    }
+
+    if (showContactDialog) {
+        OpaqueAppDialog(
+            title = "פרטי קשר",
+            onDismiss = { showContactDialog = false },
+            confirmText = "שמירת פרטי קשר",
+            dismissText = "ביטול",
+            onConfirm = {
+                showContactDialog = false
+                appState.saveContactNotes(speaker.id, contactNotes) {
+                    appState.showMessage("פרטי הקשר נשמרו.")
+                }
+            },
+        ) {
+            // The field is prefilled with the saved details, so the same
+            // dialog is used both for viewing and for editing them.
+            OutlinedTextField(
+                value = contactNotes,
+                onValueChange = { contactNotes = it },
+                placeholder = { Text("טלפון, מייל או פרט קשר אחר") },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

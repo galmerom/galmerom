@@ -301,15 +301,17 @@ fun highlightRanges(text: String, terms: List<String>): List<IntRange> {
 // ---------------------------------------------------------------- sorting
 
 /**
- * Default order: Sharon's rating first (high to low, unrated last), then the
- * automatic ordering — spoke-in-north bonus, recently-active bonus, talk count,
- * name. The automatic ordering is used only for sorting and is never displayed.
+ * Default order: Sharon's rating first (high to low, unrated counts as 0 and
+ * comes last), then talk count (meetups, high to low) as the secondary sort,
+ * then the automatic tie-breakers — spoke-in-north bonus, recently-active
+ * bonus, name. The automatic ordering is used only for sorting and is never
+ * displayed.
  */
 val defaultSpeakerComparator: Comparator<Speaker> =
     compareByDescending<Speaker> { it.sharonRating ?: 0 }
+        .thenByDescending { it.talkCount }
         .thenByDescending { it.spokeInNorth }
         .thenByDescending { it.recentlyActive }
-        .thenByDescending { it.talkCount }
         .thenBy { it.name.lowercase() }
 
 fun sortSpeakers(speakers: List<Speaker>, sort: SpeakerSort): List<Speaker> = when (sort) {
@@ -381,6 +383,27 @@ fun initials(name: String): String {
 fun toggledRating(current: Int?, tapped: Int): Int? {
     val value = tapped.coerceIn(1, 5)
     return if (current == value) null else value
+}
+
+/** Compact rating dropdown on the speaker card: index 0 clears, 1..5 set that rating. */
+val RATING_DROPDOWN_OPTIONS: List<String> =
+    listOf("ללא ציון", "1★", "2★", "3★", "4★", "5★")
+
+fun ratingForDropdownIndex(index: Int): Int? = if (index in 1..5) index else null
+
+/** Short value shown on the closed rating dropdown, so the compact row fits one line. */
+fun ratingDropdownValueText(rating: Int?): String =
+    if (rating != null && rating in 1..5) rating.toString() + "★" else "ללא"
+
+/**
+ * The «תקציר» card is hidden when there is no summary, and also when the
+ * summary repeats the headline (same text after trim, ignoring case), so the
+ * same sentence never appears twice on the speaker card.
+ */
+fun showSummaryCard(headline: String, shortBio: String): Boolean {
+    val summary = shortBio.trim()
+    if (summary.isEmpty()) return false
+    return !summary.equals(headline.trim(), ignoreCase = true)
 }
 
 /**

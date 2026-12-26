@@ -300,7 +300,6 @@ private fun SideMenuContent(
                 }
             }
         }
-        Text("ערכת בהירה בלבד. בלי מצב כהה.", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(16.dp))
 
         Text("גודל גופן", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -313,10 +312,6 @@ private fun SideMenuContent(
                 )
             }
         }
-        Text(
-            "אפשר רק להגדיל. אין הקטנה מתחת לגודל הרגיל.",
-            style = MaterialTheme.typography.bodySmall,
-        )
         Spacer(Modifier.height(16.dp))
 
         Text(
@@ -325,14 +320,6 @@ private fun SideMenuContent(
             fontWeight = FontWeight.Bold,
         )
         Text(text = weeklyUpdateText(metaState), style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(16.dp))
-
-        Text("אודות", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            text = "מאגר מרצים למיטאפים: חיפוש וסינון לפי תחום, מגורים, הרצאות קודמות וקהילות.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        AppVersionFooter()
     }
 }
 

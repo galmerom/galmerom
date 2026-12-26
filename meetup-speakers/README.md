@@ -1,4 +1,4 @@
-# מרצים למיטאפים (meetup-speakers) v1.0.0
+# מרצים למיטאפים (meetup-speakers) v1.0.1
 
 Android app (Kotlin, Jetpack Compose, Material 3, Hebrew RTL) for finding
 meetup speakers: speaker list with domain/subcategory/residence/talk-location/
@@ -7,7 +7,7 @@ equivalents, speaker card, quick add from a LinkedIn link (including
 ACTION_SEND sharing), «מעניינים / לא רלוונטיים» lists, communities and their
 meetups, and a right-side menu with five light themes and four font sizes.
 
-Package: `com.galmerom.meetupspeakers`, versionName `1.0.0`.
+Package: `com.galmerom.meetupspeakers`, versionName `1.0.1`.
 
 ## Data
 

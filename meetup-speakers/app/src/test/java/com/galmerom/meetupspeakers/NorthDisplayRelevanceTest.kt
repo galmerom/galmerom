@@ -101,7 +101,7 @@ class NorthDisplayRelevanceTest {
     }
 
     @Test
-    fun defaultSortRatingThenAutomaticOrdering() {
+    fun defaultSortRatingThenTalkCountThenAutomaticOrdering() {
         val unratedManyTalks = speaker(
             id = "u", name = "Speaker U", talkCount = 20, spokeInNorth = true,
             recentlyActive = true, linkedinUrl = "https://www.linkedin.com/in/speaker-u",
@@ -127,7 +127,7 @@ class NorthDisplayRelevanceTest {
             SpeakerSort.SHARON_RATING,
         )
         assertEquals(
-            listOf("r5", "r4n", "r4a", "r4p", "u"),
+            listOf("r5", "r4a", "r4p", "r4n", "u"),
             sorted.map { it.id },
         )
     }
