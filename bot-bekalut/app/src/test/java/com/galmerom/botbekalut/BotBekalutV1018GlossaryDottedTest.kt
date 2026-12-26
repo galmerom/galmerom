@@ -60,11 +60,19 @@ class BotBekalutV1018GlossaryDottedTest {
 
     @Test
     fun shippedDotGeometryMatchesMockup() {
-        assertEquals(1.15f, GLOSSARY_DOT_DIAMETER_DP, 0.001f)
-        assertTrue(GLOSSARY_DOT_SPACING_DP in 5f..6f)
-        assertEquals(2.2f, GLOSSARY_DOT_BASELINE_OFFSET_DP, 0.001f)
-        // Clearly separated dots: spacing is several times the diameter.
-        assertTrue(GLOSSARY_DOT_SPACING_DP > 4f * GLOSSARY_DOT_DIAMETER_DP)
+        // 1.0.19 (task 090): radius 1.15dp like the mockup, so the diameter
+        // is 2.3dp; centers 6.5dp apart, centers 2.8dp below the baseline.
+        assertEquals(2.3f, GLOSSARY_DOT_DIAMETER_DP, 0.001f)
+        assertEquals(1.15f, GLOSSARY_DOT_DIAMETER_DP / 2f, 0.001f)
+        assertEquals(6.5f, GLOSSARY_DOT_SPACING_DP, 0.001f)
+        assertEquals(2.8f, GLOSSARY_DOT_BASELINE_OFFSET_DP, 0.001f)
+        // Clearly separated dots: about 4.2dp of clear space between them.
+        assertTrue(GLOSSARY_DOT_SPACING_DP > GLOSSARY_DOT_DIAMETER_DP)
+        assertEquals(
+            4.2f,
+            GLOSSARY_DOT_SPACING_DP - GLOSSARY_DOT_DIAMETER_DP,
+            0.001f,
+        )
     }
 
     @Test
@@ -205,10 +213,10 @@ class BotBekalutV1018GlossaryDottedTest {
     }
 
     @Test
-    fun versionIs1018AndSigningStillReadsKeystoreProperties() {
+    fun versionIs1019AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 19"))
-        assertTrue(gradle.contains("versionName = \"1.0.18\""))
+        assertTrue(gradle.contains("versionCode = 20"))
+        assertTrue(gradle.contains("versionName = \"1.0.19\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 

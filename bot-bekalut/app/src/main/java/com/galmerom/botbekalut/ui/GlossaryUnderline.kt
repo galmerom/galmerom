@@ -20,7 +20,8 @@ import kotlin.math.min
 /**
  * Glossary terms (`[[term|definition]]`) in deep green with a light green
  * round dotted underline, so they no longer look like regular links and the
- * mark stays gentle in paragraphs with several terms (1.0.18, task 089).
+ * mark stays gentle in paragraphs with several terms (1.0.18, task 089;
+ * dot size matched to the approved mockup in 1.0.19, task 090).
  * Shared by MessageView and TableView:
  * the span style, the range marking in the annotated string, and the dotted
  * drawing all live here.
@@ -29,12 +30,17 @@ import kotlin.math.min
 /** String-annotation tag marking the character range of a glossary term. */
 const val GLOSSARY_TERM_ANNOTATION_TAG = "glossary-term"
 
-/** Dotted underline geometry, in dp (converted to px at draw time). */
-const val GLOSSARY_DOT_DIAMETER_DP = 1.15f
-const val GLOSSARY_DOT_SPACING_DP = 5.5f
+/**
+ * Dotted underline geometry, in dp (converted to px at draw time). Each dot
+ * has radius 1.15dp, i.e. diameter 2.3dp, exactly like the approved mockup
+ * (option 3 drew the dots with r="1.15"); centers are 6.5dp apart, leaving
+ * about 4.2dp of clear space between neighboring dots.
+ */
+const val GLOSSARY_DOT_DIAMETER_DP = 2.3f
+const val GLOSSARY_DOT_SPACING_DP = 6.5f
 
 /** Distance from the text baseline to the center of the dots, in dp. */
-const val GLOSSARY_DOT_BASELINE_OFFSET_DP = 2.2f
+const val GLOSSARY_DOT_BASELINE_OFFSET_DP = 2.8f
 
 /** Deep green, no straight underline: the dots below carry the mark. */
 fun glossarySpanStyle(): SpanStyle = SpanStyle(
