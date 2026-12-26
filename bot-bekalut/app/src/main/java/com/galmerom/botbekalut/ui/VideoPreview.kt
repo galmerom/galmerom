@@ -30,19 +30,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.galmerom.botbekalut.domain.canSaveVideoUrlToSaved
-import com.galmerom.botbekalut.domain.youtubeThumbnailUrl
-import com.galmerom.botbekalut.domain.youtubeVideoId
+import com.galmerom.botbekalut.domain.resolveVideoPreviewThumbUrl
 
 @Composable
 fun VideoPreview(
     url: String,
     modifier: Modifier = Modifier,
     onSave: (() -> Unit)? = null,
+    thumbUrl: String = "",
 ) {
     if (url.isBlank()) return
     val context = LocalContext.current
-    val videoId = remember(url) { youtubeVideoId(url) }
-    var failed by remember(url) { mutableStateOf(false) }
+    val previewThumbUrl = remember(url, thumbUrl) { resolveVideoPreviewThumbUrl(url, thumbUrl) }
+    var failed by remember(url, thumbUrl) { mutableStateOf(false) }
     val openLink = {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         try {
@@ -67,9 +67,9 @@ fun VideoPreview(
         Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        if (videoId != null && !failed) {
+        if (previewThumbUrl != null && !failed) {
             AsyncImage(
-                model = youtubeThumbnailUrl(videoId),
+                model = previewThumbUrl,
                 contentDescription = "סרטון",
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.Center,

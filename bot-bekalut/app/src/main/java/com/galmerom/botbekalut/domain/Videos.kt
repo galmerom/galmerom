@@ -27,6 +27,18 @@ fun youtubeVideoId(url: String): String? {
 
 fun youtubeThumbnailUrl(videoId: String): String = "https://img.youtube.com/vi/$videoId/hqdefault.jpg"
 
+/**
+ * Thumbnail image URL for a video preview card, or null when there is none.
+ * An explicit [thumbUrl] (for example the Firestore `thumb_url` of an X post)
+ * wins; otherwise a YouTube link falls back to its YouTube thumbnail.
+ */
+fun resolveVideoPreviewThumbUrl(url: String, thumbUrl: String): String? {
+    val explicit = thumbUrl.trim()
+    if (explicit.isNotEmpty()) return explicit
+    val videoId = youtubeVideoId(url) ?: return null
+    return youtubeThumbnailUrl(videoId)
+}
+
 private fun queryParam(query: String?, key: String): String? {
     if (query.isNullOrBlank()) return null
     return query.split('&').firstNotNullOfOrNull { part ->

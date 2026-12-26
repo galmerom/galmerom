@@ -41,6 +41,7 @@ import com.galmerom.botbekalut.domain.feedScrollProgress
 import com.galmerom.botbekalut.domain.feedScrollbarAtBottom
 import com.galmerom.botbekalut.domain.feedScrollbarAtTop
 import com.galmerom.botbekalut.domain.feedThumbLength
+import com.galmerom.botbekalut.domain.scrollPercentBubbleY
 import com.galmerom.botbekalut.domain.scrollPercentLabel
 import com.galmerom.botbekalut.domain.scrollPercentVisible
 import kotlinx.coroutines.launch
@@ -214,22 +215,30 @@ fun FeedScrollbar(listState: LazyListState) {
                     },
             )
             if (scrollPercentVisible(scrollable || dragProgress >= 0f) && heightPx > 0) {
-                // Always-visible percent bubble just right of the left-edge bar,
-                // centered on the thumb and kept inside the track. It has no
-                // pointer input of its own, so it never blocks taps on content.
+                // Always-visible percent bubble at the left edge, aligned over
+                // the scrollbar strip and placed just above the thumb (just
+                // below it near 0%, where there is no room above), so it does
+                // not cover the feed text. It has no pointer input of its own,
+                // so it never blocks taps or drags.
                 val bubbleHeightPx = with(density) { 22.dp.toPx() }
                 val trackPx = (heightPx - 2 * padPx).coerceAtLeast(1f)
-                val thumbCenterPx = padPx +
-                    bubbleProgress * (trackPx - bubbleThumbPx) + bubbleThumbPx / 2f
-                val bubbleYPx = (thumbCenterPx - bubbleHeightPx / 2f)
-                    .coerceIn(padPx, (heightPx - padPx - bubbleHeightPx).coerceAtLeast(padPx))
+                val thumbTopPx = padPx + bubbleProgress * (trackPx - bubbleThumbPx)
+                val thumbBottomPx = thumbTopPx + bubbleThumbPx
+                val bubbleYPx = scrollPercentBubbleY(
+                    thumbTopPx = thumbTopPx,
+                    thumbBottomPx = thumbBottomPx,
+                    bubbleHeightPx = bubbleHeightPx,
+                    gapPx = with(density) { 4.dp.toPx() },
+                    padPx = padPx,
+                    heightPx = heightPx.toFloat(),
+                )
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
-                        .offset { IntOffset(with(density) { 28.dp.roundToPx() }, bubbleYPx.toInt()) }
+                        .offset { IntOffset(with(density) { 2.dp.roundToPx() }, bubbleYPx.toInt()) }
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
                 ) {
                     Text(
                         scrollPercentLabel(bubbleProgress),

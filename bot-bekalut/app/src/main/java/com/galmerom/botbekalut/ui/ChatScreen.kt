@@ -1216,7 +1216,9 @@ private fun MessageBubble(
                                     onSave = { onSaveVideo(clip.url) },
                                 )
                             } else {
-                                if (poster != null && poster.url.isNotBlank()) {
+                                // The poster is shown as a separate image only when it was
+                                // not used as the preview thumbnail inside the video card.
+                                if (poster != null && poster.url.isNotBlank() && clip.thumbUrl.isNotBlank() && poster.url != clip.thumbUrl) {
                                     ChatImage(
                                         url = poster.url,
                                         alt = poster.alt,
@@ -1225,9 +1227,11 @@ private fun MessageBubble(
                                     )
                                 }
                                 val link = clip.pageUrl.ifBlank { clip.url }
+                                val previewThumb = clip.thumbUrl.ifBlank { poster?.url.orEmpty() }
                                 if (link.isNotBlank()) {
                                     VideoPreview(
                                         url = link,
+                                        thumbUrl = previewThumb,
                                         onSave = if (isDirectVideo(link)) {
                                             { onSaveVideo(link) }
                                         } else {

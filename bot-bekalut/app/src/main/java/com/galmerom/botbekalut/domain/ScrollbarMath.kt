@@ -95,3 +95,21 @@ fun scrollPercentLabel(progress: Float): String {
 
 /** The percent bubble is shown exactly when the scrollbar itself is: only if the feed can scroll. */
 fun scrollPercentVisible(canScroll: Boolean): Boolean = canScroll
+
+/**
+ * Top offset (px) of the percent bubble: just above the thumb, or just below it
+ * when there is no room above (near 0%). The result is clamped inside the track
+ * so the bubble is never clipped off-screen.
+ */
+fun scrollPercentBubbleY(
+    thumbTopPx: Float,
+    thumbBottomPx: Float,
+    bubbleHeightPx: Float,
+    gapPx: Float,
+    padPx: Float,
+    heightPx: Float,
+): Float {
+    val preferred = thumbTopPx - bubbleHeightPx - gapPx
+    val y = if (preferred < padPx) thumbBottomPx + gapPx else preferred
+    return y.coerceIn(padPx, (heightPx - padPx - bubbleHeightPx).coerceAtLeast(padPx))
+}

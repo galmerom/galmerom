@@ -213,10 +213,10 @@ class BotBekalutV1018GlossaryDottedTest {
     }
 
     @Test
-    fun versionIs1019AndSigningStillReadsKeystoreProperties() {
+    fun versionIs1020AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 20"))
-        assertTrue(gradle.contains("versionName = \"1.0.19\""))
+        assertTrue(gradle.contains("versionCode = 21"))
+        assertTrue(gradle.contains("versionName = \"1.0.20\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 
