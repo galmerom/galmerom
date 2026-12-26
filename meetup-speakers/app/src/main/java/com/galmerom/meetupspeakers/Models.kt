@@ -91,6 +91,7 @@ data class Speaker(
     val deleted: Boolean = false,
     val deletedAtMillis: Long? = null,
     val userUpdatedAtMillis: Long? = null,
+    val customCategoryIds: List<String> = emptyList(),
 ) {
     /** Residence city to show, or null when unknown (then nothing is shown). */
     val displayCity: String?
@@ -193,6 +194,7 @@ enum class SpeakerSort(val hebrew: String) {
 data class SpeakerFilters(
     val domain: String? = null, // null = הכל
     val subcategory: String? = null, // null = הכל
+    val customCategoryId: String? = null, // null = no custom-category filter
     val residence: ResidenceFilter = ResidenceFilter.ALL_COUNTRY,
     val talkLocation: TalkLocationFilter = TalkLocationFilter.ALL_COUNTRY,
     val outreach: OutreachStatus? = null, // null = הכל
@@ -249,3 +251,20 @@ data class CommunityFilters(
         val SOURCES: List<String> = listOf("Meetup", "Luma")
     }
 }
+
+
+/** User-added category, stored in meetup_speakers_meta/custom_categories. */
+data class CustomCategory(
+    val id: String,
+    val name: String = "",
+    val createdAtMillis: Long? = null,
+)
+
+/** Named speaker list, stored in meetup_speaker_lists/{listId}. */
+data class NamedSpeakerList(
+    val id: String,
+    val name: String = "",
+    val speakerIds: List<String> = emptyList(),
+    val createdAtMillis: Long? = null,
+    val updatedAtMillis: Long? = null,
+)

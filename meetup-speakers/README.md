@@ -1,20 +1,31 @@
-# מרצים למיטאפים (meetup-speakers) v1.0.1
+# מרצים למיטאפים (meetup-speakers) v1.0.2
 
 Android app (Kotlin, Jetpack Compose, Material 3, Hebrew RTL) for finding
 meetup speakers: speaker list with domain/subcategory/residence/talk-location/
-outreach filters, keyword search below the filter row with Hebrew <-> English
-equivalents, speaker card, quick add from a LinkedIn link (including
-ACTION_SEND sharing), «מעניינים / לא רלוונטיים» lists, communities and their
+outreach filters, a compact «איפוס מסננים» reset, one-line keyword search
+below the filter row with bilingual Hebrew <-> English synonym search
+(including Industry 4.0 terms), user-added categories with a
+«+ הוסף קטגוריה» button, speaker card with category and list editors,
+quick add from a LinkedIn link (including ACTION_SEND sharing), multiple
+named lists next to the default «מעניינים» list and «לא רלוונטיים»,
+communities and their
 meetups, and a right-side menu with five light themes and four font sizes.
 
-Package: `com.galmerom.meetupspeakers`, versionName `1.0.1`.
+Package: `com.galmerom.meetupspeakers`, versionName `1.0.2`.
 
 ## Data
 
 Cloud Firestore, exactly the schema in `FIRESTORE_SCHEMA.md` (task 086 inputs):
 `meetup_speakers`, `meetup_communities` (+ `events`), `meetup_speakers_meta`
-(`state`, `taxonomy`, `keyword_synonyms`, `blocklist`),
-`meetup_speakers_pending`, `meetup_speakers_errors`.
+(`state`, `taxonomy`, `keyword_synonyms`, `blocklist`, `custom_categories`),
+`meetup_speaker_lists`, `meetup_speakers_pending`, `meetup_speakers_errors`.
+Custom categories live in `meetup_speakers_meta/custom_categories`
+(`categories` array of `{id, name, createdAt}`, plus `updatedAt`) and are
+assigned through the speaker user field `customCategoryIds`. Named lists
+live in `meetup_speaker_lists/{listId}` (`name`, `speakerIds`, `createdAt`,
+`updatedAt`); the default «מעניינים» list stays `relevance == "interesting"`
+on the speaker. If the new locations are not readable or writable yet, the
+app keeps working with the built-in categories and the default lists.
 Offline persistence is enabled; sign-in is Firebase Anonymous Auth (mapped
 devices only, no login screen). The app writes only the user fields plus new
 pending documents. Deleted or blocklisted speakers are hidden everywhere.
@@ -32,7 +43,8 @@ crashing.
 - `Repository.kt` — repository interface, in-memory fake, Firestore impl.
 - `AppState.kt` — state holder collecting repository flows.
 - `AppShell.kt` — drawer, bottom navigation, overlay navigation.
-- `SpeakerListScreen.kt`, `SpeakerCard.kt`, `SpeakerDetailScreen.kt`
+- `SpeakerListScreen.kt`, `SpeakerCard.kt`, `SpeakerDetailScreen.kt`,
+  `CategoriesListsUi.kt` (category/list dialogs),
   (incl. quick add), `CommunitiesScreen.kt` (incl. relevance lists),
   `UiCommon.kt` — screens and shared UI.
 

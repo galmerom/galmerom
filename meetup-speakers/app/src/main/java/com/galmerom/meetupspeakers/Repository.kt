@@ -9,6 +9,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Transaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.util.UUID
 
 object Collections {
     const val SPEAKERS = "meetup_speakers"
@@ -28,6 +31,8 @@ object Collections {
     const val META_TAXONOMY = "taxonomy"
     const val META_SYNONYMS = "keyword_synonyms"
     const val META_BLOCKLIST = "blocklist"
+    const val META_CUSTOM_CATEGORIES = "custom_categories"
+    const val LISTS = "meetup_speaker_lists"
 }
 
 enum class RepoStatusKind { LOADING, READY, NOT_CONFIGURED, PERMISSION_DENIED, ERROR }
@@ -84,6 +89,13 @@ fun statusAfterSpeakersListenerError(
 }
 
 /**
+ * Status after an optional listener (custom categories / named lists) failed.
+ * The new features degrade quietly: the global status never changes, so the
+ * speaker list stays visible exactly as in 1.0.1.
+ */
+fun statusAfterOptionalListenerError(current: RepoStatus): RepoStatus = current
+
+/**
  * Data access behind an interface, with an in-memory fake for unit tests.
  * The app writes only the user fields plus new pending documents.
  */
@@ -94,6 +106,8 @@ interface SpeakersRepository {
     val taxonomy: StateFlow<Taxonomy>
     val synonymGroups: StateFlow<List<List<String>>> // built-in merged with Firestore
     val blocklist: StateFlow<Blocklist>
+    val customCategories: StateFlow<List<CustomCategory>>
+    val speakerLists: StateFlow<List<NamedSpeakerList>>
     val status: StateFlow<RepoStatus>
 
     fun start()
@@ -122,6 +136,23 @@ interface SpeakersRepository {
         updateUserFields(speakerId, mapOf("notes" to text))
 
     suspend fun softDelete(speakerId: String)
+
+    suspend fun addCustomCategory(name: String): CustomCategory
+
+    suspend fun setSpeakerCustomCategories(speakerId: String, categoryIds: List<String>) =
+        updateUserFields(speakerId, mapOf("customCategoryIds" to categoryIds))
+
+    suspend fun createSpeakerList(name: String): NamedSpeakerList
+
+    suspend fun renameSpeakerList(listId: String, name: String)
+
+    suspend fun deleteSpeakerList(listId: String)
+
+    suspend fun setSpeakerListMembership(
+        listId: String,
+        speakerId: String,
+        included: Boolean,
+    )
 }
 
 /** In-memory fake for unit tests and previews. Applies the same field rules. */
@@ -132,6 +163,8 @@ class InMemorySpeakersRepository(
     initialBlocklist: Blocklist = Blocklist(),
     initialTaxonomy: Taxonomy = Taxonomy(),
     remoteSynonymGroups: List<List<String>> = emptyList(),
+    initialCustomCategories: List<CustomCategory> = emptyList(),
+    initialSpeakerLists: List<NamedSpeakerList> = emptyList(),
 ) : SpeakersRepository {
     override val speakers = MutableStateFlow(initialSpeakers)
     override val communities = MutableStateFlow(initialCommunities)
@@ -139,6 +172,8 @@ class InMemorySpeakersRepository(
     override val taxonomy = MutableStateFlow(initialTaxonomy)
     override val synonymGroups = MutableStateFlow(synonymGroupsWithRemote(remoteSynonymGroups))
     override val blocklist = MutableStateFlow(initialBlocklist)
+    override val customCategories = MutableStateFlow(initialCustomCategories)
+    override val speakerLists = MutableStateFlow(initialSpeakerLists)
     override val status = MutableStateFlow(RepoStatus(RepoStatusKind.READY))
 
     val pendingCreated = mutableListOf<PendingSpeaker>()
@@ -176,6 +211,65 @@ class InMemorySpeakersRepository(
             mapOf("deleted" to true, "deletedAt" to System.currentTimeMillis()),
         )
     }
+
+    override suspend fun addCustomCategory(name: String): CustomCategory {
+        check(customCategories.value.size < 100) { "too many categories" }
+        val category = CustomCategory(
+            id = "c_" + UUID.randomUUID().toString().replace("-", ""),
+            name = name.trim(),
+            createdAtMillis = System.currentTimeMillis(),
+        )
+        customCategories.value = customCategories.value + category
+        return category
+    }
+
+    override suspend fun createSpeakerList(name: String): NamedSpeakerList {
+        val now = System.currentTimeMillis()
+        val list = NamedSpeakerList(
+            id = "list-" + UUID.randomUUID().toString().replace("-", ""),
+            name = name.trim(),
+            createdAtMillis = now,
+            updatedAtMillis = now,
+        )
+        speakerLists.value = speakerLists.value + list
+        return list
+    }
+
+    override suspend fun renameSpeakerList(listId: String, name: String) {
+        speakerLists.value = speakerLists.value.map {
+            if (it.id == listId) {
+                it.copy(name = name.trim(), updatedAtMillis = System.currentTimeMillis())
+            } else {
+                it
+            }
+        }
+    }
+
+    override suspend fun deleteSpeakerList(listId: String) {
+        speakerLists.value = speakerLists.value.filterNot { it.id == listId }
+    }
+
+    override suspend fun setSpeakerListMembership(
+        listId: String,
+        speakerId: String,
+        included: Boolean,
+    ) {
+        speakerLists.value = speakerLists.value.map { list ->
+            if (list.id != listId) {
+                list
+            } else {
+                val ids = if (included) {
+                    (list.speakerIds + speakerId).distinct()
+                } else {
+                    list.speakerIds.filterNot { it == speakerId }
+                }
+                list.copy(
+                    speakerIds = ids,
+                    updatedAtMillis = System.currentTimeMillis(),
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -201,6 +295,8 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
     override val synonymGroups =
         MutableStateFlow(synonymGroupsWithRemote(emptyList()))
     override val blocklist = MutableStateFlow(Blocklist())
+    override val customCategories = MutableStateFlow<List<CustomCategory>>(emptyList())
+    override val speakerLists = MutableStateFlow<List<NamedSpeakerList>>(emptyList())
     override val status = MutableStateFlow(RepoStatus())
 
     private fun db(): FirebaseFirestore = FirebaseFirestore.getInstance()
@@ -279,11 +375,29 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
         }
     }
 
+    /**
+     * Optional listeners (custom categories, named lists) must never break
+     * the app: report once, keep the last known values, keep the status.
+     */
+    private fun onOptionalListenerError(
+        stage: String,
+        error: FirebaseFirestoreException?,
+    ) {
+        if (error == null) return
+        report(stage, error)
+        status.value = statusAfterOptionalListenerError(status.value)
+    }
+
     /** Converts Timestamp values to epoch millis for the pure mapping layer. */
+    private fun plainValue(value: Any?): Any? = when (value) {
+        is Timestamp -> value.toDate().time
+        is Map<*, *> -> value.entries.associate { (k, v) -> k.toString() to plainValue(v) }
+        is List<*> -> value.map { plainValue(it) }
+        else -> value
+    }
+
     private fun plainMap(data: Map<String, Any?>?): Map<String, Any?> =
-        data.orEmpty().mapValues { (_, value) ->
-            if (value is Timestamp) value.toDate().time else value
-        }
+        data.orEmpty().mapValues { (_, value) -> plainValue(value) }
 
     private fun attachListeners(firestore: FirebaseFirestore) {
         firestore.collection(Collections.SPEAKERS)
@@ -326,6 +440,25 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
             onListenerError("meta_blocklist_listener", error)
             if (doc != null) blocklist.value = blocklistFromMap(plainMap(doc.data))
         }
+        meta.document(Collections.META_CUSTOM_CATEGORIES)
+            .addSnapshotListener { doc, error ->
+                onOptionalListenerError("custom_categories_listener", error)
+                if (doc != null && doc.exists()) {
+                    customCategories.value =
+                        customCategoriesFromMap(plainMap(doc.data))
+                } else if (doc != null && error == null) {
+                    customCategories.value = emptyList()
+                }
+            }
+        firestore.collection(Collections.LISTS)
+            .addSnapshotListener { snapshot, error ->
+                onOptionalListenerError("speaker_lists_listener", error)
+                if (snapshot != null) {
+                    speakerLists.value = snapshot.documents.map { doc ->
+                        namedSpeakerListFromMap(doc.id, plainMap(doc.data))
+                    }.sortedBy { it.name.lowercase() }
+                }
+            }
     }
 
     override suspend fun loadEvents(communityId: String): List<CommunityEvent> {
@@ -408,6 +541,120 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
             db().collection(Collections.SPEAKERS).document(speakerId).update(clean).await()
         } catch (e: Exception) {
             report("soft_delete", e)
+            throw e
+        }
+    }
+
+    override suspend fun addCustomCategory(name: String): CustomCategory {
+        val trimmed = name.trim()
+        val ref = db().collection(Collections.META)
+            .document(Collections.META_CUSTOM_CATEGORIES)
+        return try {
+            db().runTransaction(
+                object : Transaction.Function<CustomCategory> {
+                    override fun apply(transaction: Transaction): CustomCategory {
+                        val snapshot = transaction.get(ref)
+                        val current = if (snapshot.exists()) {
+                            customCategoriesFromMap(plainMap(snapshot.data))
+                        } else {
+                            emptyList()
+                        }
+                        check(current.size < 100) { "too many categories" }
+                        val now = System.currentTimeMillis()
+                        val category = CustomCategory(
+                            id = "c_" + UUID.randomUUID().toString().replace("-", ""),
+                            name = trimmed,
+                            createdAtMillis = now,
+                        )
+                        val categories = (current + category).map { entry ->
+                            val millis = entry.createdAtMillis ?: now
+                            mapOf<String, Any?>(
+                                "id" to entry.id,
+                                "name" to entry.name,
+                                "createdAt" to Timestamp(
+                                    millis / 1000,
+                                    ((millis % 1000) * 1000000).toInt(),
+                                ),
+                            )
+                        }
+                        transaction.set(
+                            ref,
+                            mapOf<String, Any?>(
+                                "categories" to categories,
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                            SetOptions.merge(),
+                        )
+                        return category
+                    }
+                },
+            ).await()
+        } catch (e: Exception) {
+            report("add_custom_category", e)
+            throw e
+        }
+    }
+
+    override suspend fun createSpeakerList(name: String): NamedSpeakerList {
+        val trimmed = name.trim()
+        return try {
+            val ref = db().collection(Collections.LISTS).document()
+            ref.set(
+                mapOf<String, Any?>(
+                    "name" to trimmed,
+                    "speakerIds" to emptyList<String>(),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            NamedSpeakerList(id = ref.id, name = trimmed)
+        } catch (e: Exception) {
+            report("create_speaker_list", e)
+            throw e
+        }
+    }
+
+    override suspend fun renameSpeakerList(listId: String, name: String) {
+        try {
+            db().collection(Collections.LISTS).document(listId).update(
+                mapOf<String, Any?>(
+                    "name" to name.trim(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+        } catch (e: Exception) {
+            report("rename_speaker_list", e)
+            throw e
+        }
+    }
+
+    override suspend fun deleteSpeakerList(listId: String) {
+        try {
+            db().collection(Collections.LISTS).document(listId).delete().await()
+        } catch (e: Exception) {
+            report("delete_speaker_list", e)
+            throw e
+        }
+    }
+
+    override suspend fun setSpeakerListMembership(
+        listId: String,
+        speakerId: String,
+        included: Boolean,
+    ) {
+        try {
+            db().collection(Collections.LISTS).document(listId).update(
+                mapOf<String, Any?>(
+                    "speakerIds" to if (included) {
+                        FieldValue.arrayUnion(speakerId)
+                    } else {
+                        FieldValue.arrayRemove(speakerId)
+                    },
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+        } catch (e: Exception) {
+            report("speaker_list_membership", e)
             throw e
         }
     }

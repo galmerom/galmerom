@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** «מעניינים / לא רלוונטיים» (mockup 07). */
+/** «רשימות»: default «מעניינים», custom named lists, «לא רלוונטיים». */
 @Composable
 fun RelevanceScreen(
     uiState: AppUiState,
@@ -51,23 +51,48 @@ fun RelevanceScreen(
     onOpenSpeaker: (String) -> Unit,
     onSetRelevance: (String, Relevance) -> Unit,
     modifier: Modifier = Modifier,
+    onCreateList: (String) -> Unit = {},
+    onRenameList: (String, String) -> Unit = { _, _ -> },
+    onDeleteList: (String) -> Unit = {},
+    onRemoveFromList: (String, String) -> Unit = { _, _ -> },
 ) {
     var tab by remember { mutableStateOf(Relevance.INTERESTING) }
     var search by remember { mutableStateOf("") }
+    var selectedListId by remember { mutableStateOf<String?>(null) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     val visible = uiState.visibleSpeakers
     val interesting = visible.filter { it.relevance == Relevance.INTERESTING }
     val irrelevant = visible.filter { it.relevance == Relevance.IRRELEVANT }
+    val activeList = uiState.speakerLists.firstOrNull { it.id == selectedListId }
+    val activeSpeakers = when {
+        tab == Relevance.IRRELEVANT ->
+            sortSpeakers(irrelevant, SpeakerSort.SHARON_RATING)
+        activeList != null ->
+            speakersInNamedList(activeList, uiState.speakers, uiState.blocklist)
+        else -> sortSpeakers(interesting, SpeakerSort.SHARON_RATING)
+    }
     val current = searchInList(
-        sortSpeakers(
-            if (tab == Relevance.INTERESTING) interesting else irrelevant,
-            SpeakerSort.SHARON_RATING,
-        ),
+        activeSpeakers,
         search,
+        uiState.synonymGroups,
+        uiState.customCategories,
     )
+    val listOptions = listOf("מעניינים (" + interesting.size + ")") +
+        uiState.speakerLists.map { list ->
+            list.name + " (" +
+                speakersInNamedList(list, uiState.speakers, uiState.blocklist).size + ")"
+        }
+    val activeListLabel = if (activeList == null) {
+        "מעניינים (" + interesting.size + ")"
+    } else {
+        activeList.name + " (" + activeSpeakers.size + ")"
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
-        AppTopBar(title = "מעניינים / לא רלוונטיים", onOpenMenu = onOpenMenu)
+        AppTopBar(title = "רשימות", onOpenMenu = onOpenMenu)
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -75,27 +100,92 @@ fun RelevanceScreen(
             FilterChip(
                 selected = tab == Relevance.INTERESTING,
                 onClick = { tab = Relevance.INTERESTING },
-                label = { Text("מעניינים (" + interesting.size + ")") },
+                label = {
+                    Text(
+                        "רשימות",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
             )
             FilterChip(
                 selected = tab == Relevance.IRRELEVANT,
                 onClick = { tab = Relevance.IRRELEVANT },
-                label = { Text("לא רלוונטיים (" + irrelevant.size + ")") },
+                label = {
+                    Text(
+                        "לא רלוונטיים (" + irrelevant.size + ")",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
             )
+        }
+        if (tab == Relevance.INTERESTING) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompactDropdown(
+                    label = "רשימה",
+                    valueText = activeListLabel,
+                    options = listOptions,
+                    onSelect = { index ->
+                        selectedListId = if (index == 0) {
+                            null
+                        } else {
+                            uiState.speakerLists[index - 1].id
+                        }
+                    },
+                )
+                OutlinedButton(onClick = { showCreateDialog = true }) {
+                    Text(
+                        "+ רשימה חדשה",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (activeList != null) {
+                    OutlinedButton(onClick = { showRenameDialog = true }) {
+                        Text(
+                            "שינוי שם",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    OutlinedButton(onClick = { showDeleteDialog = true }) {
+                        Text(
+                            "מחיקת רשימה",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            placeholder = { Text("חיפוש ברשימה הזו") },
+            placeholder = {
+                Text(
+                    "חיפוש ברשימה הזו",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
             singleLine = true,
+            maxLines = 1,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         )
         if (current.isEmpty()) {
             EmptyMessage(
-                if (tab == Relevance.INTERESTING) {
-                    "אין מרצים מעניינים ברשימה הזו"
-                } else {
+                if (tab == Relevance.IRRELEVANT) {
                     "אין מרצים לא רלוונטיים ברשימה הזו"
+                } else {
+                    "אין מרצים ברשימה הזו"
                 },
             )
         } else {
@@ -106,11 +196,14 @@ fun RelevanceScreen(
                 items(current, key = { it.id }) { speaker ->
                     SpeakerCard(
                         speaker = speaker,
+                        customCategoryNames = customCategoryNamesFor(
+                            speaker,
+                            uiState.customCategories,
+                        ),
                         onOpen = { onOpenSpeaker(speaker.id) },
                         bottomContent = {
-                            // One row, equal weights, single-line labels. The
-                            // «מעניינים» tab has exactly two buttons; the
-                            // «לא רלוונטיים» tab also keeps the move-back action.
+                            // Lists: exactly two buttons. «לא רלוונטיים»
+                            // keeps its three existing buttons.
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -151,7 +244,16 @@ fun RelevanceScreen(
                                     }
                                 }
                                 OutlinedButton(
-                                    onClick = { onSetRelevance(speaker.id, Relevance.NONE) },
+                                    onClick = {
+                                        val listForRemoval = activeList
+                                        if (tab == Relevance.IRRELEVANT ||
+                                            listForRemoval == null
+                                        ) {
+                                            onSetRelevance(speaker.id, Relevance.NONE)
+                                        } else {
+                                            onRemoveFromList(listForRemoval.id, speaker.id)
+                                        }
+                                    },
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(
                                         horizontal = 4.dp,
@@ -170,6 +272,51 @@ fun RelevanceScreen(
                 }
                 item { Spacer(Modifier.height(24.dp)) }
             }
+        }
+    }
+
+    if (showCreateDialog) {
+        ListNameDialog(
+            title = "רשימה חדשה",
+            initialName = "",
+            existingNames = listOf("מעניינים") + uiState.speakerLists.map { it.name },
+            confirmText = "הוספה",
+            onDismiss = { showCreateDialog = false },
+            onConfirmName = { name ->
+                showCreateDialog = false
+                onCreateList(name)
+            },
+        )
+    }
+    val renameTarget = activeList
+    if (showRenameDialog && renameTarget != null) {
+        ListNameDialog(
+            title = "שינוי שם רשימה",
+            initialName = renameTarget.name,
+            existingNames = listOf("מעניינים") +
+                uiState.speakerLists.filter { it.id != renameTarget.id }.map { it.name },
+            confirmText = "שמירה",
+            onDismiss = { showRenameDialog = false },
+            onConfirmName = { name ->
+                showRenameDialog = false
+                onRenameList(renameTarget.id, name)
+            },
+        )
+    }
+    val deleteTarget = activeList
+    if (showDeleteDialog && deleteTarget != null) {
+        OpaqueAppDialog(
+            title = "מחיקת רשימה",
+            onDismiss = { showDeleteDialog = false },
+            confirmText = "מחיקה",
+            dismissText = "ביטול",
+            onConfirm = {
+                showDeleteDialog = false
+                selectedListId = null
+                onDeleteList(deleteTarget.id)
+            },
+        ) {
+            Text("למחוק את הרשימה? המרצים עצמם לא יימחקו.")
         }
     }
 }

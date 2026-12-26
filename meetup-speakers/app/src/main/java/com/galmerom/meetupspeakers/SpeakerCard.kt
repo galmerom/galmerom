@@ -33,6 +33,7 @@ fun SpeakerCard(
     speaker: Speaker,
     modifier: Modifier = Modifier,
     matches: List<KeywordMatch> = emptyList(),
+    customCategoryNames: List<String> = emptyList(),
     onOpen: () -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
 ) {
@@ -90,7 +91,11 @@ fun SpeakerCard(
             }
 
             Spacer(Modifier.height(8.dp))
-            SpeakerTags(speaker = speaker, highlightTerms = highlightTerms)
+            SpeakerTags(
+                speaker = speaker,
+                highlightTerms = highlightTerms,
+                customCategoryNames = customCategoryNames,
+            )
 
             if (matches.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -118,7 +123,11 @@ fun SpeakerCard(
 }
 
 @Composable
-fun SpeakerTags(speaker: Speaker, highlightTerms: List<String> = emptyList()) {
+fun SpeakerTags(
+    speaker: Speaker,
+    highlightTerms: List<String> = emptyList(),
+    customCategoryNames: List<String> = emptyList(),
+) {
     TagFlow {
         speaker.domains.forEach { domain ->
             TagChip(
@@ -133,6 +142,14 @@ fun SpeakerTags(speaker: Speaker, highlightTerms: List<String> = emptyList()) {
                 text = subcategory,
                 container = Color(0xFFE0F2F1),
                 content = Color(0xFF00695C),
+                highlightTerms = highlightTerms,
+            )
+        }
+        customCategoryNames.forEach { categoryName ->
+            TagChip(
+                text = categoryName,
+                container = Color(0xFFFFF3E0),
+                content = Color(0xFFE65100),
                 highlightTerms = highlightTerms,
             )
         }

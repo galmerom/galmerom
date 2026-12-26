@@ -116,8 +116,14 @@ fun matchesTalkLocation(speaker: Speaker, filter: TalkLocationFilter): Boolean =
 }
 
 fun matchesFilters(speaker: Speaker, filters: SpeakerFilters): Boolean {
+    if (filters.customCategoryId != null &&
+        filters.customCategoryId !in speaker.customCategoryIds
+    ) return false
     if (filters.domain != null && filters.domain !in speaker.domains) return false
-    if (filters.subcategory != null && filters.subcategory !in speaker.subcategories) return false
+    // A custom category has no subcategories; a stale subcategory must not hide it.
+    if (filters.customCategoryId == null && filters.subcategory != null &&
+        filters.subcategory !in speaker.subcategories
+    ) return false
     if (!matchesResidence(speaker, filters.residence)) return false
     if (!matchesTalkLocation(speaker, filters.talkLocation)) return false
     if (filters.outreach != null && speaker.outreachStatus != filters.outreach) return false
@@ -154,8 +160,95 @@ fun SpeakerFilters.withDomain(
     return copy(
         domain = newDomain,
         subcategory = subcategory?.takeIf { it in options },
+        customCategoryId = null,
     )
 }
+
+/** Choosing a custom category clears the built-in domain and subcategory. */
+fun SpeakerFilters.withCustomCategory(categoryId: String?): SpeakerFilters =
+    copy(domain = null, subcategory = null, customCategoryId = categoryId)
+
+/** True when «איפוס מסננים» should be shown. */
+fun hasActiveFiltersOrSearch(filters: SpeakerFilters, keywordState: KeywordState): Boolean =
+    filters != SpeakerFilters() || keywordState.text.isNotBlank()
+
+/** Names of the speaker's custom categories that still exist. */
+fun customCategoryNamesFor(
+    speaker: Speaker,
+    customCategories: List<CustomCategory>,
+): List<String> {
+    val byId = customCategories.associateBy { it.id }
+    return speaker.customCategoryIds.mapNotNull { byId[it]?.name }
+        .filter { it.isNotBlank() }
+}
+
+enum class CategoryNameCheck { VALID, BLANK, DUPLICATE, TOO_LONG }
+
+enum class ListNameCheck { VALID, BLANK, DUPLICATE, TOO_LONG }
+
+/** Trim, collapse repeated spaces and lowercase, for name/keyword comparison. */
+fun normalizeForComparison(raw: String): String {
+    val sb = StringBuilder()
+    var lastWasSpace = true
+    for (ch in raw.trim().lowercase()) {
+        if (ch.isWhitespace()) {
+            if (!lastWasSpace) {
+                sb.append(' ')
+                lastWasSpace = true
+            }
+        } else {
+            sb.append(ch)
+            lastWasSpace = false
+        }
+    }
+    return sb.toString().trim()
+}
+
+fun validateNewCategoryName(
+    raw: String,
+    existingNames: List<String>,
+): CategoryNameCheck {
+    val name = raw.trim()
+    if (name.isEmpty()) return CategoryNameCheck.BLANK
+    if (name.length > 40) return CategoryNameCheck.TOO_LONG
+    val normalized = normalizeForComparison(name)
+    if (existingNames.any { normalizeForComparison(it) == normalized }) {
+        return CategoryNameCheck.DUPLICATE
+    }
+    return CategoryNameCheck.VALID
+}
+
+fun validateListName(raw: String, existingNames: List<String>): ListNameCheck {
+    val name = raw.trim()
+    if (name.isEmpty()) return ListNameCheck.BLANK
+    if (name.length > 60) return ListNameCheck.TOO_LONG
+    val normalized = normalizeForComparison(name)
+    if (existingNames.any { normalizeForComparison(it) == normalized }) {
+        return ListNameCheck.DUPLICATE
+    }
+    return ListNameCheck.VALID
+}
+
+/** Visible speakers of a custom named list, in the default sort order. */
+fun speakersInNamedList(
+    list: NamedSpeakerList,
+    speakers: List<Speaker>,
+    blocklist: Blocklist,
+): List<Speaker> {
+    val ids = list.speakerIds.toSet()
+    return sortSpeakers(
+        visibleSpeakers(speakers, blocklist).filter { it.id in ids },
+        SpeakerSort.SHARON_RATING,
+    )
+}
+
+/** The default «מעניינים» list: relevance == INTERESTING, visible only. */
+fun interestingSpeakers(speakers: List<Speaker>, blocklist: Blocklist): List<Speaker> =
+    sortSpeakers(
+        visibleSpeakers(speakers, blocklist)
+            .filter { it.relevance == Relevance.INTERESTING },
+        SpeakerSort.SHARON_RATING,
+    )
 
 // ---------------------------------------------------------------- keyword search
 
@@ -173,14 +266,27 @@ fun parseKeywords(input: String): List<String> {
 
 /** Built-in Hebrew <-> English equivalents; merged with the Firestore dictionary. */
 val DEFAULT_SYNONYM_GROUPS: List<List<String>> = listOf(
-    listOf("סייבר", "Cyber", "Cybersecurity", "אבטחת מידע"),
-    listOf("ענן", "Cloud"),
+    listOf(
+        "industry 4.0", "industry 4", "industry4.0", "תעשייה 4.0", "תעשיה 4.0",
+        "תעשייה חכמה", "iiot", "smart factory", "manufacturing", "industrial",
+        "iot", "robotics", "hardware", "תעשייה", "תעשיה", "ייצור", "מפעל",
+        "רובוטיקה", "חומרה",
+    ),
+    listOf(
+        "בינה מלאכותית", "AI", "artificial intelligence", "llm", "genai",
+        "generative ai", "machine learning", "למידת מכונה",
+    ),
+    listOf("סייבר", "cyber", "cybersecurity", "security", "אבטחת מידע", "אבטחה"),
+    listOf("מוצר", "product", "ניהול מוצר", "product management"),
+    listOf("סטארטאפ", "startup", "יזמות", "entrepreneurship", "יזם"),
+    listOf(
+        "architecture", "אדריכלות", "בנייה", "בניה", "construction",
+        "proptech", "נדל\"ן",
+    ),
+    listOf("ענן", "Cloud", "devops"),
+    listOf("data", "דאטה", "נתונים", "data science"),
     listOf("CISO", "Chief Information Security Officer"),
-    listOf("בינה מלאכותית", "AI"),
     listOf("אבטחה", "Security"),
-    listOf("מוצר", "Product"),
-    listOf("יזמות", "Entrepreneurship", "Startup"),
-    listOf("נתונים", "Data"),
     listOf("סוכנים", "Agents", "Agentic"),
 )
 
@@ -191,13 +297,20 @@ fun mergeSynonymGroups(groups: List<List<String>>): List<List<String>> {
         val terms = group.map { it.trim() }.filter { it.isNotEmpty() }
         if (terms.isEmpty()) continue
         val existing = merged.firstOrNull { current ->
-            current.any { a -> terms.any { b -> a.equals(b, ignoreCase = true) } }
+            current.any { a ->
+                terms.any { b ->
+                    normalizeForComparison(a) == normalizeForComparison(b)
+                }
+            }
         }
         if (existing == null) {
-            merged += terms.distinctBy { it.lowercase() }.toMutableList()
+            merged += terms.distinctBy { normalizeForComparison(it) }.toMutableList()
         } else {
             for (term in terms) {
-                if (existing.none { it.equals(term, ignoreCase = true) }) existing += term
+                if (existing.none {
+                        normalizeForComparison(it) == normalizeForComparison(term)
+                    }
+                ) existing += term
             }
         }
     }
@@ -209,13 +322,20 @@ fun synonymGroupsWithRemote(remote: List<List<String>>): List<List<String>> =
 
 /** The keyword itself plus every equivalent term from its group. */
 fun equivalentsFor(keyword: String, groups: List<List<String>>): List<String> {
-    val group = groups.firstOrNull { g -> g.any { it.equals(keyword, ignoreCase = true) } }
-        ?: return listOf(keyword)
+    val normalized = normalizeForComparison(keyword)
+    val group = groups.firstOrNull { g ->
+        g.any { normalizeForComparison(it) == normalized }
+    } ?: return listOf(keyword)
     // The typed keyword first, so an exact match is preferred in the label.
-    return listOf(keyword) + group.filterNot { it.equals(keyword, ignoreCase = true) }
+    return listOf(keyword) + group.filterNot {
+        normalizeForComparison(it) == normalized
+    }
 }
 
-fun searchableFields(speaker: Speaker): List<String> {
+fun searchableFields(
+    speaker: Speaker,
+    customCategoryNames: List<String> = emptyList(),
+): List<String> {
     val fields = mutableListOf(
         speaker.name, speaker.nameHe, speaker.title, speaker.headline,
         speaker.company, speaker.shortBio,
@@ -223,6 +343,7 @@ fun searchableFields(speaker: Speaker): List<String> {
     fields += speaker.aliases
     fields += speaker.domains
     fields += speaker.subcategories
+    fields += customCategoryNames
     for (talk in speaker.talks) {
         fields += talk.talkTitle
         fields += talk.eventTitle
@@ -232,8 +353,13 @@ fun searchableFields(speaker: Speaker): List<String> {
 }
 
 /** Substring match, case-insensitive for English, through equivalents too. */
-fun matchKeyword(speaker: Speaker, keyword: String, groups: List<List<String>>): KeywordMatch? {
-    val fields = searchableFields(speaker)
+fun matchKeyword(
+    speaker: Speaker,
+    keyword: String,
+    groups: List<List<String>>,
+    customCategoryNames: List<String> = emptyList(),
+): KeywordMatch? {
+    val fields = searchableFields(speaker, customCategoryNames)
     for (term in equivalentsFor(keyword, groups)) {
         if (fields.any { it.contains(term, ignoreCase = true) }) {
             return KeywordMatch(keyword = keyword, matchedTerm = term)
@@ -247,11 +373,13 @@ fun searchSpeakers(
     keywords: List<String>,
     mode: KeywordMode,
     groups: List<List<String>>,
+    customCategories: List<CustomCategory> = emptyList(),
 ): List<SpeakerSearchResult> {
     if (keywords.isEmpty()) return speakers.map { SpeakerSearchResult(it) }
     val out = mutableListOf<SpeakerSearchResult>()
     for (speaker in speakers) {
-        val matches = keywords.mapNotNull { matchKeyword(speaker, it, groups) }
+        val names = customCategoryNamesFor(speaker, customCategories)
+        val matches = keywords.mapNotNull { matchKeyword(speaker, it, groups, names) }
         val ok = when (mode) {
             KeywordMode.ANY -> matches.isNotEmpty()
             KeywordMode.ALL -> matches.size == keywords.size
@@ -262,12 +390,24 @@ fun searchSpeakers(
 }
 
 /** Simple substring search inside an already-filtered list («חיפוש ברשימה הזו»). */
-fun searchInList(speakers: List<Speaker>, query: String): List<Speaker> {
+fun searchInList(
+    speakers: List<Speaker>,
+    query: String,
+    groups: List<List<String>> = DEFAULT_SYNONYM_GROUPS,
+    customCategories: List<CustomCategory> = emptyList(),
+): List<Speaker> {
     val q = query.trim()
     if (q.isEmpty()) return speakers
+    val terms = equivalentsFor(q, groups)
     return speakers.filter { speaker ->
-        searchableFields(speaker).any { it.contains(q, ignoreCase = true) } ||
-            (speaker.displayCity?.contains(q, ignoreCase = true) == true)
+        val fields = searchableFields(
+            speaker,
+            customCategoryNamesFor(speaker, customCategories),
+        )
+        terms.any { term ->
+            fields.any { it.contains(term, ignoreCase = true) } ||
+                (speaker.displayCity?.contains(term, ignoreCase = true) == true)
+        }
     }
 }
 
@@ -342,11 +482,15 @@ fun applySpeakerQuery(
     synonymGroups: List<List<String>>,
     sort: SpeakerSort = SpeakerSort.SHARON_RATING,
     includeIrrelevant: Boolean = false,
+    customCategories: List<CustomCategory> = emptyList(),
 ): List<SpeakerSearchResult> {
     val pool = visibleSpeakers(speakers, blocklist)
         .filter { includeIrrelevant || it.relevance != Relevance.IRRELEVANT }
         .filter { matchesFilters(it, filters) }
-    val results = searchSpeakers(pool, keywordState.keywords, keywordState.mode, synonymGroups)
+    val results = searchSpeakers(
+        pool, keywordState.keywords, keywordState.mode, synonymGroups,
+        customCategories,
+    )
     val order = sortSpeakers(results.map { it.speaker }, sort).map { it.id }
     val rank = order.withIndex().associate { (index, id) -> id to index }
     return results.sortedBy { rank[it.speaker.id] ?: Int.MAX_VALUE }

@@ -173,6 +173,7 @@ fun AppShell(
                                     SpeakerDetailScreen(
                                         speaker = speaker,
                                         appState = appState,
+                                        uiState = uiState,
                                         onOpenMenu = openMenu,
                                         onBack = { overlay = null },
                                     )
@@ -222,6 +223,9 @@ fun AppShell(
                                             appState.showMessage("הרלוונטיות אופסה לכל המרצים.")
                                         }
                                     },
+                                    onAddCategory = { name ->
+                                        appState.addCustomCategory(name)
+                                    },
                                 )
                                 MainTab.COMMUNITIES -> CommunitiesScreen(
                                     uiState = uiState,
@@ -238,6 +242,22 @@ fun AppShell(
                                     },
                                     onSetRelevance = { id, relevance ->
                                         appState.setRelevance(id, relevance)
+                                    },
+                                    onCreateList = { name ->
+                                        appState.createSpeakerList(name)
+                                    },
+                                    onRenameList = { listId, name ->
+                                        appState.renameSpeakerList(listId, name)
+                                    },
+                                    onDeleteList = { listId ->
+                                        appState.deleteSpeakerList(listId)
+                                    },
+                                    onRemoveFromList = { listId, speakerId ->
+                                        appState.setSpeakerListMembership(
+                                            listId,
+                                            speakerId,
+                                            included = false,
+                                        )
                                     },
                                 )
                             }

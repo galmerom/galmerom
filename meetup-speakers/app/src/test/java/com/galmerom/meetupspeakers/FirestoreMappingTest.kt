@@ -87,7 +87,7 @@ class FirestoreMappingTest {
         assertEquals(
             setOf(
                 "sharonRating", "relevance", "outreachStatus", "contactNotes",
-                "notes", "cityManual", "deleted", "deletedAt",
+                "notes", "cityManual", "deleted", "deletedAt", "customCategoryIds",
             ),
             fields.keys,
         )

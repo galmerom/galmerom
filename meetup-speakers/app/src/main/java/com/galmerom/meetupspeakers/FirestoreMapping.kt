@@ -113,6 +113,7 @@ fun speakerFromMap(id: String, map: Map<String, Any?>): Speaker = Speaker(
     deleted = map.bool("deleted"),
     deletedAtMillis = map.millis("deletedAt"),
     userUpdatedAtMillis = map.millis("userUpdatedAt"),
+    customCategoryIds = map.strList("customCategoryIds"),
 )
 
 /** Full document map. Used by tests and the in-memory fake; the app itself writes user fields only. */
@@ -155,12 +156,13 @@ fun speakerToMap(speaker: Speaker): Map<String, Any?> = linkedMapOf(
     "deleted" to speaker.deleted,
     "deletedAt" to speaker.deletedAtMillis,
     "userUpdatedAt" to speaker.userUpdatedAtMillis,
+    "customCategoryIds" to speaker.customCategoryIds,
 )
 
 /** The only speaker fields the app may write (plus userUpdatedAt, added by the repository). */
 val USER_FIELD_NAMES: Set<String> = setOf(
     "sharonRating", "relevance", "outreachStatus", "contactNotes", "notes",
-    "cityManual", "deleted", "deletedAt", "userUpdatedAt",
+    "cityManual", "deleted", "deletedAt", "userUpdatedAt", "customCategoryIds",
 )
 
 fun userFieldsMap(speaker: Speaker): Map<String, Any?> = linkedMapOf(
@@ -172,6 +174,7 @@ fun userFieldsMap(speaker: Speaker): Map<String, Any?> = linkedMapOf(
     "cityManual" to speaker.cityManual,
     "deleted" to speaker.deleted,
     "deletedAt" to speaker.deletedAtMillis,
+    "customCategoryIds" to speaker.customCategoryIds,
 )
 
 /** Keeps only allowed user fields from an arbitrary update map. */
@@ -259,4 +262,45 @@ fun pendingToMap(pending: PendingSpeaker): Map<String, Any?> = linkedMapOf(
     "note" to pending.note,
     "status" to "pending",
     "speakerId" to null,
+)
+
+
+/** meetup_speakers_meta/custom_categories: { categories: [{id, name, createdAt}], updatedAt } */
+fun customCategoriesFromMap(map: Map<String, Any?>?): List<CustomCategory> {
+    if (map == null) return emptyList()
+    return map.mapList("categories").mapNotNull { entry ->
+        val id = entry.str("id")
+        val name = entry.str("name")
+        if (id.isEmpty() || name.isEmpty()) {
+            null
+        } else {
+            CustomCategory(id = id, name = name, createdAtMillis = entry.millis("createdAt"))
+        }
+    }
+}
+
+fun customCategoryToMap(category: CustomCategory): Map<String, Any?> = linkedMapOf(
+    "id" to category.id,
+    "name" to category.name,
+    "createdAt" to category.createdAtMillis,
+)
+
+fun customCategoriesToMap(categories: List<CustomCategory>): Map<String, Any?> =
+    linkedMapOf("categories" to categories.map { customCategoryToMap(it) })
+
+/** meetup_speaker_lists/{listId}: { name, speakerIds, createdAt, updatedAt } */
+fun namedSpeakerListFromMap(id: String, map: Map<String, Any?>?): NamedSpeakerList =
+    NamedSpeakerList(
+        id = id,
+        name = map?.str("name").orEmpty(),
+        speakerIds = map?.strList("speakerIds").orEmpty(),
+        createdAtMillis = map?.millis("createdAt"),
+        updatedAtMillis = map?.millis("updatedAt"),
+    )
+
+fun namedSpeakerListToMap(list: NamedSpeakerList): Map<String, Any?> = linkedMapOf(
+    "name" to list.name,
+    "speakerIds" to list.speakerIds,
+    "createdAt" to list.createdAtMillis,
+    "updatedAt" to list.updatedAtMillis,
 )

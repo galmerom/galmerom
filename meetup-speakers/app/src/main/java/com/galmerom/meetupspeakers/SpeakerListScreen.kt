@@ -25,12 +25,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /** List UI state kept in the shell, so returning from a card does not reset or jump. */
 class SpeakerListState {
@@ -63,14 +66,17 @@ fun SpeakerListScreen(
     onSetRelevance: (String, Relevance) -> Unit,
     onResetRelevance: () -> Unit,
     modifier: Modifier = Modifier,
+    onAddCategory: (String) -> Unit = {},
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
+    var showAddCategoryDialog by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val filters = listState.filters
     val keywordState = listState.keywordState
 
     val results = remember(
         uiState.speakers, uiState.blocklist, filters, keywordState,
-        uiState.synonymGroups, listState.sort,
+        uiState.synonymGroups, listState.sort, uiState.customCategories,
     ) {
         applySpeakerQuery(
             speakers = uiState.speakers,
@@ -79,10 +85,17 @@ fun SpeakerListScreen(
             keywordState = keywordState,
             synonymGroups = uiState.synonymGroups,
             sort = listState.sort,
+            customCategories = uiState.customCategories,
         )
     }
-    val subcategoryOptions = remember(uiState.taxonomy, filters.domain, uiState.speakers) {
-        subcategoryOptions(uiState.taxonomy, filters.domain, uiState.visibleSpeakers)
+    val subcategoryOptions = remember(
+        uiState.taxonomy, filters.domain, filters.customCategoryId, uiState.speakers,
+    ) {
+        if (filters.customCategoryId != null) {
+            emptyList()
+        } else {
+            subcategoryOptions(uiState.taxonomy, filters.domain, uiState.visibleSpeakers)
+        }
     }
 
     // Scroll back to the top when the sort, the filters or the keyword search
@@ -127,16 +140,29 @@ fun SpeakerListScreen(
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val domainOptions = listOf("הכל") + uiState.taxonomy.domains.ifEmpty { Domains.ALL }
+            val builtInDomains = uiState.taxonomy.domains.ifEmpty { Domains.ALL }
+            val domainOptions = listOf("הכל") + builtInDomains +
+                uiState.customCategories.map { it.name }
+            val selectedCustomCategory = uiState.customCategories
+                .firstOrNull { it.id == filters.customCategoryId }
             CompactDropdown(
                 label = "תחום",
-                valueText = filters.domain ?: "הכל",
+                valueText = selectedCustomCategory?.name ?: filters.domain ?: "הכל",
                 options = domainOptions,
                 onSelect = { index ->
-                    val domain = if (index == 0) null else domainOptions[index]
-                    listState.filters = filters.withDomain(
-                        domain, uiState.taxonomy, uiState.visibleSpeakers,
-                    )
+                    listState.filters = when {
+                        index == 0 -> filters.withDomain(
+                            null, uiState.taxonomy, uiState.visibleSpeakers,
+                        )
+                        index <= builtInDomains.size -> filters.withDomain(
+                            domainOptions[index],
+                            uiState.taxonomy,
+                            uiState.visibleSpeakers,
+                        )
+                        else -> filters.withCustomCategory(
+                            uiState.customCategories[index - 1 - builtInDomains.size].id,
+                        )
+                    }
                 },
             )
             val subOptions = listOf("הכל") + subcategoryOptions
@@ -181,6 +207,13 @@ fun SpeakerListScreen(
                     )
                 },
             )
+            OutlinedButton(onClick = { showAddCategoryDialog = true }) {
+                Text(
+                    "+ הוסף קטגוריה",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         // 2) Keyword search BELOW the filter row (locked placement, mockup 08).
@@ -189,9 +222,14 @@ fun SpeakerListScreen(
                 value = keywordState.text,
                 onValueChange = { listState.keywordState = keywordState.copy(text = it) },
                 placeholder = {
-                    Text("חיפוש לפי שם מרצה, חברה או מילות מפתח (מופרדות בפסיק)")
+                    Text(
+                        "חיפוש מרצה, חברה או מילת מפתח",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 },
                 singleLine = true,
+                maxLines = 1,
                 modifier = Modifier.fillMaxWidth(),
             )
             if (keywordState.keywords.isNotEmpty()) {
@@ -252,8 +290,29 @@ fun SpeakerListScreen(
             Text(
                 text = "נמצאו " + results.size + " מרצים",
                 style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (hasActiveFiltersOrSearch(filters, keywordState)) {
+                TextButton(
+                    onClick = {
+                        listState.filters = SpeakerFilters()
+                        listState.keywordState = KeywordState()
+                        scope.launch {
+                            if (results.isNotEmpty()) {
+                                listState.listState.scrollToItem(0)
+                            }
+                        }
+                    },
+                ) {
+                    Text(
+                        "איפוס מסננים",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             CompactDropdown(
                 label = "⇅ מיון",
                 valueText = listState.sort.hebrew,
@@ -296,6 +355,10 @@ fun SpeakerListScreen(
                     SpeakerCard(
                         speaker = result.speaker,
                         matches = result.matches,
+                        customCategoryNames = customCategoryNamesFor(
+                            result.speaker,
+                            uiState.customCategories,
+                        ),
                         onOpen = { onOpenSpeaker(result.speaker.id) },
                         bottomContent = {
                             RelevanceButtons(
@@ -313,6 +376,18 @@ fun SpeakerListScreen(
                 item { Spacer(Modifier.height(72.dp)) }
             }
         }
+    }
+
+    if (showAddCategoryDialog) {
+        AddCategoryDialog(
+            existingNames = Domains.ALL + uiState.taxonomy.domains +
+                uiState.customCategories.map { it.name },
+            onDismiss = { showAddCategoryDialog = false },
+            onAdd = { name ->
+                showAddCategoryDialog = false
+                onAddCategory(name)
+            },
+        )
     }
 
     if (showResetDialog) {

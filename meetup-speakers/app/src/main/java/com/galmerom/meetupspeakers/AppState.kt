@@ -14,6 +14,8 @@ data class AppUiState(
     val taxonomy: Taxonomy = Taxonomy(),
     val synonymGroups: List<List<String>> = synonymGroupsWithRemote(emptyList()),
     val blocklist: Blocklist = Blocklist(),
+    val customCategories: List<CustomCategory> = emptyList(),
+    val speakerLists: List<NamedSpeakerList> = emptyList(),
     val status: RepoStatus = RepoStatus(),
     val eventsByCommunity: Map<String, List<CommunityEvent>> = emptyMap(),
     val message: String? = null,
@@ -42,6 +44,14 @@ class AppState(private val repository: SpeakersRepository) {
             repository.synonymGroups.collect { v -> update { it.copy(synonymGroups = v) } }
         }
         scope.launch { repository.blocklist.collect { v -> update { it.copy(blocklist = v) } } }
+        scope.launch {
+            repository.customCategories.collect { v ->
+                update { it.copy(customCategories = v) }
+            }
+        }
+        scope.launch {
+            repository.speakerLists.collect { v -> update { it.copy(speakerLists = v) } }
+        }
         scope.launch { repository.status.collect { v -> update { it.copy(status = v) } } }
     }
 
@@ -105,6 +115,74 @@ class AppState(private val repository: SpeakersRepository) {
             repository.createPending(pending)
             onDone()
         }
+
+    fun addCustomCategory(name: String, onDone: () -> Unit = {}) =
+        launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+            repository.addCustomCategory(name)
+            onDone()
+        }
+
+    fun setSpeakerCustomCategories(
+        speakerId: String,
+        categoryIds: List<String>,
+        onDone: () -> Unit = {},
+    ) = launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+        repository.setSpeakerCustomCategories(speakerId, categoryIds)
+        onDone()
+    }
+
+    fun createSpeakerList(name: String, onDone: () -> Unit = {}) =
+        launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+            repository.createSpeakerList(name)
+            onDone()
+        }
+
+    fun renameSpeakerList(listId: String, name: String, onDone: () -> Unit = {}) =
+        launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+            repository.renameSpeakerList(listId, name)
+            onDone()
+        }
+
+    fun deleteSpeakerList(listId: String, onDone: () -> Unit = {}) =
+        launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+            repository.deleteSpeakerList(listId)
+            onDone()
+        }
+
+    fun setSpeakerListMembership(
+        listId: String,
+        speakerId: String,
+        included: Boolean,
+        onDone: () -> Unit = {},
+    ) = launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+        repository.setSpeakerListMembership(listId, speakerId, included)
+        onDone()
+    }
+
+    /**
+     * Applies the speaker-card list selection: «מעניינים» through relevance,
+     * custom lists through arrayUnion/arrayRemove membership changes.
+     */
+    fun saveSpeakerLists(
+        speaker: Speaker,
+        interestingChecked: Boolean,
+        selectedListIds: Set<String>,
+        onDone: () -> Unit = {},
+    ) = launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+        if (interestingChecked && speaker.relevance != Relevance.INTERESTING) {
+            repository.setRelevance(speaker.id, Relevance.INTERESTING)
+        } else if (!interestingChecked && speaker.relevance == Relevance.INTERESTING) {
+            repository.setRelevance(speaker.id, Relevance.NONE)
+        }
+        for (list in _state.value.speakerLists) {
+            val included = speaker.id in list.speakerIds
+            val wanted = list.id in selectedListIds
+            if (included != wanted) {
+                repository.setSpeakerListMembership(list.id, speaker.id, wanted)
+            }
+        }
+        onDone()
+    }
 
     fun loadEvents(communityId: String) {
         if (_state.value.eventsByCommunity.containsKey(communityId)) return
