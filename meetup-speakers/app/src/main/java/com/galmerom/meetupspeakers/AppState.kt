@@ -15,6 +15,8 @@ data class AppUiState(
     val synonymGroups: List<List<String>> = synonymGroupsWithRemote(emptyList()),
     val blocklist: Blocklist = Blocklist(),
     val customCategories: List<CustomCategory> = emptyList(),
+    val hiddenBuiltInDomains: List<String> = emptyList(),
+    val customCategoriesLoaded: Boolean = false,
     val speakerLists: List<NamedSpeakerList> = emptyList(),
     val status: RepoStatus = RepoStatus(),
     val eventsByCommunity: Map<String, List<CommunityEvent>> = emptyMap(),
@@ -47,6 +49,16 @@ class AppState(private val repository: SpeakersRepository) {
         scope.launch {
             repository.customCategories.collect { v ->
                 update { it.copy(customCategories = v) }
+            }
+        }
+        scope.launch {
+            repository.hiddenBuiltInDomains.collect { v ->
+                update { it.copy(hiddenBuiltInDomains = v) }
+            }
+        }
+        scope.launch {
+            repository.customCategoriesLoaded.collect { v ->
+                update { it.copy(customCategoriesLoaded = v) }
             }
         }
         scope.launch {
@@ -120,6 +132,31 @@ class AppState(private val repository: SpeakersRepository) {
         launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
             repository.addCustomCategory(name)
             onDone()
+        }
+
+    fun renameCustomCategory(
+        categoryId: String,
+        name: String,
+        onDone: () -> Unit = {},
+    ) = launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+        repository.renameCustomCategory(categoryId, name)
+        onDone()
+    }
+
+    fun deleteCustomCategory(categoryId: String, onDone: () -> Unit = {}) =
+        launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+            repository.deleteCustomCategory(categoryId)
+            onDone()
+        }
+
+    fun hideBuiltInCategory(domain: String) =
+        launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+            repository.hideBuiltInCategory(domain)
+        }
+
+    fun restoreBuiltInCategory(domain: String) =
+        launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+            repository.restoreBuiltInCategory(domain)
         }
 
     fun setSpeakerCustomCategories(

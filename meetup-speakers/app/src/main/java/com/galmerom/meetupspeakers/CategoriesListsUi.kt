@@ -146,3 +146,185 @@ fun AddActionButton(text: String, onClick: () -> Unit) {
         Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/**
+ * «ניהול קטגוריות» (1.0.3), opened from the right-side drawer: hide or
+ * restore built-in categories, rename or delete custom categories, and add
+ * a new one. One scrollable list, never a wall of buttons.
+ */
+@Composable
+fun CategoryManagementDialog(
+    builtInDomains: List<String>,
+    hiddenBuiltInDomains: List<String>,
+    customCategories: List<CustomCategory>,
+    onHideBuiltIn: (String) -> Unit,
+    onRestoreBuiltIn: (String) -> Unit,
+    onRenameCustom: (CustomCategory, String) -> Unit,
+    onDeleteCustom: (CustomCategory) -> Unit,
+    onAddCustom: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var renameTarget by remember { mutableStateOf<CustomCategory?>(null) }
+    var deleteTarget by remember { mutableStateOf<CustomCategory?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    val existingNames = builtInDomains + customCategories.map { it.name }
+
+    OpaqueAppDialog(
+        title = "ניהול קטגוריות",
+        onDismiss = onDismiss,
+        dismissText = "סגירה",
+        onConfirm = null,
+    ) {
+        ScrollableCheckboxColumn {
+            builtInDomains.forEach { domain ->
+                val hidden = domain in hiddenBuiltInDomains
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = domain,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (hidden) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (hidden) {
+                        Text(
+                            text = "מוסתרת",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            if (hidden) onRestoreBuiltIn(domain) else onHideBuiltIn(domain)
+                        },
+                    ) {
+                        Text(
+                            text = if (hidden) "החזר" else "הסתר",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            customCategories.forEach { category ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = category.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { renameTarget = category }) {
+                        Text(
+                            "שינוי שם",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(onClick = { deleteTarget = category }) {
+                        Text(
+                            "מחיקה",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        AddActionButton("+ הוסף קטגוריה") { showAddDialog = true }
+    }
+
+    renameTarget?.let { category ->
+        RenameCategoryDialog(
+            category = category,
+            existingNames = existingNames,
+            onDismiss = { renameTarget = null },
+            onRename = { name ->
+                renameTarget = null
+                onRenameCustom(category, name)
+            },
+        )
+    }
+
+    deleteTarget?.let { category ->
+        OpaqueAppDialog(
+            title = "מחיקת קטגוריה",
+            onDismiss = { deleteTarget = null },
+            confirmText = "מחיקה",
+            dismissText = "ביטול",
+            onConfirm = {
+                deleteTarget = null
+                onDeleteCustom(category)
+            },
+        ) {
+            Text("למחוק את הקטגוריה? המרצים עצמם לא יימחקו.")
+        }
+    }
+
+    if (showAddDialog) {
+        AddCategoryDialog(
+            existingNames = existingNames,
+            onDismiss = { showAddDialog = false },
+            onAdd = { name ->
+                showAddDialog = false
+                onAddCustom(name)
+            },
+        )
+    }
+}
+
+/** Single-line rename dialog, prefilled; keeping the same name is allowed. */
+@Composable
+fun RenameCategoryDialog(
+    category: CustomCategory,
+    existingNames: List<String>,
+    onDismiss: () -> Unit,
+    onRename: (String) -> Unit,
+) {
+    var name by remember(category.id) { mutableStateOf(category.name) }
+    var error by remember { mutableStateOf<String?>(null) }
+    OpaqueAppDialog(
+        title = "שינוי שם קטגוריה",
+        onDismiss = onDismiss,
+        confirmText = "שמירה",
+        dismissText = "ביטול",
+        onConfirm = {
+            when (validateRenameCategoryName(name, existingNames, category.name)) {
+                CategoryNameCheck.BLANK -> error = "צריך להזין שם קטגוריה."
+                CategoryNameCheck.DUPLICATE -> error = "הקטגוריה כבר קיימת."
+                CategoryNameCheck.TOO_LONG ->
+                    error = "שם הקטגוריה ארוך מדי. עד 40 תווים."
+                CategoryNameCheck.VALID -> onRename(name.trim())
+            }
+        },
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = {
+                name = it
+                error = null
+            },
+            placeholder = { Text("שם הקטגוריה", maxLines = 1) },
+            singleLine = true,
+            maxLines = 1,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        error?.let { Text(it, color = StatusColors.irrelevant) }
+    }
+}

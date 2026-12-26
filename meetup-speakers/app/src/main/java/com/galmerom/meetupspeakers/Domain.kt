@@ -218,6 +218,55 @@ fun validateNewCategoryName(
     return CategoryNameCheck.VALID
 }
 
+/** Built-in domains still shown in the filter (hidden ones removed). */
+fun visibleBuiltInDomains(
+    builtInDomains: List<String>,
+    hiddenBuiltInDomains: List<String>,
+): List<String> = builtInDomains.filterNot { it in hiddenBuiltInDomains }
+
+/**
+ * Rename validation: same rules as adding, except keeping the current name
+ * (ignoring case and repeated spaces) is always allowed and changes nothing.
+ */
+fun validateRenameCategoryName(
+    raw: String,
+    existingNames: List<String>,
+    currentName: String,
+): CategoryNameCheck {
+    if (raw.trim().isNotEmpty() &&
+        normalizeForComparison(raw) == normalizeForComparison(currentName)
+    ) {
+        return CategoryNameCheck.VALID
+    }
+    return validateNewCategoryName(raw, existingNames)
+}
+
+/**
+ * Clears the active category filter when its category was hidden (built-in)
+ * or deleted (custom), also when the change arrives from the other phone.
+ * Other filters and the keyword search (outside [SpeakerFilters]) stay.
+ * While the categories document has not loaded yet nothing is cleared: an
+ * empty list then means "not delivered yet", not "all categories deleted".
+ */
+fun filtersAfterCategoryChange(
+    filters: SpeakerFilters,
+    visibleBuiltInDomains: List<String>,
+    existingCustomCategoryIds: Set<String>,
+    categoriesLoaded: Boolean = true,
+): SpeakerFilters {
+    if (!categoriesLoaded) return filters
+    var result = filters
+    if (result.domain != null && result.domain !in visibleBuiltInDomains) {
+        result = result.copy(domain = null, subcategory = null)
+    }
+    if (result.customCategoryId != null &&
+        result.customCategoryId !in existingCustomCategoryIds
+    ) {
+        result = result.copy(customCategoryId = null)
+    }
+    return result
+}
+
 fun validateListName(raw: String, existingNames: List<String>): ListNameCheck {
     val name = raw.trim()
     if (name.isEmpty()) return ListNameCheck.BLANK

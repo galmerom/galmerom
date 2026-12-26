@@ -87,6 +87,7 @@ fun AppShell(
     val scope = rememberCoroutineScope()
     val uiState by appState.state.collectAsState()
     var tab by remember { mutableStateOf(MainTab.SPEAKERS) }
+    var showCategoryManagement by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     val speakerListState = remember { SpeakerListState() }
 
@@ -112,6 +113,10 @@ fun AppShell(
                     onTheme = onTheme,
                     onFontSize = onFontSize,
                     metaState = uiState.metaState,
+                    onManageCategories = {
+                        scope.launch { drawerState.close() }
+                        showCategoryManagement = true
+                    },
                 )
             }
         },
@@ -223,9 +228,6 @@ fun AppShell(
                                             appState.showMessage("הרלוונטיות אופסה לכל המרצים.")
                                         }
                                     },
-                                    onAddCategory = { name ->
-                                        appState.addCustomCategory(name)
-                                    },
                                 )
                                 MainTab.COMMUNITIES -> CommunitiesScreen(
                                     uiState = uiState,
@@ -267,6 +269,24 @@ fun AppShell(
             }
         }
     }
+
+    if (showCategoryManagement) {
+        CategoryManagementDialog(
+            builtInDomains = uiState.taxonomy.domains.ifEmpty { Domains.ALL },
+            hiddenBuiltInDomains = uiState.hiddenBuiltInDomains,
+            customCategories = uiState.customCategories,
+            onHideBuiltIn = { domain -> appState.hideBuiltInCategory(domain) },
+            onRestoreBuiltIn = { domain -> appState.restoreBuiltInCategory(domain) },
+            onRenameCustom = { category, name ->
+                appState.renameCustomCategory(category.id, name)
+            },
+            onDeleteCustom = { category ->
+                appState.deleteCustomCategory(category.id)
+            },
+            onAddCustom = { name -> appState.addCustomCategory(name) },
+            onDismiss = { showCategoryManagement = false },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -276,6 +296,7 @@ private fun SideMenuContent(
     onTheme: (AppThemeId) -> Unit,
     onFontSize: (FontSizeLevel) -> Unit,
     metaState: MetaState,
+    onManageCategories: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -332,6 +353,17 @@ private fun SideMenuContent(
                 )
             }
         }
+        Spacer(Modifier.height(16.dp))
+
+        Text(
+            "ניהול קטגוריות",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onManageCategories() }
+                .padding(vertical = 8.dp),
+        )
         Spacer(Modifier.height(16.dp))
 
         Text(

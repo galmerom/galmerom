@@ -107,6 +107,12 @@ interface SpeakersRepository {
     val synonymGroups: StateFlow<List<List<String>>> // built-in merged with Firestore
     val blocklist: StateFlow<Blocklist>
     val customCategories: StateFlow<List<CustomCategory>>
+
+    /** Built-in domains hidden from the filter (1.0.3 category management). */
+    val hiddenBuiltInDomains: StateFlow<List<String>>
+
+    /** True after the first custom_categories snapshot (cache or server). */
+    val customCategoriesLoaded: StateFlow<Boolean>
     val speakerLists: StateFlow<List<NamedSpeakerList>>
     val status: StateFlow<RepoStatus>
 
@@ -139,6 +145,18 @@ interface SpeakersRepository {
 
     suspend fun addCustomCategory(name: String): CustomCategory
 
+    /** Renames a custom category, keeping its id (speakers stay assigned). */
+    suspend fun renameCustomCategory(categoryId: String, name: String)
+
+    /** Deletes a custom category; speakers keep the now-unknown id, ignored. */
+    suspend fun deleteCustomCategory(categoryId: String)
+
+    /** Hides a built-in category from the filter options only. */
+    suspend fun hideBuiltInCategory(domain: String)
+
+    /** Restores a hidden built-in category to the filter options. */
+    suspend fun restoreBuiltInCategory(domain: String)
+
     suspend fun setSpeakerCustomCategories(speakerId: String, categoryIds: List<String>) =
         updateUserFields(speakerId, mapOf("customCategoryIds" to categoryIds))
 
@@ -164,6 +182,7 @@ class InMemorySpeakersRepository(
     initialTaxonomy: Taxonomy = Taxonomy(),
     remoteSynonymGroups: List<List<String>> = emptyList(),
     initialCustomCategories: List<CustomCategory> = emptyList(),
+    initialHiddenBuiltInDomains: List<String> = emptyList(),
     initialSpeakerLists: List<NamedSpeakerList> = emptyList(),
 ) : SpeakersRepository {
     override val speakers = MutableStateFlow(initialSpeakers)
@@ -173,6 +192,9 @@ class InMemorySpeakersRepository(
     override val synonymGroups = MutableStateFlow(synonymGroupsWithRemote(remoteSynonymGroups))
     override val blocklist = MutableStateFlow(initialBlocklist)
     override val customCategories = MutableStateFlow(initialCustomCategories)
+    override val hiddenBuiltInDomains =
+        MutableStateFlow(initialHiddenBuiltInDomains.distinct())
+    override val customCategoriesLoaded = MutableStateFlow(true)
     override val speakerLists = MutableStateFlow(initialSpeakerLists)
     override val status = MutableStateFlow(RepoStatus(RepoStatusKind.READY))
 
@@ -213,7 +235,10 @@ class InMemorySpeakersRepository(
     }
 
     override suspend fun addCustomCategory(name: String): CustomCategory {
-        check(customCategories.value.size < 100) { "too many categories" }
+        // The array limit includes the hidden-built-ins metadata item.
+        val itemCount = customCategories.value.size +
+            if (hiddenBuiltInDomains.value.isEmpty()) 0 else 1
+        check(itemCount < MAX_CATEGORY_ITEMS) { "too many categories" }
         val category = CustomCategory(
             id = "c_" + UUID.randomUUID().toString().replace("-", ""),
             name = name.trim(),
@@ -221,6 +246,33 @@ class InMemorySpeakersRepository(
         )
         customCategories.value = customCategories.value + category
         return category
+    }
+
+    override suspend fun renameCustomCategory(categoryId: String, name: String) {
+        customCategories.value = customCategories.value.map {
+            if (it.id == categoryId) it.copy(name = name.trim()) else it
+        }
+    }
+
+    override suspend fun deleteCustomCategory(categoryId: String) {
+        customCategories.value =
+            customCategories.value.filterNot { it.id == categoryId }
+    }
+
+    override suspend fun hideBuiltInCategory(domain: String) {
+        if (domain.isBlank() || domain in hiddenBuiltInDomains.value) return
+        // Creating the metadata item must keep the array within the limit.
+        if (hiddenBuiltInDomains.value.isEmpty()) {
+            check(customCategories.value.size < MAX_CATEGORY_ITEMS) {
+                "too many categories"
+            }
+        }
+        hiddenBuiltInDomains.value = hiddenBuiltInDomains.value + domain
+    }
+
+    override suspend fun restoreBuiltInCategory(domain: String) {
+        hiddenBuiltInDomains.value =
+            hiddenBuiltInDomains.value.filterNot { it == domain }
     }
 
     override suspend fun createSpeakerList(name: String): NamedSpeakerList {
@@ -296,6 +348,8 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
         MutableStateFlow(synonymGroupsWithRemote(emptyList()))
     override val blocklist = MutableStateFlow(Blocklist())
     override val customCategories = MutableStateFlow<List<CustomCategory>>(emptyList())
+    override val hiddenBuiltInDomains = MutableStateFlow<List<String>>(emptyList())
+    override val customCategoriesLoaded = MutableStateFlow(false)
     override val speakerLists = MutableStateFlow<List<NamedSpeakerList>>(emptyList())
     override val status = MutableStateFlow(RepoStatus())
 
@@ -443,11 +497,17 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
         meta.document(Collections.META_CUSTOM_CATEGORIES)
             .addSnapshotListener { doc, error ->
                 onOptionalListenerError("custom_categories_listener", error)
-                if (doc != null && doc.exists()) {
-                    customCategories.value =
-                        customCategoriesFromMap(plainMap(doc.data))
-                } else if (doc != null && error == null) {
-                    customCategories.value = emptyList()
+                if (doc != null && error == null) {
+                    // A missing document is a loaded, empty state. On error
+                    // the last known categories and hidden domains stay.
+                    val parsed = parseCustomCategoriesDocument(
+                        if (doc.exists()) plainMap(doc.data) else null,
+                        builtInDomains = (Domains.ALL + taxonomy.value.domains)
+                            .distinct(),
+                    )
+                    customCategories.value = parsed.categories
+                    hiddenBuiltInDomains.value = parsed.hiddenBuiltInDomains
+                    customCategoriesLoaded.value = true
                 }
             }
         firestore.collection(Collections.LISTS)
@@ -545,53 +605,111 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
         }
     }
 
-    override suspend fun addCustomCategory(name: String): CustomCategory {
-        val trimmed = name.trim()
+    /** Hidden domains exactly as stored, unfiltered, so a write never drops one. */
+    private fun rawHiddenBuiltInDomains(
+        items: List<Map<String, Any?>>,
+    ): List<String> {
+        val metadata = items.firstOrNull {
+            (it["id"] as? String) == HIDDEN_BUILTIN_METADATA_ID
+        }
+        return (metadata?.get("hiddenBuiltInDomains") as? List<*>)
+            .orEmpty()
+            .mapNotNull { (it as? String)?.trim()?.takeIf { name -> name.isNotEmpty() } }
+            .distinct()
+    }
+
+    /**
+     * One transactional write of the custom_categories document. The raw
+     * item list is transformed as stored, so the hidden-built-ins metadata
+     * item, unknown items and extra fields survive every write. The written
+     * document contains only `categories` and `updatedAt`.
+     */
+    private suspend fun <T> updateCustomCategoriesDocument(
+        stage: String,
+        transform: (List<Map<String, Any?>>) -> Pair<List<Map<String, Any?>>, T>,
+    ): T {
         val ref = db().collection(Collections.META)
             .document(Collections.META_CUSTOM_CATEGORIES)
         return try {
             db().runTransaction(
-                object : Transaction.Function<CustomCategory> {
-                    override fun apply(transaction: Transaction): CustomCategory {
+                object : Transaction.Function<T> {
+                    override fun apply(transaction: Transaction): T {
                         val snapshot = transaction.get(ref)
-                        val current = if (snapshot.exists()) {
-                            customCategoriesFromMap(plainMap(snapshot.data))
+                        @Suppress("UNCHECKED_CAST")
+                        val currentItems = if (snapshot.exists()) {
+                            (snapshot.data?.get("categories") as? List<*>)
+                                .orEmpty()
+                                .mapNotNull { it as? Map<String, Any?> }
                         } else {
                             emptyList()
                         }
-                        check(current.size < 100) { "too many categories" }
-                        val now = System.currentTimeMillis()
-                        val category = CustomCategory(
-                            id = "c_" + UUID.randomUUID().toString().replace("-", ""),
-                            name = trimmed,
-                            createdAtMillis = now,
-                        )
-                        val categories = (current + category).map { entry ->
-                            val millis = entry.createdAtMillis ?: now
-                            mapOf<String, Any?>(
-                                "id" to entry.id,
-                                "name" to entry.name,
-                                "createdAt" to Timestamp(
-                                    millis / 1000,
-                                    ((millis % 1000) * 1000000).toInt(),
-                                ),
-                            )
-                        }
+                        val (items, result) = transform(currentItems)
                         transaction.set(
                             ref,
-                            mapOf<String, Any?>(
-                                "categories" to categories,
-                                "updatedAt" to FieldValue.serverTimestamp(),
+                            customCategoriesDocumentMap(
+                                items,
+                                FieldValue.serverTimestamp(),
                             ),
                             SetOptions.merge(),
                         )
-                        return category
+                        return result
                     }
                 },
             ).await()
         } catch (e: Exception) {
-            report("add_custom_category", e)
+            report(stage, e)
             throw e
+        }
+    }
+
+    override suspend fun addCustomCategory(name: String): CustomCategory {
+        val trimmed = name.trim()
+        val now = System.currentTimeMillis()
+        val category = CustomCategory(
+            id = "c_" + UUID.randomUUID().toString().replace("-", ""),
+            name = trimmed,
+            createdAtMillis = now,
+        )
+        return updateCustomCategoriesDocument("add_custom_category") { items ->
+            val item = mapOf<String, Any?>(
+                "id" to category.id,
+                "name" to category.name,
+                "createdAt" to Timestamp(
+                    now / 1000,
+                    ((now % 1000) * 1000000).toInt(),
+                ),
+            )
+            addCategoryItem(items, item) to category
+        }
+    }
+
+    override suspend fun renameCustomCategory(categoryId: String, name: String) {
+        updateCustomCategoriesDocument("rename_custom_category") { items ->
+            check(items.any { (it["id"] as? String) == categoryId }) {
+                "category not found"
+            }
+            renameCategoryItem(items, categoryId, name) to Unit
+        }
+    }
+
+    override suspend fun deleteCustomCategory(categoryId: String) {
+        updateCustomCategoriesDocument("delete_custom_category") { items ->
+            deleteCategoryItem(items, categoryId) to Unit
+        }
+    }
+
+    override suspend fun hideBuiltInCategory(domain: String) {
+        updateCustomCategoriesDocument("hide_builtin_category") { items ->
+            withHiddenBuiltInDomains(items, rawHiddenBuiltInDomains(items) + domain) to Unit
+        }
+    }
+
+    override suspend fun restoreBuiltInCategory(domain: String) {
+        updateCustomCategoriesDocument("restore_builtin_category") { items ->
+            withHiddenBuiltInDomains(
+                items,
+                rawHiddenBuiltInDomains(items).filterNot { it == domain },
+            ) to Unit
         }
     }
 

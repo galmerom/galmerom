@@ -265,19 +265,60 @@ fun pendingToMap(pending: PendingSpeaker): Map<String, Any?> = linkedMapOf(
 )
 
 
-/** meetup_speakers_meta/custom_categories: { categories: [{id, name, createdAt}], updatedAt } */
-fun customCategoriesFromMap(map: Map<String, Any?>?): List<CustomCategory> {
-    if (map == null) return emptyList()
-    return map.mapList("categories").mapNotNull { entry ->
+/**
+ * meetup_speakers_meta/custom_categories document (1.0.3):
+ * { categories: [ {id, name, createdAt}, ...,
+ *                 {id: "__hidden_builtin_domains__", name: "",
+ *                  hiddenBuiltInDomains: ["סייבר", ...]} ],
+ *   updatedAt }
+ *
+ * The live rules allow only the top-level keys `categories` (a list of at
+ * most 100 items) and `updatedAt`, and do not inspect item fields, so the
+ * hidden built-in domains live inside the array as one reserved metadata
+ * item. Its `name` stays empty, so a phone still on 1.0.2 (whose parser
+ * skips items with an empty id or name) ignores it. Every write preserves
+ * the metadata item, unknown items and extra fields on kept items: writes
+ * transform the raw item list, never rebuild it from parsed categories.
+ */
+const val HIDDEN_BUILTIN_METADATA_ID: String = "__hidden_builtin_domains__"
+const val MAX_CATEGORY_ITEMS: Int = 100
+
+/** Parsed view of the custom_categories document. */
+data class CustomCategoriesDocument(
+    val categories: List<CustomCategory> = emptyList(),
+    val hiddenBuiltInDomains: List<String> = emptyList(),
+)
+
+fun parseCustomCategoriesDocument(
+    map: Map<String, Any?>?,
+    builtInDomains: List<String> = Domains.ALL,
+): CustomCategoriesDocument {
+    if (map == null) return CustomCategoriesDocument()
+    val items = map.mapList("categories")
+    val categories = items.mapNotNull { entry ->
         val id = entry.str("id")
         val name = entry.str("name")
-        if (id.isEmpty() || name.isEmpty()) {
+        if (id.isEmpty() || name.isEmpty() || id == HIDDEN_BUILTIN_METADATA_ID) {
             null
         } else {
             CustomCategory(id = id, name = name, createdAtMillis = entry.millis("createdAt"))
         }
     }
+    val metadata = items.firstOrNull { it.str("id") == HIDDEN_BUILTIN_METADATA_ID }
+    val hidden = metadata?.strList("hiddenBuiltInDomains").orEmpty()
+        .filter { it in builtInDomains }
+        .distinct()
+    return CustomCategoriesDocument(categories = categories, hiddenBuiltInDomains = hidden)
 }
+
+/** Custom categories only; the metadata item is never returned as a category. */
+fun customCategoriesFromMap(map: Map<String, Any?>?): List<CustomCategory> =
+    parseCustomCategoriesDocument(map).categories
+
+fun hiddenBuiltInDomainsFromMap(
+    map: Map<String, Any?>?,
+    builtInDomains: List<String> = Domains.ALL,
+): List<String> = parseCustomCategoriesDocument(map, builtInDomains).hiddenBuiltInDomains
 
 fun customCategoryToMap(category: CustomCategory): Map<String, Any?> = linkedMapOf(
     "id" to category.id,
@@ -287,6 +328,93 @@ fun customCategoryToMap(category: CustomCategory): Map<String, Any?> = linkedMap
 
 fun customCategoriesToMap(categories: List<CustomCategory>): Map<String, Any?> =
     linkedMapOf("categories" to categories.map { customCategoryToMap(it) })
+
+/** Raw items of the document, exactly as stored (unknown items included). */
+fun rawCategoryItems(map: Map<String, Any?>?): List<Map<String, Any?>> =
+    map?.mapList("categories").orEmpty()
+
+/** The written document: only the keys `categories` and `updatedAt`. */
+fun customCategoriesDocumentMap(
+    items: List<Map<String, Any?>>,
+    updatedAt: Any?,
+): Map<String, Any?> {
+    check(items.size <= MAX_CATEGORY_ITEMS) { "too many categories" }
+    return linkedMapOf("categories" to items, "updatedAt" to updatedAt)
+}
+
+private fun checkCategoryItemLimit(items: List<Map<String, Any?>>) {
+    check(items.size <= MAX_CATEGORY_ITEMS) { "too many categories" }
+}
+
+/** Appends one custom category item, preserving every existing item. */
+fun addCategoryItem(
+    items: List<Map<String, Any?>>,
+    categoryItem: Map<String, Any?>,
+): List<Map<String, Any?>> {
+    check(items.size < MAX_CATEGORY_ITEMS) { "too many categories" }
+    return items + categoryItem
+}
+
+/** Renames one custom category in place; id and extra fields are preserved. */
+fun renameCategoryItem(
+    items: List<Map<String, Any?>>,
+    categoryId: String,
+    newName: String,
+): List<Map<String, Any?>> = items.map { item ->
+    if (item.str("id") == categoryId && categoryId != HIDDEN_BUILTIN_METADATA_ID) {
+        item + ("name" to newName.trim())
+    } else {
+        item
+    }
+}
+
+/** Removes one custom category item; speakers and other items are untouched. */
+fun deleteCategoryItem(
+    items: List<Map<String, Any?>>,
+    categoryId: String,
+): List<Map<String, Any?>> = items.filterNot {
+    it.str("id") == categoryId && categoryId != HIDDEN_BUILTIN_METADATA_ID
+}
+
+/**
+ * Sets the hidden built-in domains in the reserved metadata item, creating
+ * it when needed and collapsing duplicates into the first one. Extra fields
+ * on the metadata item and every other item are preserved. Restoring the
+ * last hidden domain keeps the item with an empty list.
+ */
+fun withHiddenBuiltInDomains(
+    items: List<Map<String, Any?>>,
+    hiddenBuiltInDomains: List<String>,
+): List<Map<String, Any?>> {
+    val hidden = hiddenBuiltInDomains.distinct()
+    var metadataWritten = false
+    val out = mutableListOf<Map<String, Any?>>()
+    for (item in items) {
+        if (item.str("id") == HIDDEN_BUILTIN_METADATA_ID) {
+            if (!metadataWritten) {
+                out += item + mapOf<String, Any?>(
+                    "id" to HIDDEN_BUILTIN_METADATA_ID,
+                    "name" to "",
+                    "hiddenBuiltInDomains" to hidden,
+                )
+                metadataWritten = true
+            }
+            // Further metadata items are duplicates; the document keeps at most one.
+        } else {
+            out += item
+        }
+    }
+    if (!metadataWritten && hidden.isNotEmpty()) {
+        check(out.size < MAX_CATEGORY_ITEMS) { "too many categories" }
+        out += linkedMapOf<String, Any?>(
+            "id" to HIDDEN_BUILTIN_METADATA_ID,
+            "name" to "",
+            "hiddenBuiltInDomains" to hidden,
+        )
+    }
+    checkCategoryItemLimit(out)
+    return out
+}
 
 /** meetup_speaker_lists/{listId}: { name, speakerIds, createdAt, updatedAt } */
 fun namedSpeakerListFromMap(id: String, map: Map<String, Any?>?): NamedSpeakerList =

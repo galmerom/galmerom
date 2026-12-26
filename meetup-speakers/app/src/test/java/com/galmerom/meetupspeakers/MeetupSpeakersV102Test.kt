@@ -296,7 +296,11 @@ class MeetupSpeakersV102Test {
     @Test
     fun categoryUiSource() {
         val list = mainSource("SpeakerListScreen.kt")
-        assertTrue(list.contains("+ הוסף קטגוריה"))
+        // 1.0.3: adding moved to «ניהול קטגוריות» in the drawer; the
+        // speaker-card dialog keeps its own «+ הוסף קטגוריה» action.
+        assertFalse(list.contains("+ הוסף קטגוריה"))
+        assertTrue(mainSource("CategoriesListsUi.kt").contains("+ הוסף קטגוריה"))
+        assertTrue(mainSource("SpeakerDetailScreen.kt").contains("+ הוסף קטגוריה"))
         val detail = mainSource("SpeakerDetailScreen.kt")
         assertTrue(detail.contains("קטגוריות"))
         assertTrue(detail.contains("CheckboxRow("))
@@ -432,13 +436,13 @@ class MeetupSpeakersV102Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.2\""))
+        assertTrue(gradle.contains("versionName = \"1.0.3\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.2"))
+        assertTrue(readme.contains("1.0.3"))
         assertTrue(readme.contains("meetup_speakers_meta/custom_categories"))
         assertTrue(readme.contains("meetup_speaker_lists"))
     }

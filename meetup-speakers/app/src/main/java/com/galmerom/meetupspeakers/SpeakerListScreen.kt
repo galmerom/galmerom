@@ -66,10 +66,8 @@ fun SpeakerListScreen(
     onSetRelevance: (String, Relevance) -> Unit,
     onResetRelevance: () -> Unit,
     modifier: Modifier = Modifier,
-    onAddCategory: (String) -> Unit = {},
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
-    var showAddCategoryDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val filters = listState.filters
     val keywordState = listState.keywordState
@@ -95,6 +93,32 @@ fun SpeakerListScreen(
             emptyList()
         } else {
             subcategoryOptions(uiState.taxonomy, filters.domain, uiState.visibleSpeakers)
+        }
+    }
+
+    // If the selected category was hidden or deleted (also from the other
+    // phone), clear that filter automatically. Nothing is cleared before
+    // the categories document has loaded. The scroll effect below then
+    // returns the list to the top because the filters changed.
+    LaunchedEffect(
+        uiState.customCategories,
+        uiState.hiddenBuiltInDomains,
+        uiState.customCategoriesLoaded,
+        uiState.taxonomy.domains,
+    ) {
+        val corrected = filtersAfterCategoryChange(
+            filters = listState.filters,
+            visibleBuiltInDomains = visibleBuiltInDomains(
+                uiState.taxonomy.domains.ifEmpty { Domains.ALL },
+                uiState.hiddenBuiltInDomains,
+            ),
+            existingCustomCategoryIds = uiState.customCategories
+                .map { it.id }
+                .toSet(),
+            categoriesLoaded = uiState.customCategoriesLoaded,
+        )
+        if (corrected != listState.filters) {
+            listState.filters = corrected
         }
     }
 
@@ -140,7 +164,11 @@ fun SpeakerListScreen(
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val builtInDomains = uiState.taxonomy.domains.ifEmpty { Domains.ALL }
+            // Only visible built-in domains and existing custom categories.
+            val builtInDomains = visibleBuiltInDomains(
+                uiState.taxonomy.domains.ifEmpty { Domains.ALL },
+                uiState.hiddenBuiltInDomains,
+            )
             val domainOptions = listOf("הכל") + builtInDomains +
                 uiState.customCategories.map { it.name }
             val selectedCustomCategory = uiState.customCategories
@@ -207,13 +235,6 @@ fun SpeakerListScreen(
                     )
                 },
             )
-            OutlinedButton(onClick = { showAddCategoryDialog = true }) {
-                Text(
-                    "+ הוסף קטגוריה",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
 
         // 2) Keyword search BELOW the filter row (locked placement, mockup 08).
@@ -376,18 +397,6 @@ fun SpeakerListScreen(
                 item { Spacer(Modifier.height(72.dp)) }
             }
         }
-    }
-
-    if (showAddCategoryDialog) {
-        AddCategoryDialog(
-            existingNames = Domains.ALL + uiState.taxonomy.domains +
-                uiState.customCategories.map { it.name },
-            onDismiss = { showAddCategoryDialog = false },
-            onAdd = { name ->
-                showAddCategoryDialog = false
-                onAddCategory(name)
-            },
-        )
     }
 
     if (showResetDialog) {
