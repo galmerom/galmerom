@@ -88,7 +88,7 @@ class BotBekalutV1020ScrollBubbleAndVideoThumbTest {
     fun bubbleSourceIsAtLeftEdgeCompactAndHasNoPointerInput() {
         val scrollbar = mainSource("com/galmerom/botbekalut/ui/FeedScrollbar.kt")
         assertTrue(scrollbar.contains("scrollPercentBubbleY("))
-        assertTrue(scrollbar.contains("2.dp.roundToPx()"))
+        assertTrue(scrollbar.contains("uiConfig.scrollBubbleOffsetXDp.dp.roundToPx()"))
         assertFalse(scrollbar.contains("28.dp"))
         assertTrue(scrollbar.contains(".padding(horizontal = 4.dp, vertical = 1.dp)"))
         assertTrue(scrollbar.contains("scrollPercentLabel(bubbleProgress)"))
@@ -181,18 +181,18 @@ class BotBekalutV1020ScrollBubbleAndVideoThumbTest {
     // ---- Version, signing, glossary unchanged ----
 
     @Test
-    fun versionIs1020AndSigningStillReadsKeystoreProperties() {
+    fun versionIs1021AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 21"))
-        assertTrue(gradle.contains("versionName = \"1.0.20\""))
+        assertTrue(gradle.contains("versionCode = 22"))
+        assertTrue(gradle.contains("versionName = \"1.0.21\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 
     @Test
     fun glossaryDotGeometryUnchanged() {
-        assertEquals(2.3f, GLOSSARY_DOT_DIAMETER_DP, 0.001f)
-        assertEquals(6.5f, GLOSSARY_DOT_SPACING_DP, 0.001f)
-        assertEquals(2.8f, GLOSSARY_DOT_BASELINE_OFFSET_DP, 0.001f)
+        assertEquals(4.6f, GLOSSARY_DOT_DIAMETER_DP, 0.001f)
+        assertEquals(10.5f, GLOSSARY_DOT_SPACING_DP, 0.001f)
+        assertEquals(3.6f, GLOSSARY_DOT_BASELINE_OFFSET_DP, 0.001f)
         val color = mainSource("com/galmerom/botbekalut/ui/theme/Color.kt")
         assertTrue(color.contains("val GlossaryUnderlineGreen = Color(0xFF7EC89A)"))
     }

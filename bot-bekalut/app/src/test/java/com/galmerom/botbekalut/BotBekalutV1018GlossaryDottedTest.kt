@@ -60,16 +60,16 @@ class BotBekalutV1018GlossaryDottedTest {
 
     @Test
     fun shippedDotGeometryMatchesMockup() {
-        // 1.0.19 (task 090): radius 1.15dp like the mockup, so the diameter
-        // is 2.3dp; centers 6.5dp apart, centers 2.8dp below the baseline.
-        assertEquals(2.3f, GLOSSARY_DOT_DIAMETER_DP, 0.001f)
-        assertEquals(1.15f, GLOSSARY_DOT_DIAMETER_DP / 2f, 0.001f)
-        assertEquals(6.5f, GLOSSARY_DOT_SPACING_DP, 0.001f)
-        assertEquals(2.8f, GLOSSARY_DOT_BASELINE_OFFSET_DP, 0.001f)
-        // Clearly separated dots: about 4.2dp of clear space between them.
+        // 1.0.21 (task 092): dots doubled again, diameter 4.6dp (radius
+        // 2.3dp); centers 10.5dp apart, centers 3.6dp below the baseline.
+        assertEquals(4.6f, GLOSSARY_DOT_DIAMETER_DP, 0.001f)
+        assertEquals(2.3f, GLOSSARY_DOT_DIAMETER_DP / 2f, 0.001f)
+        assertEquals(10.5f, GLOSSARY_DOT_SPACING_DP, 0.001f)
+        assertEquals(3.6f, GLOSSARY_DOT_BASELINE_OFFSET_DP, 0.001f)
+        // Clearly separated dots: about 5.9dp of clear space between them.
         assertTrue(GLOSSARY_DOT_SPACING_DP > GLOSSARY_DOT_DIAMETER_DP)
         assertEquals(
-            4.2f,
+            5.9f,
             GLOSSARY_DOT_SPACING_DP - GLOSSARY_DOT_DIAMETER_DP,
             0.001f,
         )
@@ -196,15 +196,15 @@ class BotBekalutV1018GlossaryDottedTest {
         val helper = mainSource("com/galmerom/botbekalut/ui/GlossaryUnderline.kt")
         assertTrue(helper.contains("drawBehind"))
         assertTrue(helper.contains("drawCircle"))
-        assertTrue(helper.contains("color = GlossaryUnderlineGreen"))
+        assertTrue(helper.contains("uiConfigColor(config.glossaryDotColorHex, GlossaryUnderlineGreen)"))
         assertTrue(helper.contains("GLOSSARY_DOT_DIAMETER_DP"))
         assertTrue(helper.contains("GLOSSARY_DOT_SPACING_DP"))
         assertTrue(helper.contains("GLOSSARY_DOT_BASELINE_OFFSET_DP"))
         assertTrue(helper.contains("getBoundingBox"))
         assertTrue(helper.contains("getLineBaseline"))
-        // No wave segments remain in the drawn underline.
-        assertFalse(helper.contains("quadraticBezierTo"))
-        assertFalse(helper.contains("cubicTo"))
+        // Default style is dots; the wave is only a remote-config option.
+        assertTrue(helper.contains("drawCircle"))
+        assertTrue(helper.contains("\"wavy\" ->"))
         assertFalse(helper.contains("WAVY"))
 
         val color = mainSource("com/galmerom/botbekalut/ui/theme/Color.kt")
@@ -213,10 +213,10 @@ class BotBekalutV1018GlossaryDottedTest {
     }
 
     @Test
-    fun versionIs1020AndSigningStillReadsKeystoreProperties() {
+    fun versionIs1021AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 21"))
-        assertTrue(gradle.contains("versionName = \"1.0.20\""))
+        assertTrue(gradle.contains("versionCode = 22"))
+        assertTrue(gradle.contains("versionName = \"1.0.21\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 

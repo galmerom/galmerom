@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.galmerom.botbekalut.ui.theme.GlossaryGreen
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -744,7 +745,11 @@ private fun InlineText(
     val textDirection = LocalTextDirection.current
     val isolateEmbeddedLtr = textDirection == TextDirection.Rtl
     var glossary by remember(inlines) { mutableStateOf<Inline.Glossary?>(null) }
-    val annotated = remember(inlines, linkColor, isolateEmbeddedLtr, mutedColor) {
+    val glossaryTextColor = uiConfigColor(
+        LocalUiConfig.current.glossaryTextColorHex,
+        GlossaryGreen,
+    )
+    val annotated = remember(inlines, linkColor, isolateEmbeddedLtr, mutedColor, glossaryTextColor) {
         runCatching {
             buildAnnotatedString {
                 appendInlines(
@@ -753,6 +758,7 @@ private fun InlineText(
                     isolateEmbeddedLtr,
                     mutedColor,
                     context,
+                    glossaryTextColor = glossaryTextColor,
                     open = { url -> openChatLink(context, url) },
                     onGlossary = { glossary = it },
                 )
@@ -797,6 +803,7 @@ private fun AnnotatedString.Builder.appendInlines(
     context: Context?,
     open: (String) -> Unit,
     onGlossary: (Inline.Glossary) -> Unit = {},
+    glossaryTextColor: Color = GlossaryGreen,
 ) {
     inlines.forEach { inline ->
         when (inline) {
@@ -830,7 +837,7 @@ private fun AnnotatedString.Builder.appendInlines(
                         background = if (inline.highlight) Color(0xFFFFF59D) else Color.Unspecified,
                     ),
                 )
-                appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary)
+                appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor)
                 pop()
             }
             is Inline.Badge -> {
@@ -859,9 +866,9 @@ private fun AnnotatedString.Builder.appendInlines(
                 // link; tapping opens the definition popup and nothing
                 // else (no link, no item selection). The string annotation
                 // marks the term range for the dots.
-                withLink(glossaryLinkAnnotation { onGlossary(inline) }) {
+                withLink(glossaryLinkAnnotation(color = glossaryTextColor) { onGlossary(inline) }) {
                     val mark = pushGlossaryTermAnnotation()
-                    appendInlines(inline.term, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary)
+                    appendInlines(inline.term, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor)
                     pop(mark)
                 }
             }
@@ -879,7 +886,7 @@ private fun AnnotatedString.Builder.appendInlines(
                     ),
                 ) {
                     append(BIDI_LRI)
-                    appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary)
+                    appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor)
                     append(BIDI_PDI)
                 }
             }

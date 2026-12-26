@@ -25,6 +25,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -59,12 +60,17 @@ fun BotBekalutApp(launch: LaunchArgs) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scroll by viewModel.scroll.collectAsStateWithLifecycle()
     val saved by viewModel.saved.collectAsStateWithLifecycle()
+    val uiConfig by viewModel.uiConfig.collectAsStateWithLifecycle()
     // Refresh quietly whenever the app comes back to the foreground (no-op until signed in).
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.refresh(userInitiated = false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        viewModel.refresh(userInitiated = false)
+        viewModel.refreshUiConfig()
+    }
     BotBekalutTheme(
         theme = ThemeId.fromId(state.settings.themeId),
         font = FontSizeId.fromId(state.settings.fontScale),
     ) {
+      CompositionLocalProvider(LocalUiConfig provides uiConfig) {
         when (val gate = state.gate) {
             Gate.Loading -> Centered { CircularProgressIndicator() }
             Gate.SignedOut -> SignInPane(
@@ -84,6 +90,7 @@ fun BotBekalutApp(launch: LaunchArgs) {
                 )
             }
         }
+      }
     }
 }
 

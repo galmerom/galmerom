@@ -34,17 +34,17 @@ class BotBekalutV1019GlossaryDotSizeTest {
 
     @Test
     fun shippedGeometryMatchesMockupRadius() {
-        // Diameter 2.3dp, i.e. radius 1.15dp like the mockup's r="1.15".
-        assertEquals(2.3f, GLOSSARY_DOT_DIAMETER_DP, 0.001f)
-        assertEquals(1.15f, GLOSSARY_DOT_DIAMETER_DP / 2f, 0.001f)
-        // Twice the 1.0.18 diameter, not the radius-as-diameter mistake.
-        assertEquals(2f * 1.15f, GLOSSARY_DOT_DIAMETER_DP, 0.001f)
-        assertEquals(6.5f, GLOSSARY_DOT_SPACING_DP, 0.001f)
-        assertEquals(2.8f, GLOSSARY_DOT_BASELINE_OFFSET_DP, 0.001f)
-        // Dots clearly separated: about 4.2dp of clear space between them.
+        // 1.0.21: diameter 4.6dp, i.e. radius 2.3dp (doubled again).
+        assertEquals(4.6f, GLOSSARY_DOT_DIAMETER_DP, 0.001f)
+        assertEquals(2.3f, GLOSSARY_DOT_DIAMETER_DP / 2f, 0.001f)
+        // Twice the 1.0.19 diameter, not the radius-as-diameter mistake.
+        assertEquals(2f * 2.3f, GLOSSARY_DOT_DIAMETER_DP, 0.001f)
+        assertEquals(10.5f, GLOSSARY_DOT_SPACING_DP, 0.001f)
+        assertEquals(3.6f, GLOSSARY_DOT_BASELINE_OFFSET_DP, 0.001f)
+        // Dots clearly separated: about 5.9dp of clear space between them.
         assertTrue(GLOSSARY_DOT_SPACING_DP > GLOSSARY_DOT_DIAMETER_DP)
         assertEquals(
-            4.2f,
+            5.9f,
             GLOSSARY_DOT_SPACING_DP - GLOSSARY_DOT_DIAMETER_DP,
             0.001f,
         )
@@ -54,7 +54,7 @@ class BotBekalutV1019GlossaryDotSizeTest {
 
     @Test
     fun dotsAtNewSizeAreRoundEvenlySpacedAndStayInSpan() {
-        // Density 2: spacing 6.5dp = 13px, radius 1.15dp = 2.3px.
+        // Density 2: spacing 10.5dp = 21px, radius 2.3dp = 4.6px.
         val spacingPx = GLOSSARY_DOT_SPACING_DP * 2f
         val radiusPx = GLOSSARY_DOT_DIAMETER_DP / 2f * 2f
         val dots = glossaryDots(
@@ -62,11 +62,11 @@ class BotBekalutV1019GlossaryDotSizeTest {
             spacingPx = spacingPx,
             radiusPx = radiusPx,
         )
-        assertEquals(6, dots.size)
+        assertEquals(3, dots.size)
         dots.forEachIndexed { index, dot ->
             // One horizontal line, no up/down alternation.
             assertEquals(100f, dot.centerY, 0.001f)
-            assertEquals(2.3f, dot.radius, 0.001f)
+            assertEquals(4.6f, dot.radius, 0.001f)
             // The whole dot stays inside the span.
             assertTrue(dot.centerX - dot.radius >= 10f)
             assertTrue(dot.centerX + dot.radius <= 80f)
@@ -78,8 +78,8 @@ class BotBekalutV1019GlossaryDotSizeTest {
                 )
             }
         }
-        assertEquals(12.3f, dots.first().centerX, 0.001f)
-        assertEquals(77.3f, dots.last().centerX, 0.001f)
+        assertEquals(14.6f, dots.first().centerX, 0.001f)
+        assertEquals(56.6f, dots.last().centerX, 0.001f)
     }
 
     @Test
@@ -153,20 +153,20 @@ class BotBekalutV1019GlossaryDotSizeTest {
     @Test
     fun helperDrawsCirclesAtHalfDiameterAndBothViewsUseIt() {
         val helper = mainSource("com/galmerom/botbekalut/ui/GlossaryUnderline.kt")
-        assertTrue(helper.contains("const val GLOSSARY_DOT_DIAMETER_DP = 2.3f"))
-        assertTrue(helper.contains("const val GLOSSARY_DOT_SPACING_DP = 6.5f"))
-        assertTrue(helper.contains("const val GLOSSARY_DOT_BASELINE_OFFSET_DP = 2.8f"))
+        assertTrue(helper.contains("const val GLOSSARY_DOT_DIAMETER_DP = 4.6f"))
+        assertTrue(helper.contains("const val GLOSSARY_DOT_SPACING_DP = 10.5f"))
+        assertTrue(helper.contains("const val GLOSSARY_DOT_BASELINE_OFFSET_DP = 3.6f"))
         assertTrue(helper.contains("drawCircle"))
-        assertTrue(helper.contains("color = GlossaryUnderlineGreen"))
-        // The radius handed to the drawing is half the diameter.
-        assertTrue(helper.contains("radiusPx = GLOSSARY_DOT_DIAMETER_DP.dp.toPx() / 2f"))
-        assertTrue(helper.contains("spacingPx = GLOSSARY_DOT_SPACING_DP.dp.toPx()"))
+        assertTrue(helper.contains("uiConfigColor(config.glossaryDotColorHex, GlossaryUnderlineGreen)"))
+        // The radius handed to the drawing is half the configured diameter.
+        assertTrue(helper.contains("radiusPx = config.glossaryDotDiameterDp.dp.toPx() / 2f"))
+        assertTrue(helper.contains("spacingPx = config.glossaryDotSpacingDp.dp.toPx()"))
         assertTrue(
-            helper.contains("baselineOffsetPx = GLOSSARY_DOT_BASELINE_OFFSET_DP.dp.toPx()"),
+            helper.contains("baselineOffsetPx = config.glossaryDotOffsetDp.dp.toPx()"),
         )
-        // No wave is drawn.
-        assertFalse(helper.contains("quadraticBezierTo"))
-        assertFalse(helper.contains("cubicTo"))
+        // Default style draws dots; wavy exists only as a remote option.
+        assertTrue(helper.contains("else -> {"))
+        assertTrue(helper.contains("drawCircle"))
 
         val messageView = mainSource("com/galmerom/botbekalut/ui/MessageView.kt")
         val tableView = mainSource("com/galmerom/botbekalut/ui/TableView.kt")
@@ -183,10 +183,10 @@ class BotBekalutV1019GlossaryDotSizeTest {
     }
 
     @Test
-    fun versionIs1020AndSigningStillReadsKeystoreProperties() {
+    fun versionIs1021AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 21"))
-        assertTrue(gradle.contains("versionName = \"1.0.20\""))
+        assertTrue(gradle.contains("versionCode = 22"))
+        assertTrue(gradle.contains("versionName = \"1.0.21\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 

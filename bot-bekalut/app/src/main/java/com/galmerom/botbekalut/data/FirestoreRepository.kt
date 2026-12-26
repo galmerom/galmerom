@@ -1,6 +1,8 @@
 package com.galmerom.botbekalut.data
 
 import com.galmerom.botbekalut.domain.AppSettings
+import com.galmerom.botbekalut.domain.UiConfig
+import com.galmerom.botbekalut.domain.parseUiConfig
 import com.galmerom.botbekalut.domain.ChatImage
 import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.FEEDBACK_COLLECTION
@@ -57,6 +59,19 @@ sealed interface RefreshOutcome {
 
 class FirestoreRepository {
     private val db by lazy { FirebaseFirestore.getInstance() }
+
+    /**
+     * Remote UI config from `config/ui` (1.0.21). Returns null when the
+     * document is missing or the read fails for any expected reason
+     * (offline, permission denied, timeout): the caller then keeps the
+     * cached config or the built-in defaults, silently.
+     */
+    suspend fun fetchUiConfig(): UiConfig? = try {
+        val snapshot = db.collection("config").document("ui").get().await()
+        if (snapshot.exists()) parseUiConfig(snapshot.data) else null
+    } catch (_: Exception) {
+        null
+    }
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true

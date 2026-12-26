@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun FeedScrollbar(listState: LazyListState) {
     val scope = rememberCoroutineScope()
+    val uiConfig = LocalUiConfig.current
     val density = LocalDensity.current
     val padPx = with(density) { 8.dp.toPx() }
     val minThumbPx = with(density) { 40.dp.toPx() }
@@ -228,14 +229,14 @@ fun FeedScrollbar(listState: LazyListState) {
                     thumbTopPx = thumbTopPx,
                     thumbBottomPx = thumbBottomPx,
                     bubbleHeightPx = bubbleHeightPx,
-                    gapPx = with(density) { 4.dp.toPx() },
+                    gapPx = with(density) { uiConfig.scrollBubbleGapDp.dp.toPx() },
                     padPx = padPx,
                     heightPx = heightPx.toFloat(),
                 )
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
-                        .offset { IntOffset(with(density) { 2.dp.roundToPx() }, bubbleYPx.toInt()) }
+                        .offset { IntOffset(with(density) { uiConfig.scrollBubbleOffsetXDp.dp.roundToPx() }, bubbleYPx.toInt()) }
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
                         .padding(horizontal = 4.dp, vertical = 1.dp),

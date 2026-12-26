@@ -16,6 +16,9 @@ import com.galmerom.botbekalut.data.MomPickWriteResult
 import com.galmerom.botbekalut.data.RefreshOutcome
 import com.galmerom.botbekalut.data.ReadLaterStore
 import com.galmerom.botbekalut.data.SettingsStore
+import com.galmerom.botbekalut.data.UiConfigStore
+import com.galmerom.botbekalut.domain.UiConfig
+import com.galmerom.botbekalut.domain.chooseUiConfig
 import com.galmerom.botbekalut.domain.ALLOWED_EMAIL
 import com.galmerom.botbekalut.domain.filterMessagesForOwner
 import com.galmerom.botbekalut.domain.filterPagesForOwner
@@ -143,6 +146,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     private val readLaterMutex = Mutex()
     private val cache = MessageCache(app)
     private val repo = FirestoreRepository()
+    private val uiConfigStore = UiConfigStore(app)
     private val auth = FirebaseAuth.getInstance()
     private val firestore by lazy { FirebaseFirestore.getInstance() }
     private val settingsMutex = Mutex()
@@ -159,6 +163,15 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _saved = MutableStateFlow<List<SavedSnippet>>(emptyList())
     val saved: StateFlow<List<SavedSnippet>> = _saved.asStateFlow()
+
+    /**
+     * Remote UI config (`config/ui`, 1.0.21): starts from the local cache
+     * (or built-in defaults) without waiting for the network, then refreshes
+     * in the background on startup, on foreground and after sign-in. A
+     * failed or missing remote document keeps the current value silently.
+     */
+    private val _uiConfig = MutableStateFlow(uiConfigStore.load())
+    val uiConfig: StateFlow<UiConfig> = _uiConfig.asStateFlow()
 
     /** Bots showing full DB history in the normal chat list (session only). */
     private val databaseHistoryBots = mutableSetOf<String>()
@@ -201,6 +214,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         auth.addAuthStateListener(authListener)
+        refreshUiConfig()
     }
 
     fun signIn(context: Context) {
@@ -267,6 +281,18 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                     momPickStatuses = emptyMap(),
                     scrollResyncNonce = 0L,
                 )
+            }
+        }
+    }
+
+    /** Background `config/ui` fetch; never blocks or errors into the UI. */
+    fun refreshUiConfig() {
+        viewModelScope.launch {
+            val remote = repo.fetchUiConfig()
+            val chosen = chooseUiConfig(remote, _uiConfig.value)
+            if (remote != null) {
+                _uiConfig.value = chosen
+                uiConfigStore.save(chosen)
             }
         }
     }
@@ -967,6 +993,7 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         rememberBots(cached.messages)
+        refreshUiConfig()
         syncTopics(_state.value.settings)
         uploadToken(fresh.uid)
         pullRemoteSettings(fresh.uid)

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.galmerom.botbekalut.ui.theme.GlossaryGreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
@@ -231,10 +232,20 @@ private fun TableCell(
     val direction = blockDirection(inlineDirectionSource(inlines).ifBlank { text })
     val isolateEmbeddedLtr = direction == BlockDirection.Rtl
     var glossary by remember(text) { mutableStateOf<Inline.Glossary?>(null) }
-    val annotated = remember(inlines, linkColor, isolateEmbeddedLtr) {
+    val glossaryTextColor = uiConfigColor(
+        LocalUiConfig.current.glossaryTextColorHex,
+        GlossaryGreen,
+    )
+    val annotated = remember(inlines, linkColor, isolateEmbeddedLtr, glossaryTextColor) {
         buildAnnotatedString {
             pushStyle(SpanStyle(fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal))
-            appendInlinesForTable(inlines, linkColor, context, isolateEmbeddedLtr) { glossary = it }
+            appendInlinesForTable(
+                inlines,
+                linkColor,
+                context,
+                isolateEmbeddedLtr,
+                glossaryTextColor = glossaryTextColor,
+            ) { glossary = it }
             pop()
         }
     }
@@ -279,6 +290,7 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
     linkColor: Color,
     context: android.content.Context,
     isolateEmbeddedLtr: Boolean,
+    glossaryTextColor: Color = GlossaryGreen,
     onGlossary: (Inline.Glossary) -> Unit = {},
 ) {
     inlines.forEach { inline ->
@@ -294,7 +306,7 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
                         color = inline.color?.let { Color(it.argb) } ?: Color.Unspecified,
                     ),
                 )
-                appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, onGlossary)
+                appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary)
                 pop()
             }
             is Inline.Link -> {
@@ -311,18 +323,18 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
                     ),
                 ) {
                     append(BIDI_LRI)
-                    appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, onGlossary)
+                    appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary)
                     append(BIDI_PDI)
                 }
             }
-            is Inline.Badge -> appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, onGlossary)
+            is Inline.Badge -> appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary)
             is Inline.Glossary -> {
                 // Deep green with a light green round dotted underline
                 // (ui/GlossaryUnderline.kt), like in messages; tapping
                 // still opens the definition popup.
-                withLink(glossaryLinkAnnotation { onGlossary(inline) }) {
+                withLink(glossaryLinkAnnotation(color = glossaryTextColor) { onGlossary(inline) }) {
                     val mark = pushGlossaryTermAnnotation()
-                    appendInlinesForTable(inline.term, linkColor, context, isolateEmbeddedLtr, onGlossary)
+                    appendInlinesForTable(inline.term, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary)
                     pop(mark)
                 }
             }

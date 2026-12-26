@@ -94,7 +94,8 @@ class BotBekalutV1017GlossaryStyleTest {
         assertTrue(helper.contains("drawBehind"))
         assertTrue(helper.contains("drawCircle"))
         assertTrue(helper.contains("GlossaryUnderlineGreen"))
-        assertFalse(helper.contains("quadraticBezierTo"))
+        // Default style is dots; the wave is only a remote-config option.
+        assertTrue(helper.contains("\"wavy\" ->"))
         assertTrue(helper.contains("getBoundingBox"))
         assertTrue(helper.contains("getLineBaseline"))
         assertTrue(helper.contains("GlossaryGreen"))
@@ -107,8 +108,8 @@ class BotBekalutV1017GlossaryStyleTest {
     @Test
     fun versionIs1018AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 21"))
-        assertTrue(gradle.contains("versionName = \"1.0.20\""))
+        assertTrue(gradle.contains("versionCode = 22"))
+        assertTrue(gradle.contains("versionName = \"1.0.21\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 

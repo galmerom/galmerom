@@ -1,8 +1,13 @@
 package com.galmerom.botbekalut.ui
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -21,7 +26,9 @@ import kotlin.math.min
  * Glossary terms (`[[term|definition]]`) in deep green with a light green
  * round dotted underline, so they no longer look like regular links and the
  * mark stays gentle in paragraphs with several terms (1.0.18, task 089;
- * dot size matched to the approved mockup in 1.0.19, task 090).
+ * dot size matched to the approved mockup in 1.0.19, task 090; dots doubled
+ * again in 1.0.21, task 092, with sizing, colors and style controllable from
+ * the Firestore document `config/ui` through [LocalUiConfig]).
  * Shared by MessageView and TableView:
  * the span style, the range marking in the annotated string, and the dotted
  * drawing all live here.
@@ -31,20 +38,21 @@ import kotlin.math.min
 const val GLOSSARY_TERM_ANNOTATION_TAG = "glossary-term"
 
 /**
- * Dotted underline geometry, in dp (converted to px at draw time). Each dot
- * has radius 1.15dp, i.e. diameter 2.3dp, exactly like the approved mockup
- * (option 3 drew the dots with r="1.15"); centers are 6.5dp apart, leaving
- * about 4.2dp of clear space between neighboring dots.
+ * Built-in dotted underline geometry, in dp (converted to px at draw time):
+ * the 1.0.21 defaults, used until a remote `config/ui` value replaces them.
+ * Each dot has radius 2.3dp, i.e. diameter 4.6dp (doubled from 1.0.19/1.0.20);
+ * centers are 10.5dp apart, leaving about 5.9dp of clear space between
+ * neighboring dots.
  */
-const val GLOSSARY_DOT_DIAMETER_DP = 2.3f
-const val GLOSSARY_DOT_SPACING_DP = 6.5f
+const val GLOSSARY_DOT_DIAMETER_DP = 4.6f
+const val GLOSSARY_DOT_SPACING_DP = 10.5f
 
 /** Distance from the text baseline to the center of the dots, in dp. */
-const val GLOSSARY_DOT_BASELINE_OFFSET_DP = 2.8f
+const val GLOSSARY_DOT_BASELINE_OFFSET_DP = 3.6f
 
 /** Deep green, no straight underline: the dots below carry the mark. */
-fun glossarySpanStyle(): SpanStyle = SpanStyle(
-    color = GlossaryGreen,
+fun glossarySpanStyle(color: Color = GlossaryGreen): SpanStyle = SpanStyle(
+    color = color,
     textDecoration = TextDecoration.None,
 )
 
@@ -52,10 +60,13 @@ fun glossarySpanStyle(): SpanStyle = SpanStyle(
  * The clickable annotation for a glossary term: same tag and tap behavior as
  * before (opens the definition popup), only the look changed.
  */
-fun glossaryLinkAnnotation(onClick: () -> Unit): LinkAnnotation.Clickable =
+fun glossaryLinkAnnotation(
+    color: Color = GlossaryGreen,
+    onClick: () -> Unit,
+): LinkAnnotation.Clickable =
     LinkAnnotation.Clickable(
         tag = "glossary",
-        styles = TextLinkStyles(style = glossarySpanStyle()),
+        styles = TextLinkStyles(style = glossarySpanStyle(color)),
         linkInteractionListener = { onClick() },
     )
 
@@ -164,37 +175,91 @@ fun glossaryLineSpans(
 }
 
 /**
- * Draws the light green round dotted underline under every glossary term
- * marked in [annotated], using the [layout] reported by `onTextLayout`.
- * Text without glossary terms (or before the first layout) is left
- * untouched.
+ * Draws the glossary underline under every glossary term marked in
+ * [annotated], using the [layout] reported by `onTextLayout` and the remote
+ * UI config from [LocalUiConfig]: diameter, spacing, baseline offset, dot
+ * color and style (`"dots"` round dots by default, `"solid"` one straight
+ * line, `"wavy"` a smooth wavy line). Text without glossary terms (or
+ * before the first layout) is left untouched.
  */
+@Composable
 fun Modifier.glossaryDottedUnderline(
     annotated: AnnotatedString,
     layout: TextLayoutResult?,
 ): Modifier {
+    val config = LocalUiConfig.current
     val ranges = annotated.glossaryTermRanges()
     if (ranges.isEmpty() || layout == null) return this
+    val dotColor = uiConfigColor(config.glossaryDotColorHex, GlossaryUnderlineGreen)
     return drawBehind {
         val spans = ranges.flatMap { range ->
             glossaryLineSpans(
                 layout = layout,
                 text = annotated.text,
                 range = range,
-                baselineOffsetPx = GLOSSARY_DOT_BASELINE_OFFSET_DP.dp.toPx(),
+                baselineOffsetPx = config.glossaryDotOffsetDp.dp.toPx(),
             )
         }
-        val dots = glossaryDots(
-            spans = spans,
-            spacingPx = GLOSSARY_DOT_SPACING_DP.dp.toPx(),
-            radiusPx = GLOSSARY_DOT_DIAMETER_DP.dp.toPx() / 2f,
-        )
-        dots.forEach { dot ->
-            drawCircle(
-                color = GlossaryUnderlineGreen,
-                radius = dot.radius,
-                center = Offset(dot.centerX, dot.centerY),
-            )
+        when (config.glossaryUnderlineStyle) {
+            "solid" -> {
+                val strokePx = max(1.dp.toPx(), config.glossaryDotDiameterDp.dp.toPx() / 3f)
+                spans.forEach { span ->
+                    drawLine(
+                        color = dotColor,
+                        start = Offset(min(span.left, span.right), span.centerY),
+                        end = Offset(max(span.left, span.right), span.centerY),
+                        strokeWidth = strokePx,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+            "wavy" -> {
+                val strokePx = 1.55.dp.toPx()
+                val amplitudePx = 1.75.dp.toPx()
+                val wavelengthPx = 7.dp.toPx()
+                spans.forEach { span ->
+                    val left = min(span.left, span.right)
+                    val right = max(span.left, span.right)
+                    if (right - left <= 0f) return@forEach
+                    val path = Path().apply {
+                        moveTo(left, span.centerY)
+                        var x = left
+                        var up = true
+                        while (x < right) {
+                            val nextX = min(x + wavelengthPx / 2f, right)
+                            val controlY = span.centerY +
+                                if (up) -amplitudePx else amplitudePx
+                            quadraticBezierTo(
+                                (x + nextX) / 2f,
+                                controlY,
+                                nextX,
+                                span.centerY,
+                            )
+                            x = nextX
+                            up = !up
+                        }
+                    }
+                    drawPath(
+                        path = path,
+                        color = dotColor,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            else -> {
+                val dots = glossaryDots(
+                    spans = spans,
+                    spacingPx = config.glossaryDotSpacingDp.dp.toPx(),
+                    radiusPx = config.glossaryDotDiameterDp.dp.toPx() / 2f,
+                )
+                dots.forEach { dot ->
+                    drawCircle(
+                        color = dotColor,
+                        radius = dot.radius,
+                        center = Offset(dot.centerX, dot.centerY),
+                    )
+                }
+            }
         }
     }
 }
