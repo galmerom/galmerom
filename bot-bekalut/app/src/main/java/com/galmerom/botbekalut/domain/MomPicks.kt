@@ -404,12 +404,14 @@ private fun isLinkOnlyLine(line: List<Inline>): Boolean {
 private fun containsLink(inline: Inline): Boolean = when (inline) {
     is Inline.Link -> true
     is Inline.Style -> inline.children.any { containsLink(it) }
+    is Inline.Glossary -> inline.term.any { containsLink(it) }
     else -> false
 }
 
 private fun isLinkOnlyInline(inline: Inline): Boolean = when (inline) {
     is Inline.Link -> true
     is Inline.Style -> inline.children.all { isLinkOnlyInline(it) }
+    is Inline.Glossary -> false
     is Inline.Text -> inline.value.all { char ->
         char.isWhitespace() || char in "·|,•◦-–—"
     }

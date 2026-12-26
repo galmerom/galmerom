@@ -1,12 +1,17 @@
 package com.galmerom.botbekalut.ui
 
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -18,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +33,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.scrollBy
 import com.galmerom.botbekalut.domain.FeedHeights
@@ -34,6 +41,8 @@ import com.galmerom.botbekalut.domain.feedScrollProgress
 import com.galmerom.botbekalut.domain.feedScrollbarAtBottom
 import com.galmerom.botbekalut.domain.feedScrollbarAtTop
 import com.galmerom.botbekalut.domain.feedThumbLength
+import com.galmerom.botbekalut.domain.scrollPercentLabel
+import com.galmerom.botbekalut.domain.scrollPercentVisible
 import kotlinx.coroutines.launch
 
 /**
@@ -85,6 +94,43 @@ fun FeedScrollbar(listState: LazyListState) {
         val content = heights.contentHeight(total, info.afterContentPadding)
         val target = heights.locate(progress * (content - viewport).coerceAtLeast(0f), total)
         scope.launch { listState.scrollToItem(target.index, target.offsetPx) }
+    }
+
+    // Same progress the thumb uses (drag progress while dragging), computed here so
+    // the always-visible percent bubble and the thumb always agree.
+    val bubbleProgress: Float
+    val bubbleThumbPx: Float
+    run {
+        measure()
+        val info = listState.layoutInfo
+        val track = (heightPx - 2 * padPx).coerceAtLeast(1f)
+        val viewport = info.viewportSize.height.toFloat()
+        val content = heights.contentHeight(info.totalItemsCount, info.afterContentPadding)
+        val atTop = feedScrollbarAtTop(
+            listState.firstVisibleItemIndex,
+            listState.firstVisibleItemScrollOffset,
+            listState.canScrollBackward,
+        )
+        val atBottom = feedScrollbarAtBottom(listState.canScrollForward)
+        val scrolled = if (atTop) {
+            0f
+        } else {
+            heights.sumBefore(listState.firstVisibleItemIndex) +
+                listState.firstVisibleItemScrollOffset
+        }
+        val live = feedScrollProgress(
+            scrolledPx = scrolled,
+            contentPx = content,
+            viewportPx = viewport,
+            atTop = atTop,
+            atBottom = atBottom,
+        )
+        bubbleProgress = if (dragProgress >= 0f) dragProgress else live
+        bubbleThumbPx = if (dragProgress >= 0f) {
+            dragThumb.coerceIn(1f, track)
+        } else {
+            feedThumbLength(viewport, content, track, minThumbPx)
+        }
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -167,6 +213,31 @@ fun FeedScrollbar(listState: LazyListState) {
                         )
                     },
             )
+            if (scrollPercentVisible(scrollable || dragProgress >= 0f) && heightPx > 0) {
+                // Always-visible percent bubble just right of the left-edge bar,
+                // centered on the thumb and kept inside the track. It has no
+                // pointer input of its own, so it never blocks taps on content.
+                val bubbleHeightPx = with(density) { 22.dp.toPx() }
+                val trackPx = (heightPx - 2 * padPx).coerceAtLeast(1f)
+                val thumbCenterPx = padPx +
+                    bubbleProgress * (trackPx - bubbleThumbPx) + bubbleThumbPx / 2f
+                val bubbleYPx = (thumbCenterPx - bubbleHeightPx / 2f)
+                    .coerceIn(padPx, (heightPx - padPx - bubbleHeightPx).coerceAtLeast(padPx))
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .offset { IntOffset(with(density) { 28.dp.roundToPx() }, bubbleYPx.toInt()) }
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        scrollPercentLabel(bubbleProgress),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
         }
     }
 }

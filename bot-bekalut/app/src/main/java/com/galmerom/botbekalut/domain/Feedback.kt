@@ -92,19 +92,34 @@ fun markdownFeedbackLayout(markdown: String, wholeMessageText: String = markdown
     val blocks = runCatching { parseMarkdown(markdown) }.getOrDefault(emptyList())
     val newsItems = splitNewsItems(blocks)
     if (newsItems.size >= 2) {
-        return MessageFeedbackLayout(
-            kind = FeedbackLayoutKind.PerItem,
-            items = newsItems.mapIndexed { index, item ->
-                DigestFeedbackItem(
-                    index = index,
-                    itemKey = feedbackItemKey(index),
-                    text = newsItemPlainText(item.blocks, includeLinkUrls = true),
-                    startBlockIndex = item.startBlockIndex,
-                    endBlockIndex = item.endBlockIndex,
-                )
-            },
-            wholeMessageText = wholeMessageText,
-        )
+        // Consecutive headings with no content between them (a `#` title
+        // followed by a `##` section heading, for example) each start a
+        // news item made only of heading blocks; such an item has nothing
+        // to rate, so it gets no thumbs row. The PerItem decision itself
+        // still uses the unfiltered count, and a kept item keeps its index
+        // in the unfiltered list, so its `item_<index>` key (and any saved
+        // rating) stays exactly as before. Only when no item with content
+        // is left does the layout fall through to the rules below.
+        // `splitNewsItems` itself is unchanged, so long-press selection
+        // still selects the same blocks as before.
+        val contentItems = newsItems.withIndex().filter { (_, item) ->
+            item.blocks.any { block -> block !is Block.Heading }
+        }
+        if (contentItems.isNotEmpty()) {
+            return MessageFeedbackLayout(
+                kind = FeedbackLayoutKind.PerItem,
+                items = contentItems.map { (index, item) ->
+                    DigestFeedbackItem(
+                        index = index,
+                        itemKey = feedbackItemKey(index),
+                        text = newsItemPlainText(item.blocks, includeLinkUrls = true),
+                        startBlockIndex = item.startBlockIndex,
+                        endBlockIndex = item.endBlockIndex,
+                    )
+                },
+                wholeMessageText = wholeMessageText,
+            )
+        }
     }
     val details = blocks.mapIndexedNotNull { index, block ->
         val detailsBlock = block as? Block.Details ?: return@mapIndexedNotNull null
@@ -115,7 +130,7 @@ fun markdownFeedbackLayout(markdown: String, wholeMessageText: String = markdown
             kind = FeedbackLayoutKind.PerItem,
             items = details.mapIndexed { itemIndex, (blockIndex, detailsBlock) ->
                 val title = inlinesToPlain(detailsBlock.title).trim()
-                val body = detailsBlock.bodyMarkdown.trim()
+                val body = stripGlossarySyntax(detailsBlock.bodyMarkdown).trim()
                 DigestFeedbackItem(
                     index = itemIndex,
                     itemKey = feedbackItemKey(itemIndex),

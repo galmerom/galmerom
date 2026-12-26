@@ -56,7 +56,7 @@ private fun snippetPieces(markdown: String): List<SnippetPiece> {
                 collectSnippetInlines(block.title, blockPieces)
                 if (block.bodyMarkdown.isNotBlank()) {
                     snippetNewline(blockPieces)
-                    blockPieces += SnippetPiece(block.bodyMarkdown, null)
+                    blockPieces += SnippetPiece(stripGlossarySyntax(block.bodyMarkdown), null)
                 }
             }
             is Block.Metrics -> block.cells.forEach { cell ->
@@ -105,6 +105,7 @@ private fun collectSnippetInlines(inlines: List<Inline>, into: MutableList<Snipp
             is Inline.ProgressInline -> into += SnippetPiece(inline.label, null)
             is Inline.RatingInline -> into += SnippetPiece("${inline.score}/${inline.outOf}", null)
             is Inline.CopyInline -> into += SnippetPiece(inline.text, null)
+            is Inline.Glossary -> collectSnippetInlines(inline.term, into)
         }
     }
 }

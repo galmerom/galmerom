@@ -38,3 +38,37 @@ private fun queryParam(query: String?, key: String): String? {
         }
     }
 }
+
+/**
+ * Width/height ratio for the inline video frame.
+ *
+ * Landscape and square-ish videos keep the classic 16:9 frame (the player fits the
+ * whole picture inside it, with black bars if needed). Portrait videos get a taller
+ * frame matching their own ratio, capped so the frame height is at most
+ * [maxHeightToWidth] times its width (the caller derives that from about 60% of the
+ * screen height). Unknown or invalid sizes fall back to 16:9.
+ */
+fun inlineVideoFrameRatio(
+    videoWidth: Int,
+    videoHeight: Int,
+    maxHeightToWidth: Float,
+    pixelWidthHeightRatio: Float = 1f,
+    rotationDegrees: Int = 0,
+): Float {
+    val landscape = 16f / 9f
+    if (videoWidth <= 0 || videoHeight <= 0) return landscape
+    if (!pixelWidthHeightRatio.isFinite() || pixelWidthHeightRatio <= 0f) return landscape
+    var width = videoWidth * pixelWidthHeightRatio
+    var height = videoHeight.toFloat()
+    val rotation = ((rotationDegrees % 360) + 360) % 360
+    if (rotation == 90 || rotation == 270) {
+        val swap = width
+        width = height
+        height = swap
+    }
+    if (width <= 0f || height <= 0f) return landscape
+    val ratio = width / height
+    if (ratio >= 1f) return landscape
+    val cap = if (maxHeightToWidth.isFinite() && maxHeightToWidth > 0f) maxHeightToWidth else 1.4f
+    return maxOf(ratio, 1f / cap)
+}

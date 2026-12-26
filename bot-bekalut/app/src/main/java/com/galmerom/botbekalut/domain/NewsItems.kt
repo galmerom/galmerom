@@ -109,10 +109,10 @@ private fun blockPlainText(block: Block, includeLinkUrls: Boolean): String = whe
     }.joinToString("\n")
     is Block.Details -> listOf(
         inlinesPlainText(block.title, includeLinkUrls),
-        block.bodyMarkdown,
+        stripGlossarySyntax(block.bodyMarkdown),
     ).filter { it.isNotBlank() }.joinToString("\n")
     is Block.Code -> block.text
-    is Block.Table -> block.rows.joinToString("\n") { row -> row.joinToString("\t") }
+    is Block.Table -> block.rows.joinToString("\n") { row -> row.joinToString("\t") { stripGlossarySyntax(it) } }
     is Block.Image -> when {
         block.alt.isBlank() -> block.url
         includeLinkUrls && block.url.isNotBlank() -> "${block.alt} (${block.url})"
@@ -154,6 +154,7 @@ private fun inlinesPlainText(inlines: List<Inline>, includeLinkUrls: Boolean): S
                 is Inline.ProgressInline -> append(inline.label)
                 is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
                 is Inline.CopyInline -> append(inline.text)
+                is Inline.Glossary -> append(inlinesPlainText(inline.term, includeLinkUrls))
             }
         }
     }

@@ -21,8 +21,8 @@ android {
         applicationId = "com.galmerom.botbekalut"
         minSdk = 26
         targetSdk = 37
-        versionCode = 16
-        versionName = "1.0.15"
+        versionCode = 17
+        versionName = "1.0.16"
     }
 
     signingConfigs {

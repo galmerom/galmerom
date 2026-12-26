@@ -102,7 +102,8 @@ import com.galmerom.botbekalut.domain.FeedbackRating
 import com.galmerom.botbekalut.domain.NewsItemSelection
 import com.galmerom.botbekalut.domain.MomArticle
 import com.galmerom.botbekalut.domain.MomArticleLayoutKind
-import com.galmerom.botbekalut.domain.momArticleLayout
+import com.galmerom.botbekalut.domain.articleRowsForSegments
+import com.galmerom.botbekalut.domain.feedbackRowsForSegments
 import com.galmerom.botbekalut.domain.momArticleLayoutForMessage
 import com.galmerom.botbekalut.domain.KOREH_BOT_ID
 import com.galmerom.botbekalut.domain.momPickMapKey
@@ -1015,28 +1016,36 @@ private fun MessageBubble(
         if (!momEnabled) null else momArticleLayoutForMessage(message)
     }
     val momBulletDigest = momLayout?.kind == MomArticleLayoutKind.BulletDigest
-    // bullet_<n> / item_<index> offsets per text segment, so keys stay
-    // stable when video markers split a message into several segments.
-    val segmentMomOffsets = remember(segments, momEnabled) {
-        if (!momEnabled) {
+    // Per-article rows are mapped from the whole-message layout onto the
+    // text segments, never decided per segment: an article alone in its
+    // segment after an image/video marker still gets its row, below its
+    // :::details expansion when that comes after the marker, and
+    // bullet_<n> / item_<index> keys stay continuous with no duplicates.
+    // In a bullet digest the per-bullet rows replace the source-section
+    // feedback rows entirely.
+    val segmentArticleRows = remember(message.content, segments, momLayout) {
+        if (momLayout == null) {
             emptyList()
         } else {
-            var bulletOffset = 0
-            var itemOffset = 0
-            segments.map { segment ->
-                val offsets = bulletOffset to itemOffset
-                if (segment is VideoSegment.Text && segment.markdown.isNotBlank()) {
-                    val layout = momArticleLayout(segment.markdown)
-                    when (layout.kind) {
-                        MomArticleLayoutKind.BulletDigest ->
-                            bulletOffset += layout.articles.size
-                        MomArticleLayoutKind.PerItem ->
-                            itemOffset += layout.articles.size
-                        MomArticleLayoutKind.WholeMessage -> Unit
-                    }
-                }
-                offsets
-            }
+            articleRowsForSegments(message.content, segments, momLayout)
+        }
+    }
+    val segmentFeedbackRows = remember(
+        message.content,
+        segments,
+        feedbackLayout,
+        momLayout,
+        momBulletDigest,
+    ) {
+        if (momBulletDigest) {
+            emptyList()
+        } else {
+            feedbackRowsForSegments(
+                message.content,
+                segments,
+                feedbackLayout,
+                momLayout,
+            )
         }
     }
     // No long-press handler on the message: a long press must not open the delete
@@ -1175,13 +1184,15 @@ private fun MessageBubble(
                                 itemFeedbackEnabled = perItemFeedback,
                                 feedbackRatings = feedbackRatings,
                                 onRateItem = onRateFeedback,
-                                momEnabled = momEnabled,
                                 momPickStatuses = momPickStatuses,
                                 onToggleMomPick = onToggleMomPick,
-                                momBulletOffset = segmentMomOffsets
-                                    .getOrNull(segmentIndex)?.first ?: 0,
-                                momItemOffset = segmentMomOffsets
-                                    .getOrNull(segmentIndex)?.second ?: 0,
+                                momRows = segmentArticleRows.filter {
+                                    it.segmentIndex == segmentIndex
+                                },
+                                feedbackRows = segmentFeedbackRows.filter {
+                                    it.segmentIndex == segmentIndex
+                                },
+                                wholeMessageRows = true,
                             )
                         }
                         is VideoSegment.Video -> {

@@ -88,6 +88,7 @@ fun inlinesForRtlBidi(inlines: List<Inline>): List<Inline> =
             is Inline.Text -> Inline.Text(wrapEmbeddedLtrRuns(inline.value))
             is Inline.Style -> inline.copy(children = inlinesForRtlBidi(inline.children))
             is Inline.Link -> inline.copy(children = inlinesForRtlBidi(inline.children))
+            is Inline.Glossary -> inline.copy(term = inlinesForRtlBidi(inline.term))
             else -> inline
         }
     }
@@ -156,6 +157,7 @@ fun inlineDirectionSource(inlines: List<Inline>): String = buildString {
                 is Inline.ProgressInline -> append(inline.label)
                 is Inline.RatingInline -> append("${inline.score}")
                 is Inline.CopyInline -> append(inline.text)
+                is Inline.Glossary -> walk(inline.term)
             }
         }
     }

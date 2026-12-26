@@ -1,7 +1,9 @@
 package com.galmerom.botbekalut.ui
 
 import android.view.LayoutInflater
+import android.view.ViewOutlineProvider
 import android.widget.Toast
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,20 +37,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.galmerom.botbekalut.R
 import com.galmerom.botbekalut.data.VideoDownloader
 import com.galmerom.botbekalut.domain.ChatVideo
+import com.galmerom.botbekalut.domain.inlineVideoFrameRatio
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -118,6 +125,14 @@ fun InlineVideo(
     var buffering by remember(playbackKey) { mutableStateOf(false) }
     var firstFrame by remember(playbackKey) { mutableStateOf(false) }
     var startAttempt by remember(playbackKey) { mutableStateOf(0) }
+    // Inline frame ratio: 16:9 until the real video size is known, then a taller
+    // frame for portrait videos (see inlineVideoFrameRatio), capped at about 60%
+    // of the screen height and never more than about 500dp tall.
+    val configuration = LocalConfiguration.current
+    val maxFrameHeightDp = minOf(configuration.screenHeightDp * 0.6f, 500f).coerceAtLeast(200f)
+    val frameWidthDp = (configuration.screenWidthDp - 32).coerceAtLeast(200)
+    val maxHeightToWidth = maxFrameHeightDp / frameWidthDp
+    var frameRatio by remember(playbackKey) { mutableFloatStateOf(16f / 9f) }
     DisposableEffect(playbackKey) {
         players.markComposed(playbackKey)
         onDispose {
@@ -138,7 +153,21 @@ fun InlineVideo(
     DisposableEffect(player) {
         val current = player
         if (current == null) return@DisposableEffect onDispose {}
+        fun applyVideoSize(size: VideoSize) {
+            frameRatio = inlineVideoFrameRatio(
+                videoWidth = size.width,
+                videoHeight = size.height,
+                maxHeightToWidth = maxHeightToWidth,
+                pixelWidthHeightRatio = size.pixelWidthHeightRatio,
+                rotationDegrees = size.unappliedRotationDegrees,
+            )
+        }
+        applyVideoSize(current.videoSize)
         val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                applyVideoSize(videoSize)
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
             }
@@ -221,10 +250,25 @@ fun InlineVideo(
                     .background(Color.Black),
             )
         } else {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .animateContentSize()
+                    .aspectRatio(frameRatio)
+                    .clip(MaterialTheme.shapes.medium)
+                    .clipToBounds()
+                    .background(Color.Black),
+            ) {
                 AndroidView(
                     factory = { viewContext ->
-                        LayoutInflater.from(viewContext).inflate(R.layout.player_texture, null) as PlayerView
+                        (LayoutInflater.from(viewContext).inflate(R.layout.player_texture, null) as PlayerView).apply {
+                            // Nothing may draw outside the frame, whatever the
+                            // texture size: clip children to the view bounds.
+                            clipChildren = true
+                            clipToPadding = true
+                            outlineProvider = ViewOutlineProvider.BOUNDS
+                            clipToOutline = true
+                        }
                     },
                     update = { it.player = player },
                     onRelease = { it.player = null },

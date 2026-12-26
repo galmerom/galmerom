@@ -28,6 +28,8 @@ sealed interface Inline {
     data class ProgressInline(val fraction: Float, val label: String) : Inline
     data class RatingInline(val score: Float, val outOf: Float) : Inline
     data class CopyInline(val text: String) : Inline
+    /** `[[term|short definition]]`: only the term is shown; tapping it opens the definition. */
+    data class Glossary(val term: List<Inline>, val definition: String) : Inline
     data object LineBreak : Inline
 }
 
@@ -101,7 +103,7 @@ fun blocksToPlain(blocks: List<Block>): String = buildString {
             is Block.Details -> {
                 append(inlinesToPlain(block.title))
                 append('\n')
-                append(block.bodyMarkdown)
+                append(stripGlossarySyntax(block.bodyMarkdown))
             }
             is Block.Metrics -> block.cells.forEachIndexed { index, cell ->
                 if (index > 0) append('\n')
@@ -123,7 +125,7 @@ fun blocksToPlain(blocks: List<Block>): String = buildString {
             }
             is Block.Table -> block.rows.forEachIndexed { index, row ->
                 if (index > 0) append('\n')
-                append(row.joinToString("\t"))
+                append(row.joinToString("\t") { stripGlossarySyntax(it) })
             }
             is Block.Image -> append(block.alt.ifBlank { block.url })
             Block.Rule -> append("---")
@@ -152,6 +154,7 @@ internal fun inlinesToPlain(inlines: List<Inline>): String = buildString {
                 is Inline.ProgressInline -> append(inline.label)
                 is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
                 is Inline.CopyInline -> append(inline.text)
+                is Inline.Glossary -> walk(inline.term)
             }
         }
     }
@@ -275,6 +278,13 @@ internal fun parseInlines(input: String): List<Inline> {
             }
         }
         if (char == '[') {
+            val glossary = parseGlossary(input, index)
+            if (glossary != null) {
+                flush()
+                out += glossary.first
+                index = glossary.second
+                continue
+            }
             val link = parseLink(input, index)
             if (link != null) {
                 flush()
@@ -402,3 +412,68 @@ private fun findSingle(input: String, from: Int, marker: Char): Int {
     return -1
 }
 
+
+/**
+ * `[[term|short definition]]` starting at [start], or null when it is not a valid
+ * glossary term (no `|`, unclosed, empty term or empty definition), in which case
+ * the text stays literal exactly as written. The definition is everything after the
+ * first `|` up to the closing `]]`, so parentheses, commas, further `|` characters
+ * and single `]` characters inside it do not break parsing.
+ */
+/** End index (exclusive) of a valid glossary term at [start], or null. */
+internal fun glossaryEndAt(input: String, start: Int): Int? =
+    parseGlossary(input, start)?.second
+
+private fun parseGlossary(input: String, start: Int): Pair<Inline.Glossary, Int>? {
+    if (!input.startsWith("[[", start)) return null
+    val close = input.indexOf("]]", start + 2)
+    if (close < 0) return null
+    val inside = input.substring(start + 2, close)
+    val pipe = inside.indexOf('|')
+    if (pipe < 0) return null
+    val termRaw = inside.substring(0, pipe).trim()
+    val definition = inside.substring(pipe + 1).trim()
+    if (termRaw.isEmpty() || definition.isEmpty()) return null
+    val term = parseInlines(termRaw)
+    if (term.isEmpty()) return null
+    return Inline.Glossary(term, definition) to (close + 2)
+}
+
+/**
+ * Plain-text form of raw markdown that is kept unparsed elsewhere (a `:::details`
+ * body, a table cell): every valid `[[term|definition]]` becomes just its term,
+ * everything else is left byte-for-byte as it was. Escaped `\[\[` and `[[` inside
+ * inline code stay literal.
+ */
+internal fun stripGlossarySyntax(text: String): String {
+    if ("[[" !in text) return text
+    val out = StringBuilder(text.length)
+    var index = 0
+    while (index < text.length) {
+        val char = text[index]
+        if (char == '\\' && index + 1 < text.length) {
+            out.append(text, index, index + 2)
+            index += 2
+            continue
+        }
+        if (char == '`') {
+            val end = text.indexOf('`', index + 1)
+            if (end > index) {
+                out.append(text, index, end + 1)
+                index = end + 1
+                continue
+            }
+        }
+        if (char == '[') {
+            val glossary = parseGlossary(text, index)
+            if (glossary != null) {
+                out.append(inlinesToPlain(glossary.first.term))
+                index = glossary.second
+                continue
+            }
+        }
+        out.append(char)
+        index++
+    }
+    return out.toString()
+}

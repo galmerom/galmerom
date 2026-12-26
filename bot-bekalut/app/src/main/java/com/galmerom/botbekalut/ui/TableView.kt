@@ -22,7 +22,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -58,6 +61,7 @@ import com.galmerom.botbekalut.domain.BIDI_LRI
 import com.galmerom.botbekalut.domain.BIDI_PDI
 import com.galmerom.botbekalut.domain.ltrIsolate
 import com.galmerom.botbekalut.domain.wrapEmbeddedLtrRuns
+import com.galmerom.botbekalut.domain.inlinesToPlain
 import com.galmerom.botbekalut.domain.parseInlines
 import com.galmerom.botbekalut.domain.tableColumnNumeric
 import com.galmerom.botbekalut.domain.tableColumnWidth
@@ -226,10 +230,11 @@ private fun TableCell(
     val inlines = remember(text) { parseInlines(text) }
     val direction = blockDirection(inlineDirectionSource(inlines).ifBlank { text })
     val isolateEmbeddedLtr = direction == BlockDirection.Rtl
+    var glossary by remember(text) { mutableStateOf<Inline.Glossary?>(null) }
     val annotated = remember(inlines, linkColor, isolateEmbeddedLtr) {
         buildAnnotatedString {
             pushStyle(SpanStyle(fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal))
-            appendInlinesForTable(inlines, linkColor, context, isolateEmbeddedLtr)
+            appendInlinesForTable(inlines, linkColor, context, isolateEmbeddedLtr) { glossary = it }
             pop()
         }
     }
@@ -256,6 +261,13 @@ private fun TableCell(
             )
         }
     }
+    glossary?.let { term ->
+        GlossaryDialog(
+            term = inlinesToPlain(term.term),
+            definition = term.definition,
+            onDismiss = { glossary = null },
+        )
+    }
 }
 
 private fun AnnotatedString.Builder.appendInlinesForTable(
@@ -263,6 +275,7 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
     linkColor: Color,
     context: android.content.Context,
     isolateEmbeddedLtr: Boolean,
+    onGlossary: (Inline.Glossary) -> Unit = {},
 ) {
     inlines.forEach { inline ->
         when (inline) {
@@ -277,7 +290,7 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
                         color = inline.color?.let { Color(it.argb) } ?: Color.Unspecified,
                     ),
                 )
-                appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr)
+                appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, onGlossary)
                 pop()
             }
             is Inline.Link -> {
@@ -294,11 +307,27 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
                     ),
                 ) {
                     append(BIDI_LRI)
-                    appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr)
+                    appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, onGlossary)
                     append(BIDI_PDI)
                 }
             }
-            is Inline.Badge -> appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr)
+            is Inline.Badge -> appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, onGlossary)
+            is Inline.Glossary -> {
+                withLink(
+                    LinkAnnotation.Clickable(
+                        tag = "glossary",
+                        styles = TextLinkStyles(
+                            style = SpanStyle(
+                                color = linkColor,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                        ),
+                        linkInteractionListener = { onGlossary(inline) },
+                    ),
+                ) {
+                    appendInlinesForTable(inline.term, linkColor, context, isolateEmbeddedLtr, onGlossary)
+                }
+            }
             is Inline.ProgressInline -> append(inline.label)
             is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
             is Inline.CopyInline -> append(inline.text)

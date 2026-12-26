@@ -75,8 +75,8 @@ import com.galmerom.botbekalut.domain.Inline
 import com.galmerom.botbekalut.domain.feedbackMapKey
 import com.galmerom.botbekalut.domain.markdownFeedbackLayout
 import com.galmerom.botbekalut.domain.MomArticle
-import com.galmerom.botbekalut.domain.MomArticleLayoutKind
-import com.galmerom.botbekalut.domain.momArticleLayout
+import com.galmerom.botbekalut.domain.SegmentArticleRow
+import com.galmerom.botbekalut.domain.SegmentFeedbackRow
 import com.galmerom.botbekalut.domain.momPickMapKey
 import com.galmerom.botbekalut.domain.blockDirection
 import com.galmerom.botbekalut.domain.inlineDirectionSource
@@ -136,11 +136,24 @@ fun MarkdownBlocks(
      * next to the whole-message thumbs. Offsets keep `bullet_<n>` /
      * `item_<index>` keys stable across a message's text segments.
      */
-    momEnabled: Boolean = false,
     momPickStatuses: Map<String, String> = emptyMap(),
     onToggleMomPick: ((MomArticle) -> Unit)? = null,
-    momBulletOffset: Int = 0,
-    momItemOffset: Int = 0,
+    /**
+     * Per-article rows of this text segment, mapped from the whole-message
+     * layout by the caller (see `articleRowsForSegments`), so an article
+     * alone in its segment after an image/video marker still gets its row
+     * and keys stay continuous. Empty when the caller does not map rows
+     * (for example the `extended_body` expansion).
+     */
+    momRows: List<SegmentArticleRow> = emptyList(),
+    /** Per-item feedback rows of this segment, mapped the same way. */
+    feedbackRows: List<SegmentFeedbackRow> = emptyList(),
+    /**
+     * True when [momRows]/[feedbackRows] are the caller's whole-message
+     * mapping for this segment (possibly empty for this segment); the
+     * segment must then not compute its own article/feedback layout.
+     */
+    wholeMessageRows: Boolean = false,
 ) {
     val context = LocalContext.current
     val firestore = remember { FirebaseFirestore.getInstance() }
@@ -161,18 +174,15 @@ fun MarkdownBlocks(
         if (onSaveSnippet == null) emptyList() else splitNewsItems(blocks)
     }
     val selectedItem = newsItems.firstOrNull { it.startBlockIndex == selectedItemStart }
-    val itemFeedbackLayout = remember(markdown, itemFeedbackEnabled) {
-        if (!itemFeedbackEnabled) null else markdownFeedbackLayout(markdown)
-    }
-    val momLayout = remember(markdown, momEnabled, momBulletOffset, momItemOffset) {
-        if (!momEnabled) {
+    // Rows come from the whole-message layout (mapped by the caller), not
+    // from this segment alone: a lone bullet article in a segment is still
+    // part of the digest. Only the unmapped callers (extended body) keep
+    // the old per-text feedback layout.
+    val itemFeedbackLayout = remember(markdown, itemFeedbackEnabled, feedbackRows) {
+        if (!itemFeedbackEnabled || wholeMessageRows) {
             null
         } else {
-            momArticleLayout(
-                markdown,
-                bulletOffset = momBulletOffset,
-                itemOffset = momItemOffset,
-            )
+            markdownFeedbackLayout(markdown)
         }
     }
     // Same tap-to-clear-selection guard the feedback rows always had.
@@ -196,6 +206,36 @@ fun MarkdownBlocks(
                     Modifier
                 },
             )
+    @Composable
+    fun MomArticleRow(row: SegmentArticleRow) {
+        val article = row.article
+        ArticleActionRow(
+            rating = feedbackRatings[momPickMapKey(messageId, article.itemKey)],
+            onRate = onRateItem?.let { rate ->
+                { rating: FeedbackRating -> rate(article.itemKey, article.text, rating) }
+            },
+            momStatus = momPickStatuses[momPickMapKey(messageId, article.itemKey)],
+            onToggleMomPick = onToggleMomPick?.let { toggle -> { toggle(article) } },
+            modifier = actionRowModifier(article.itemKey, row.startBlockIndex),
+        )
+    }
+    @Composable
+    fun MappedFeedbackRow(row: SegmentFeedbackRow) {
+        val momArticle = row.momArticle
+        ArticleActionRow(
+            rating = feedbackRatings[feedbackMapKey(messageId, row.item.itemKey)],
+            onRate = onRateItem?.let { rate ->
+                { rating: FeedbackRating -> rate(row.item.itemKey, row.item.text, rating) }
+            },
+            momStatus = momArticle?.let {
+                momPickStatuses[momPickMapKey(messageId, it.itemKey)]
+            },
+            onToggleMomPick = momArticle?.let { article ->
+                onToggleMomPick?.let { toggle -> { toggle(article) } }
+            },
+            modifier = actionRowModifier(row.item.itemKey, row.item.startBlockIndex),
+        )
+    }
     Column(modifier) {
         if (toc.size >= 4) {
             MessageTableOfContents(toc, headingRequesters)
@@ -387,38 +427,15 @@ fun MarkdownBlocks(
                                 )
                             }
                         }
-                        val bulletArticle = momLayout
-                            ?.takeIf { it.kind == MomArticleLayoutKind.BulletDigest }
-                            ?.articles
-                            ?.firstOrNull {
-                                it.startBlockIndex == index &&
-                                    // Anchor at the article's last list item
-                                    // (its last sub-bullet), never right after
-                                    // its opening line. With a trailing link
-                                    // or :::details expansion the row is drawn
-                                    // below that expansion instead.
-                                    (it.endBulletItemIndex ?: it.bulletItemIndex) == itemIndex &&
-                                    it.endBlockIndex == index + 1
-                            }
-                        if (bulletArticle != null && onToggleMomPick != null) {
-                            ArticleActionRow(
-                                rating = feedbackRatings[
-                                    momPickMapKey(messageId, bulletArticle.itemKey),
-                                ],
-                                onRate = onRateItem?.let { rate ->
-                                    { rating: FeedbackRating ->
-                                        rate(bulletArticle.itemKey, bulletArticle.text, rating)
-                                    }
-                                },
-                                momStatus = momPickStatuses[
-                                    momPickMapKey(messageId, bulletArticle.itemKey),
-                                ],
-                                onToggleMomPick = { onToggleMomPick(bulletArticle) },
-                                modifier = actionRowModifier(
-                                    bulletArticle.itemKey,
-                                    bulletArticle.startBlockIndex,
-                                ),
-                            )
+                        // Anchor at the article's last list item (its last
+                        // sub-bullet), never right after its opening line.
+                        // With a trailing link or :::details expansion the
+                        // row is anchored below that expansion instead.
+                        if (onToggleMomPick != null) {
+                            momRows.filter {
+                                it.anchorBlockIndex == index &&
+                                    it.anchorBulletItemIndex == itemIndex
+                            }.forEach { row -> MomArticleRow(row) }
                         }
                     }
                 }
@@ -504,29 +521,17 @@ fun MarkdownBlocks(
                     onClose = { onClearItemSelection?.invoke() },
                 )
             }
-            val bulletArticlesHere = momLayout
-                ?.takeIf { it.kind == MomArticleLayoutKind.BulletDigest }
-                ?.articles
-                ?.filter {
-                    index == it.endBlockIndex - 1 &&
-                        (it.bulletItemIndex == null || it.endBlockIndex - 1 != it.startBlockIndex)
-                }
-                .orEmpty()
-            if (bulletArticlesHere.isNotEmpty() && onToggleMomPick != null) {
+            val bulletRowsHere = momRows.filter {
+                it.anchorBlockIndex == index && it.anchorBulletItemIndex == null
+            }
+            if (bulletRowsHere.isNotEmpty() && onToggleMomPick != null) {
                 // Per-bullet rows replace the source-section feedback row, so
                 // each article has exactly one thumbs row.
-                bulletArticlesHere.forEach { article ->
-                    ArticleActionRow(
-                        rating = feedbackRatings[momPickMapKey(messageId, article.itemKey)],
-                        onRate = onRateItem?.let { rate ->
-                            { rating: FeedbackRating ->
-                                rate(article.itemKey, article.text, rating)
-                            }
-                        },
-                        momStatus = momPickStatuses[momPickMapKey(messageId, article.itemKey)],
-                        onToggleMomPick = { onToggleMomPick(article) },
-                        modifier = actionRowModifier(article.itemKey, article.startBlockIndex),
-                    )
+                bulletRowsHere.forEach { row -> MomArticleRow(row) }
+            } else if (wholeMessageRows) {
+                if (onRateItem != null) {
+                    feedbackRows.filter { it.anchorBlockIndex == index }
+                        .forEach { row -> MappedFeedbackRow(row) }
                 }
             } else {
                 val feedbackItem = itemFeedbackLayout
@@ -534,10 +539,6 @@ fun MarkdownBlocks(
                     ?.items
                     ?.firstOrNull { index == it.endBlockIndex - 1 }
                 if (feedbackItem != null && onRateItem != null) {
-                    val momArticle = momLayout
-                        ?.takeIf { it.kind == MomArticleLayoutKind.PerItem }
-                        ?.articles
-                        ?.firstOrNull { it.startBlockIndex == feedbackItem.startBlockIndex }
                     ArticleActionRow(
                         rating = feedbackRatings[
                             feedbackMapKey(messageId, feedbackItem.itemKey),
@@ -545,12 +546,8 @@ fun MarkdownBlocks(
                         onRate = { rating ->
                             onRateItem(feedbackItem.itemKey, feedbackItem.text, rating)
                         },
-                        momStatus = momArticle?.let {
-                            momPickStatuses[momPickMapKey(messageId, it.itemKey)]
-                        },
-                        onToggleMomPick = momArticle?.let { article ->
-                            onToggleMomPick?.let { toggle -> { toggle(article) } }
-                        },
+                        momStatus = null,
+                        onToggleMomPick = null,
                         modifier = actionRowModifier(
                             feedbackItem.itemKey,
                             feedbackItem.startBlockIndex,
@@ -558,6 +555,15 @@ fun MarkdownBlocks(
                     )
                 }
             }
+        }
+        // Rows whose article could not be mapped to a block of this segment
+        // still get exactly one row, at the end of the segment.
+        val fallbackMomRows = momRows.filter { it.anchorBlockIndex == -1 }
+        if (fallbackMomRows.isNotEmpty() && onToggleMomPick != null) {
+            fallbackMomRows.forEach { row -> MomArticleRow(row) }
+        } else if (wholeMessageRows && onRateItem != null) {
+            feedbackRows.filter { it.anchorBlockIndex == -1 }
+                .forEach { row -> MappedFeedbackRow(row) }
         }
     }
 }
@@ -737,12 +743,19 @@ private fun InlineText(
 ) {
     val textDirection = LocalTextDirection.current
     val isolateEmbeddedLtr = textDirection == TextDirection.Rtl
+    var glossary by remember(inlines) { mutableStateOf<Inline.Glossary?>(null) }
     val annotated = remember(inlines, linkColor, isolateEmbeddedLtr, mutedColor) {
         runCatching {
             buildAnnotatedString {
-                appendInlines(inlines, linkColor, isolateEmbeddedLtr, mutedColor, context) { url ->
-                    openChatLink(context, url)
-                }
+                appendInlines(
+                    inlines,
+                    linkColor,
+                    isolateEmbeddedLtr,
+                    mutedColor,
+                    context,
+                    open = { url -> openChatLink(context, url) },
+                    onGlossary = { glossary = it },
+                )
             }
         }.getOrElse { AnnotatedString(inlinesToPlain(inlines)) }
     }
@@ -751,6 +764,13 @@ private fun InlineText(
         style = style.copy(textDirection = textDirection, textAlign = TextAlign.Start),
         modifier = modifier,
     )
+    glossary?.let { term ->
+        GlossaryDialog(
+            term = inlinesToPlain(term.term),
+            definition = term.definition,
+            onDismiss = { glossary = null },
+        )
+    }
 }
 
 private fun inlinesToPlainBadge(inlines: List<Inline>): String = buildString {
@@ -759,6 +779,7 @@ private fun inlinesToPlainBadge(inlines: List<Inline>): String = buildString {
             is Inline.Text -> append(child.value)
             is Inline.Code -> append(child.value)
             is Inline.Style -> append(inlinesToPlainBadge(child.children))
+            is Inline.Glossary -> append(inlinesToPlainBadge(child.term))
             else -> Unit
         }
     }
@@ -771,6 +792,7 @@ private fun AnnotatedString.Builder.appendInlines(
     mutedColor: Color,
     context: Context?,
     open: (String) -> Unit,
+    onGlossary: (Inline.Glossary) -> Unit = {},
 ) {
     inlines.forEach { inline ->
         when (inline) {
@@ -804,7 +826,7 @@ private fun AnnotatedString.Builder.appendInlines(
                         background = if (inline.highlight) Color(0xFFFFF59D) else Color.Unspecified,
                     ),
                 )
-                appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open)
+                appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary)
                 pop()
             }
             is Inline.Badge -> {
@@ -826,6 +848,26 @@ private fun AnnotatedString.Builder.appendInlines(
             is Inline.ProgressInline -> append(inline.label)
             is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
             is Inline.CopyInline -> append(inline.text)
+            is Inline.Glossary -> {
+                // Only the term is shown, underlined in the theme color so it reads as
+                // tappable; tapping opens the definition popup and nothing else (no
+                // link, no item selection). Compose SpanStyle has no dashed/dotted
+                // underline, so a plain underline is the closest available mark.
+                withLink(
+                    LinkAnnotation.Clickable(
+                        tag = "glossary",
+                        styles = TextLinkStyles(
+                            style = SpanStyle(
+                                color = linkColor,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                        ),
+                        linkInteractionListener = { onGlossary(inline) },
+                    ),
+                ) {
+                    appendInlines(inline.term, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary)
+                }
+            }
             is Inline.Link -> {
                 withLink(
                     LinkAnnotation.Clickable(
@@ -840,7 +882,7 @@ private fun AnnotatedString.Builder.appendInlines(
                     ),
                 ) {
                     append(BIDI_LRI)
-                    appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open)
+                    appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary)
                     append(BIDI_PDI)
                 }
             }

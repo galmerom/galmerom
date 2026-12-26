@@ -189,7 +189,7 @@ internal fun parseMarkdownRaw(source: String): List<Block> {
             blocks += Block.Heading(
                 level,
                 parseInlines(text),
-                anchor = headingAnchor(text),
+                anchor = headingAnchor(stripGlossarySyntax(text)),
                 decorativeLine = decorative,
             )
             index += if (decorative != null) 2 else 1
@@ -270,7 +270,8 @@ private fun inlinesToPlainHeading(inlines: List<Inline>): String = buildString {
             is Inline.Text -> append(inline.value)
             is Inline.Code -> append(inline.value)
             Inline.LineBreak -> append(' ')
-            is Inline.Style -> inline.children.forEach { /* recurse shallow */ }
+            is Inline.Style -> append(inlinesToPlainHeading(inline.children))
+            is Inline.Glossary -> append(inlinesToPlainHeading(inline.term))
             is Inline.Link -> append(inline.children.joinToString("") { if (it is Inline.Text) it.value else "" })
             else -> Unit
         }
@@ -450,11 +451,44 @@ private fun isSeparator(line: String): Boolean {
     return cells.isNotEmpty() && cells.all { separatorCell.matches(it.replace(" ", "")) }
 }
 
+/**
+ * Splits a table row on cell-boundary pipes. A `|` inside a valid
+ * `[[term|definition]]` glossary term (same validity rules as the inline
+ * parser, including further pipes inside the definition) is not a cell
+ * boundary, so the cell keeps the whole term. A malformed `[[...]]`, an
+ * escaped `\[\[` and a glossary inside inline code keep the old splitting,
+ * as do escaped pipes, leading/trailing pipes and empty cells.
+ */
 private fun splitRow(line: String): List<String> {
     var value = line.trim()
     if (value.startsWith("|")) value = value.drop(1)
     if (value.endsWith("|")) value = value.dropLast(1)
-    return value.split('|').map { it.trim() }
+    if ("[[" !in value) return value.split('|').map { it.trim() }
+    val cells = mutableListOf<String>()
+    var cellStart = 0
+    var index = 0
+    var inCode = false
+    while (index < value.length) {
+        when {
+            value.startsWith("\\[\\[", index) -> index += 4
+            value[index] == '`' -> {
+                inCode = !inCode
+                index++
+            }
+            !inCode && value.startsWith("[[", index) -> {
+                val end = glossaryEndAt(value, index)
+                index = if (end != null) end else index + 2
+            }
+            value[index] == '|' -> {
+                cells += value.substring(cellStart, index).trim()
+                index++
+                cellStart = index
+            }
+            else -> index++
+        }
+    }
+    cells += value.substring(cellStart).trim()
+    return cells
 }
 
 private fun normalizeTable(rows: List<List<String>>): List<List<String>> {

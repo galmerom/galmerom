@@ -273,11 +273,20 @@ class BotBekalutV1015Test {
 
     @Test
     fun actionRowAnchorsAtArticleEndInMessageView() {
-        val view = mainSource("com/galmerom/botbekalut/ui/MessageView.kt")
+        // Task 084 moved the per-article row placement out of MessageView.kt
+        // into the pure mapping in domain/ArticleSegmentRows.kt; the rule
+        // itself is unchanged: a sub-bullet article's action row anchors at
+        // the end of its article (its last sub-bullet), and MessageView only
+        // draws the mapped row at that anchor.
+        val rows = mainSource("com/galmerom/botbekalut/domain/ArticleSegmentRows.kt")
         assertTrue(
-            view.contains("(it.endBulletItemIndex ?: it.bulletItemIndex) == itemIndex"),
+            rows.contains("article.endBulletItemIndex ?: article.bulletItemIndex"),
         )
-        assertTrue(view.contains("it.endBlockIndex == index + 1"))
+        assertTrue(
+            rows.contains("article.endBlockIndex == article.startBlockIndex + 1"),
+        )
+        val view = mainSource("com/galmerom/botbekalut/ui/MessageView.kt")
+        assertTrue(view.contains("anchorBulletItemIndex == itemIndex"))
     }
 
     // Item 2: week percent chip on the empty feed
@@ -366,8 +375,8 @@ class BotBekalutV1015Test {
     @Test
     fun versionIs1015() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 16"))
-        assertTrue(gradle.contains("versionName = \"1.0.15\""))
+        assertTrue(gradle.contains("versionCode = 17"))
+        assertTrue(gradle.contains("versionName = \"1.0.16\""))
     }
 
     private fun mainSource(relative: String): String {

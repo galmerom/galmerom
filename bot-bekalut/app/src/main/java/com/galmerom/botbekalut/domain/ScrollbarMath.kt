@@ -82,3 +82,16 @@ fun feedThumbLength(viewportPx: Float, contentPx: Float, trackPx: Float, minPx: 
     val proportional = trackPx * (viewportPx / contentPx).coerceIn(0f, 1f)
     return proportional.coerceIn(minOf(minPx, trackPx), trackPx)
 }
+
+/**
+ * Scroll percentage label for the always-visible bubble next to the feed scrollbar.
+ * Progress is clamped to 0..1 (NaN counts as the top) and rounded to the nearest
+ * whole percent, halves rounding up.
+ */
+fun scrollPercentLabel(progress: Float): String {
+    val clamped = if (progress.isNaN()) 0f else progress.coerceIn(0f, 1f)
+    return "${kotlin.math.round(clamped * 100f).toInt()}%"
+}
+
+/** The percent bubble is shown exactly when the scrollbar itself is: only if the feed can scroll. */
+fun scrollPercentVisible(canScroll: Boolean): Boolean = canScroll
