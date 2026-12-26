@@ -14,6 +14,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,7 +109,12 @@ fun ListNameDialog(
 
 /** One checkbox row inside a scrollable dialog list. */
 @Composable
-fun CheckboxRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+fun CheckboxRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    trailingText: String? = null,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) },
         verticalAlignment = Alignment.CenterVertically,
@@ -122,6 +128,15 @@ fun CheckboxRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> U
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        if (trailingText != null) {
+            Text(
+                text = trailingText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -326,5 +341,250 @@ fun RenameCategoryDialog(
             modifier = Modifier.fillMaxWidth(),
         )
         error?.let { Text(it, color = StatusColors.irrelevant) }
+    }
+}
+
+/**
+ * «שיוך לרשימות» (1.0.4), opened by «✓ מעניין»: multi-select over
+ * «מעניינים» and every active (non-hidden) custom list, each with its
+ * visible-speaker count. Nothing changes until «שמירה». A newly created
+ * list appears checked and the dialog stays open.
+ */
+@Composable
+fun SpeakerListsAssignmentDialog(
+    speaker: Speaker,
+    activeLists: List<NamedSpeakerList>,
+    interestingCount: Int,
+    listCounts: Map<String, Int>,
+    allListNames: List<String>,
+    onCreateList: (String) -> Unit,
+    onSave: (Boolean, Set<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var interestingChecked by remember(speaker.id) {
+        mutableStateOf(speaker.relevance == Relevance.INTERESTING)
+    }
+    var selectedListIds by remember(speaker.id) {
+        mutableStateOf(
+            activeLists.filter { speaker.id in it.speakerIds }.map { it.id }.toSet(),
+        )
+    }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var pendingNewListName by remember { mutableStateOf<String?>(null) }
+    val knownListIds = remember(speaker.id) { activeLists.map { it.id }.toSet() }
+
+    // The created list arrives through the lists flow; check it once it does.
+    LaunchedEffect(activeLists, pendingNewListName) {
+        val pending = pendingNewListName
+        if (pending != null) {
+            val created = activeLists.firstOrNull {
+                it.id !in knownListIds && it.name == pending
+            }
+            if (created != null) {
+                selectedListIds = selectedListIds + created.id
+                pendingNewListName = null
+            }
+        }
+    }
+
+    OpaqueAppDialog(
+        title = "שיוך לרשימות",
+        onDismiss = onDismiss,
+        confirmText = "שמירה",
+        dismissText = "ביטול",
+        onConfirm = { onSave(interestingChecked, selectedListIds) },
+    ) {
+        Text(
+            text = bidi(speaker.name) + " · אפשר לבחור יותר מרשימה אחת",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        ScrollableCheckboxColumn {
+            CheckboxRow(
+                label = "מעניינים",
+                checked = interestingChecked,
+                onCheckedChange = { interestingChecked = it },
+                trailingText = interestingCount.toString(),
+            )
+            activeLists.forEach { list ->
+                CheckboxRow(
+                    label = list.name,
+                    checked = list.id in selectedListIds,
+                    onCheckedChange = { checked ->
+                        selectedListIds = if (checked) {
+                            selectedListIds + list.id
+                        } else {
+                            selectedListIds - list.id
+                        }
+                    },
+                    trailingText = (listCounts[list.id] ?: 0).toString(),
+                )
+            }
+        }
+        AddActionButton("+ רשימה חדשה") { showCreateDialog = true }
+    }
+
+    if (showCreateDialog) {
+        ListNameDialog(
+            title = "רשימה חדשה",
+            initialName = "",
+            existingNames = listOf("מעניינים") + allListNames,
+            confirmText = "הוספה",
+            onDismiss = { showCreateDialog = false },
+            onConfirmName = { name ->
+                showCreateDialog = false
+                pendingNewListName = name
+                onCreateList(name)
+            },
+        )
+    }
+}
+
+/**
+ * «ניהול רשימות» (1.0.4), opened from the right-side drawer: hide or
+ * restore, rename and delete custom lists, and add a new one. Hidden lists
+ * keep every speaker. «מעניינים» is built in and is not managed here.
+ */
+@Composable
+fun ListManagementDialog(
+    lists: List<NamedSpeakerList>,
+    hiddenListIds: Set<String>,
+    onHide: (NamedSpeakerList) -> Unit,
+    onRestore: (NamedSpeakerList) -> Unit,
+    onRename: (NamedSpeakerList, String) -> Unit,
+    onDelete: (NamedSpeakerList) -> Unit,
+    onAdd: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var renameTarget by remember { mutableStateOf<NamedSpeakerList?>(null) }
+    var deleteTarget by remember { mutableStateOf<NamedSpeakerList?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
+
+    OpaqueAppDialog(
+        title = "ניהול רשימות",
+        onDismiss = onDismiss,
+        dismissText = "סגירה",
+        onConfirm = null,
+    ) {
+        if (lists.isEmpty()) {
+            Text(
+                text = "אין רשימות מותאמות.",
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            ScrollableCheckboxColumn {
+                lists.forEach { list ->
+                    val hidden = list.id in hiddenListIds
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = list.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (hidden) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (hidden) {
+                                Text(
+                                    text = "מוסתרת",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    if (hidden) onRestore(list) else onHide(list)
+                                },
+                            ) {
+                                Text(
+                                    text = if (hidden) "החזר" else "הסתר",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(onClick = { renameTarget = list }) {
+                                Text(
+                                    "שינוי שם",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(onClick = { deleteTarget = list }) {
+                                Text(
+                                    "מחיקה",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        AddActionButton("+ רשימה חדשה") { showAddDialog = true }
+    }
+
+    renameTarget?.let { list ->
+        ListNameDialog(
+            title = "שינוי שם רשימה",
+            initialName = list.name,
+            existingNames = listOf("מעניינים") +
+                lists.filter { it.id != list.id }.map { it.name },
+            confirmText = "שמירה",
+            onDismiss = { renameTarget = null },
+            onConfirmName = { name ->
+                renameTarget = null
+                onRename(list, name)
+            },
+        )
+    }
+
+    deleteTarget?.let { list ->
+        OpaqueAppDialog(
+            title = "מחיקת רשימה",
+            onDismiss = { deleteTarget = null },
+            confirmText = "מחיקה",
+            dismissText = "ביטול",
+            onConfirm = {
+                deleteTarget = null
+                onDelete(list)
+            },
+        ) {
+            Text("למחוק את הרשימה? המרצים עצמם לא יימחקו.")
+        }
+    }
+
+    if (showAddDialog) {
+        ListNameDialog(
+            title = "רשימה חדשה",
+            initialName = "",
+            existingNames = listOf("מעניינים") + lists.map { it.name },
+            confirmText = "הוספה",
+            onDismiss = { showAddDialog = false },
+            onConfirmName = { name ->
+                showAddDialog = false
+                onAdd(name)
+            },
+        )
     }
 }

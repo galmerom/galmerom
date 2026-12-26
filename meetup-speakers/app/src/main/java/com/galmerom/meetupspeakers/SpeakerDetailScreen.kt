@@ -56,17 +56,7 @@ fun SpeakerDetailScreen(
     val context = LocalContext.current
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showContactDialog by remember { mutableStateOf(false) }
-    var showCategoriesDialog by remember { mutableStateOf(false) }
     var showListsDialog by remember { mutableStateOf(false) }
-    var showAddCategoryDialog by remember { mutableStateOf(false) }
-    var showCreateListDialog by remember { mutableStateOf(false) }
-    var selectedCategoryIds by remember(speaker.id) {
-        mutableStateOf(speaker.customCategoryIds.toSet())
-    }
-    var interestingChecked by remember(speaker.id) {
-        mutableStateOf(speaker.relevance == Relevance.INTERESTING)
-    }
-    var selectedListIds by remember(speaker.id) { mutableStateOf<Set<String>>(emptySet()) }
     var contactNotes by remember(speaker.id) { mutableStateOf(speaker.contactNotes) }
     var notes by remember(speaker.id) { mutableStateOf(speaker.notes) }
 
@@ -144,6 +134,46 @@ fun SpeakerDetailScreen(
                 ),
             )
 
+            // Near the top (1.0.4): LinkedIn (wide) and delete in one row,
+            // «✓ מעניין» below it; it opens the lists dialog.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = {
+                        if (!openUrl(context, speaker.linkedinUrl)) {
+                            appState.showMessage("לא נמצא קישור LinkedIn למרצה הזה.")
+                        }
+                    },
+                    modifier = Modifier.weight(2f),
+                    enabled = speaker.linkedinUrl.isNotBlank(),
+                ) { Text("LinkedIn", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                OutlinedButton(
+                    onClick = { showDeleteDialog = true },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        "מחיקה",
+                        color = StatusColors.irrelevant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            RelevanceButtons(
+                speaker = speaker,
+                onInteresting = { showListsDialog = true },
+                onIrrelevant = {},
+                interestingActive = isInterestingActive(
+                    speaker,
+                    uiState.speakerLists,
+                    uiState.hiddenSpeakerListIds.toSet(),
+                ),
+                showIrrelevant = false,
+            )
+
             if (speaker.headline.isNotBlank() && speaker.headline != speaker.title) {
                 Text(text = speaker.headline, style = MaterialTheme.typography.bodyMedium)
             }
@@ -185,7 +215,7 @@ fun SpeakerDetailScreen(
             }
 
             SectionCard(title = "הרצאות קודמות") {
-                val talks = talksNewestFirst(speaker)
+                val talks = talksNewestFirst(speaker).take(5)
                 if (talks.isEmpty()) {
                     Text("אין הרצאות קודמות במאגר.")
                 } else {
@@ -218,122 +248,32 @@ fun SpeakerDetailScreen(
                 ) { Text("שמירת הערות") }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = {
-                        if (!openUrl(context, speaker.linkedinUrl)) {
-                            appState.showMessage("לא נמצא קישור LinkedIn למרצה הזה.")
-                        }
-                    },
-                    modifier = Modifier.weight(2f),
-                    enabled = speaker.linkedinUrl.isNotBlank(),
-                ) { Text("LinkedIn") }
-                OutlinedButton(
-                    onClick = { showDeleteDialog = true },
-                    modifier = Modifier.weight(1f),
-                ) { Text("מחיקה", color = StatusColors.irrelevant) }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        selectedCategoryIds = speaker.customCategoryIds.toSet()
-                        showCategoriesDialog = true
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("קטגוריות", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                OutlinedButton(
-                    onClick = {
-                        interestingChecked =
-                            speaker.relevance == Relevance.INTERESTING
-                        selectedListIds = uiState.speakerLists
-                            .filter { speaker.id in it.speakerIds }
-                            .map { it.id }
-                            .toSet()
-                        showListsDialog = true
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("הוספה לרשימה", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-
-            RelevanceButtons(
-                speaker = speaker,
-                onInteresting = { appState.setRelevance(speaker.id, Relevance.INTERESTING) },
-                onIrrelevant = { appState.setRelevance(speaker.id, Relevance.IRRELEVANT) },
-            )
-
             Spacer(Modifier.height(24.dp))
         }
     }
 
-    if (showCategoriesDialog) {
-        OpaqueAppDialog(
-            title = "קטגוריות",
-            onDismiss = { showCategoriesDialog = false },
-            confirmText = "שמירה",
-            dismissText = "ביטול",
-            onConfirm = {
-                showCategoriesDialog = false
-                appState.setSpeakerCustomCategories(
-                    speaker.id,
-                    uiState.customCategories
-                        .filter { it.id in selectedCategoryIds }
-                        .map { it.id },
-                )
-            },
-        ) {
-            if (uiState.customCategories.isEmpty()) {
-                Text("עדיין אין קטגוריות מותאמות. אפשר להוסיף קטגוריה.")
-            } else {
-                ScrollableCheckboxColumn {
-                    uiState.customCategories.forEach { category ->
-                        CheckboxRow(
-                            label = category.name,
-                            checked = category.id in selectedCategoryIds,
-                            onCheckedChange = { checked ->
-                                selectedCategoryIds = if (checked) {
-                                    selectedCategoryIds + category.id
-                                } else {
-                                    selectedCategoryIds - category.id
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-            AddActionButton("+ הוסף קטגוריה") { showAddCategoryDialog = true }
-        }
-    }
-
-    if (showAddCategoryDialog) {
-        AddCategoryDialog(
-            existingNames = Domains.ALL + uiState.taxonomy.domains +
-                uiState.customCategories.map { it.name },
-            onDismiss = { showAddCategoryDialog = false },
-            onAdd = { name ->
-                showAddCategoryDialog = false
-                appState.addCustomCategory(name)
-            },
-        )
-    }
-
     if (showListsDialog) {
-        OpaqueAppDialog(
-            title = "הוספה לרשימה",
-            onDismiss = { showListsDialog = false },
-            confirmText = "שמירה",
-            dismissText = "ביטול",
-            onConfirm = {
+        val activeLists = visibleSpeakerLists(
+            uiState.speakerLists,
+            uiState.hiddenSpeakerListIds.toSet(),
+        )
+        SpeakerListsAssignmentDialog(
+            speaker = speaker,
+            activeLists = activeLists,
+            interestingCount = interestingSpeakers(
+                uiState.speakers,
+                uiState.blocklist,
+            ).size,
+            listCounts = activeLists.associate { list ->
+                list.id to speakersInNamedList(
+                    list,
+                    uiState.speakers,
+                    uiState.blocklist,
+                ).size
+            },
+            allListNames = uiState.speakerLists.map { it.name },
+            onCreateList = { name -> appState.createSpeakerList(name) },
+            onSave = { interestingChecked, selectedListIds ->
                 showListsDialog = false
                 appState.saveSpeakerLists(
                     speaker = speaker,
@@ -341,42 +281,7 @@ fun SpeakerDetailScreen(
                     selectedListIds = selectedListIds,
                 )
             },
-        ) {
-            ScrollableCheckboxColumn {
-                CheckboxRow(
-                    label = "מעניינים",
-                    checked = interestingChecked,
-                    onCheckedChange = { interestingChecked = it },
-                )
-                uiState.speakerLists.forEach { list ->
-                    CheckboxRow(
-                        label = list.name,
-                        checked = list.id in selectedListIds,
-                        onCheckedChange = { checked ->
-                            selectedListIds = if (checked) {
-                                selectedListIds + list.id
-                            } else {
-                                selectedListIds - list.id
-                            }
-                        },
-                    )
-                }
-            }
-            AddActionButton("+ רשימה חדשה") { showCreateListDialog = true }
-        }
-    }
-
-    if (showCreateListDialog) {
-        ListNameDialog(
-            title = "רשימה חדשה",
-            initialName = "",
-            existingNames = listOf("מעניינים") + uiState.speakerLists.map { it.name },
-            confirmText = "הוספה",
-            onDismiss = { showCreateListDialog = false },
-            onConfirmName = { name ->
-                showCreateListDialog = false
-                appState.createSpeakerList(name)
-            },
+            onDismiss = { showListsDialog = false },
         )
     }
 

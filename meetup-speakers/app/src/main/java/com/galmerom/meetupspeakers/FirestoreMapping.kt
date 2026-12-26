@@ -266,7 +266,7 @@ fun pendingToMap(pending: PendingSpeaker): Map<String, Any?> = linkedMapOf(
 
 
 /**
- * meetup_speakers_meta/custom_categories document (1.0.3):
+ * meetup_speakers_meta/custom_categories document (1.0.3, extended in 1.0.4):
  * { categories: [ {id, name, createdAt}, ...,
  *                 {id: "__hidden_builtin_domains__", name: "",
  *                  hiddenBuiltInDomains: ["סייבר", ...]} ],
@@ -281,12 +281,14 @@ fun pendingToMap(pending: PendingSpeaker): Map<String, Any?> = linkedMapOf(
  * transform the raw item list, never rebuild it from parsed categories.
  */
 const val HIDDEN_BUILTIN_METADATA_ID: String = "__hidden_builtin_domains__"
+const val HIDDEN_SPEAKER_LISTS_METADATA_ID: String = "__hidden_speaker_lists__"
 const val MAX_CATEGORY_ITEMS: Int = 100
 
 /** Parsed view of the custom_categories document. */
 data class CustomCategoriesDocument(
     val categories: List<CustomCategory> = emptyList(),
     val hiddenBuiltInDomains: List<String> = emptyList(),
+    val hiddenSpeakerListIds: List<String> = emptyList(),
 )
 
 fun parseCustomCategoriesDocument(
@@ -298,7 +300,7 @@ fun parseCustomCategoriesDocument(
     val categories = items.mapNotNull { entry ->
         val id = entry.str("id")
         val name = entry.str("name")
-        if (id.isEmpty() || name.isEmpty() || id == HIDDEN_BUILTIN_METADATA_ID) {
+        if (id.isEmpty() || name.isEmpty() || id.startsWith("__")) {
             null
         } else {
             CustomCategory(id = id, name = name, createdAtMillis = entry.millis("createdAt"))
@@ -308,7 +310,16 @@ fun parseCustomCategoriesDocument(
     val hidden = metadata?.strList("hiddenBuiltInDomains").orEmpty()
         .filter { it in builtInDomains }
         .distinct()
-    return CustomCategoriesDocument(categories = categories, hiddenBuiltInDomains = hidden)
+    val listsMetadata = items.firstOrNull {
+        it.str("id") == HIDDEN_SPEAKER_LISTS_METADATA_ID
+    }
+    val hiddenListIds = listsMetadata?.strList("hiddenSpeakerListIds").orEmpty()
+        .distinct()
+    return CustomCategoriesDocument(
+        categories = categories,
+        hiddenBuiltInDomains = hidden,
+        hiddenSpeakerListIds = hiddenListIds,
+    )
 }
 
 /** Custom categories only; the metadata item is never returned as a category. */
@@ -319,6 +330,10 @@ fun hiddenBuiltInDomainsFromMap(
     map: Map<String, Any?>?,
     builtInDomains: List<String> = Domains.ALL,
 ): List<String> = parseCustomCategoriesDocument(map, builtInDomains).hiddenBuiltInDomains
+
+/** Hidden custom-list ids (1.0.4); missing item or field means none hidden. */
+fun hiddenSpeakerListIdsFromMap(map: Map<String, Any?>?): List<String> =
+    parseCustomCategoriesDocument(map).hiddenSpeakerListIds
 
 fun customCategoryToMap(category: CustomCategory): Map<String, Any?> = linkedMapOf(
     "id" to category.id,
@@ -361,7 +376,7 @@ fun renameCategoryItem(
     categoryId: String,
     newName: String,
 ): List<Map<String, Any?>> = items.map { item ->
-    if (item.str("id") == categoryId && categoryId != HIDDEN_BUILTIN_METADATA_ID) {
+    if (item.str("id") == categoryId && !categoryId.startsWith("__")) {
         item + ("name" to newName.trim())
     } else {
         item
@@ -373,29 +388,32 @@ fun deleteCategoryItem(
     items: List<Map<String, Any?>>,
     categoryId: String,
 ): List<Map<String, Any?>> = items.filterNot {
-    it.str("id") == categoryId && categoryId != HIDDEN_BUILTIN_METADATA_ID
+    it.str("id") == categoryId && !categoryId.startsWith("__")
 }
 
 /**
- * Sets the hidden built-in domains in the reserved metadata item, creating
- * it when needed and collapsing duplicates into the first one. Extra fields
- * on the metadata item and every other item are preserved. Restoring the
- * last hidden domain keeps the item with an empty list.
+ * Sets one reserved metadata item's string list, creating the item when
+ * needed and collapsing duplicates into the first one. Extra fields on the
+ * metadata item and every other item (the other metadata item, categories,
+ * unknown items) are preserved. Clearing the last value keeps the item with
+ * an empty list when it already exists; no item is created for an empty list.
  */
-fun withHiddenBuiltInDomains(
+private fun withMetadataStringList(
     items: List<Map<String, Any?>>,
-    hiddenBuiltInDomains: List<String>,
+    metadataId: String,
+    field: String,
+    values: List<String>,
 ): List<Map<String, Any?>> {
-    val hidden = hiddenBuiltInDomains.distinct()
+    val distinct = values.distinct()
     var metadataWritten = false
     val out = mutableListOf<Map<String, Any?>>()
     for (item in items) {
-        if (item.str("id") == HIDDEN_BUILTIN_METADATA_ID) {
+        if (item.str("id") == metadataId) {
             if (!metadataWritten) {
                 out += item + mapOf<String, Any?>(
-                    "id" to HIDDEN_BUILTIN_METADATA_ID,
+                    "id" to metadataId,
                     "name" to "",
-                    "hiddenBuiltInDomains" to hidden,
+                    field to distinct,
                 )
                 metadataWritten = true
             }
@@ -404,17 +422,43 @@ fun withHiddenBuiltInDomains(
             out += item
         }
     }
-    if (!metadataWritten && hidden.isNotEmpty()) {
+    if (!metadataWritten && distinct.isNotEmpty()) {
         check(out.size < MAX_CATEGORY_ITEMS) { "too many categories" }
         out += linkedMapOf<String, Any?>(
-            "id" to HIDDEN_BUILTIN_METADATA_ID,
+            "id" to metadataId,
             "name" to "",
-            "hiddenBuiltInDomains" to hidden,
+            field to distinct,
         )
     }
     checkCategoryItemLimit(out)
     return out
 }
+
+/** Sets the hidden built-in domains in their reserved metadata item. */
+fun withHiddenBuiltInDomains(
+    items: List<Map<String, Any?>>,
+    hiddenBuiltInDomains: List<String>,
+): List<Map<String, Any?>> = withMetadataStringList(
+    items,
+    HIDDEN_BUILTIN_METADATA_ID,
+    "hiddenBuiltInDomains",
+    hiddenBuiltInDomains,
+)
+
+/**
+ * Sets the hidden custom-list ids in their reserved metadata item (1.0.4).
+ * A `hidden` field on a list document would be rejected by the live rules,
+ * so the ids live here, next to the hidden-built-in-domains item.
+ */
+fun withHiddenSpeakerListIds(
+    items: List<Map<String, Any?>>,
+    hiddenSpeakerListIds: List<String>,
+): List<Map<String, Any?>> = withMetadataStringList(
+    items,
+    HIDDEN_SPEAKER_LISTS_METADATA_ID,
+    "hiddenSpeakerListIds",
+    hiddenSpeakerListIds,
+)
 
 /** meetup_speaker_lists/{listId}: { name, speakerIds, createdAt, updatedAt } */
 fun namedSpeakerListFromMap(id: String, map: Map<String, Any?>?): NamedSpeakerList =

@@ -66,8 +66,11 @@ fun SpeakerListScreen(
     onSetRelevance: (String, Relevance) -> Unit,
     onResetRelevance: () -> Unit,
     modifier: Modifier = Modifier,
+    onSaveSpeakerLists: (Speaker, Boolean, Set<String>) -> Unit = { _, _, _ -> },
+    onCreateList: (String) -> Unit = {},
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
+    var listsDialogSpeakerId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val filters = listState.filters
     val keywordState = listState.keywordState
@@ -385,11 +388,18 @@ fun SpeakerListScreen(
                             RelevanceButtons(
                                 speaker = result.speaker,
                                 onInteresting = {
-                                    onSetRelevance(result.speaker.id, Relevance.INTERESTING)
+                                    // Opens «שיוך לרשימות»; relevance changes
+                                    // only when the dialog is saved.
+                                    listsDialogSpeakerId = result.speaker.id
                                 },
                                 onIrrelevant = {
                                     onSetRelevance(result.speaker.id, Relevance.IRRELEVANT)
                                 },
+                                interestingActive = isInterestingActive(
+                                    result.speaker,
+                                    uiState.speakerLists,
+                                    uiState.hiddenSpeakerListIds.toSet(),
+                                ),
                             )
                         },
                     )
@@ -397,6 +407,40 @@ fun SpeakerListScreen(
                 item { Spacer(Modifier.height(72.dp)) }
             }
         }
+    }
+
+    val listsDialogSpeaker = listsDialogSpeakerId?.let { uiState.speakersById[it] }
+    if (listsDialogSpeaker != null) {
+        val activeLists = visibleSpeakerLists(
+            uiState.speakerLists,
+            uiState.hiddenSpeakerListIds.toSet(),
+        )
+        SpeakerListsAssignmentDialog(
+            speaker = listsDialogSpeaker,
+            activeLists = activeLists,
+            interestingCount = interestingSpeakers(
+                uiState.speakers,
+                uiState.blocklist,
+            ).size,
+            listCounts = activeLists.associate { list ->
+                list.id to speakersInNamedList(
+                    list,
+                    uiState.speakers,
+                    uiState.blocklist,
+                ).size
+            },
+            allListNames = uiState.speakerLists.map { it.name },
+            onCreateList = onCreateList,
+            onSave = { interestingChecked, selectedListIds ->
+                listsDialogSpeakerId = null
+                onSaveSpeakerLists(
+                    listsDialogSpeaker,
+                    interestingChecked,
+                    selectedListIds,
+                )
+            },
+            onDismiss = { listsDialogSpeakerId = null },
+        )
     }
 
     if (showResetDialog) {

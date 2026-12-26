@@ -1,4 +1,4 @@
-# מרצים למיטאפים (meetup-speakers) v1.0.3
+# מרצים למיטאפים (meetup-speakers) v1.0.4
 
 Android app (Kotlin, Jetpack Compose, Material 3, Hebrew RTL) for finding
 meetup speakers: speaker list with domain/subcategory/residence/talk-location/
@@ -6,13 +6,18 @@ outreach filters, a compact «איפוס מסננים» reset, one-line keyword 
 below the filter row with bilingual Hebrew <-> English synonym search
 (including Industry 4.0 terms), user-added categories managed from
 «ניהול קטגוריות» in the right-side drawer (add, rename, delete, and hide or
-restore the built-in categories), speaker card with category and list editors,
+restore the built-in categories), speaker card with a numeric rating badge
+under the photo and a LinkedIn button above the green meetup-count circle
+(no outreach tag on the list card), «✓ מעניין» opening the multi-select
+«שיוך לרשימות» dialog, list management («ניהול רשימות» in the right-side
+drawer: hide/restore, rename, delete, add), a speaker detail screen with
+LinkedIn at the top and at most 5 past talks,
 quick add from a LinkedIn link (including ACTION_SEND sharing), multiple
 named lists next to the default «מעניינים» list and «לא רלוונטיים»,
 communities and their
 meetups, and a right-side menu with five light themes and four font sizes.
 
-Package: `com.galmerom.meetupspeakers`, versionName `1.0.3`.
+Package: `com.galmerom.meetupspeakers`, versionName `1.0.4`.
 
 ## Data
 
@@ -23,10 +28,16 @@ Cloud Firestore, exactly the schema in `FIRESTORE_SCHEMA.md` (task 086 inputs):
 Custom categories live in `meetup_speakers_meta/custom_categories`, whose
 document has only the keys `categories` and `updatedAt`. The `categories`
 array (at most 100 items) holds one `{id, name, createdAt}` item per custom
-category and, optionally, one reserved metadata item
+category and, optionally, two reserved metadata items:
 `{id: "__hidden_builtin_domains__", name: "", hiddenBuiltInDomains: [...]}`
-listing the built-in categories hidden from the filter. The empty `name`
-makes older app versions ignore that item. Categories are assigned through
+listing the built-in categories hidden from the filter, and
+`{id: "__hidden_speaker_lists__", name: "", hiddenSpeakerListIds: [...]}`
+listing the custom lists hidden from the «שיוך לרשימות» dialog and the
+«רשימה» dropdown (a `hidden` field on a list document would be rejected by
+the rules, so list documents keep only `name`, `speakerIds`, `createdAt`,
+`updatedAt`). Hidden lists keep every speaker; restoring brings them back
+intact, and saving the assignment dialog never changes hidden membership.
+The empty `name` makes older app versions ignore both metadata items. Categories are assigned through
 the speaker user field `customCategoryIds`; deleting a category leaves that
 id on speakers, where it is ignored. Hiding a built-in category affects only
 the filter options, never speaker data. Named lists

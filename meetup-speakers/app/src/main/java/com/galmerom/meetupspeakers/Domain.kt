@@ -299,6 +299,50 @@ fun interestingSpeakers(speakers: List<Speaker>, blocklist: Blocklist): List<Spe
         SpeakerSort.SHARON_RATING,
     )
 
+/**
+ * Numeric rating badge on the list card (1.0.4): the stored whole number
+ * 1..5 as-is, or «—» when there is no rating. Never rescaled.
+ */
+fun sharonRatingBadgeText(rating: Int?): String =
+    validRating(rating)?.toString() ?: "—"
+
+/** Custom lists still shown (hidden ones removed); unknown hidden ids are ignored. */
+fun visibleSpeakerLists(
+    lists: List<NamedSpeakerList>,
+    hiddenListIds: Set<String>,
+): List<NamedSpeakerList> = lists.filterNot { it.id in hiddenListIds }
+
+/**
+ * Active state of «✓ מעניין» (1.0.4): filled when the speaker is in
+ * «מעניינים» or in at least one active (non-hidden) custom list.
+ * Membership only in hidden lists does not make it active.
+ */
+fun isInterestingActive(
+    speaker: Speaker,
+    lists: List<NamedSpeakerList>,
+    hiddenListIds: Set<String>,
+): Boolean =
+    speaker.relevance == Relevance.INTERESTING ||
+        lists.any { it.id !in hiddenListIds && speaker.id in it.speakerIds }
+
+/**
+ * Membership changes needed to apply a «שיוך לרשימות» selection, as
+ * (listId, included) pairs. Hidden lists are never touched: they are not
+ * shown in the dialog, so saving must leave their membership exactly as is.
+ */
+fun speakerListMembershipChanges(
+    speakerId: String,
+    lists: List<NamedSpeakerList>,
+    selectedListIds: Set<String>,
+    hiddenListIds: Set<String>,
+): List<Pair<String, Boolean>> = lists
+    .filter { it.id !in hiddenListIds }
+    .mapNotNull { list ->
+        val included = speakerId in list.speakerIds
+        val wanted = list.id in selectedListIds
+        if (included != wanted) list.id to wanted else null
+    }
+
 // ---------------------------------------------------------------- keyword search
 
 /** Splits on a regular comma or an Arabic/Hebrew comma; trims; drops empty/duplicates. */

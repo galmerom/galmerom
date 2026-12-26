@@ -296,15 +296,14 @@ class MeetupSpeakersV102Test {
     @Test
     fun categoryUiSource() {
         val list = mainSource("SpeakerListScreen.kt")
-        // 1.0.3: adding moved to «ניהול קטגוריות» in the drawer; the
-        // speaker-card dialog keeps its own «+ הוסף קטגוריה» action.
+        // 1.0.3: adding moved to «ניהול קטגוריות» in the drawer.
+        // 1.0.4: the speaker detail screen no longer has a categories
+        // button or dialog; management stays in the drawer.
         assertFalse(list.contains("+ הוסף קטגוריה"))
         assertTrue(mainSource("CategoriesListsUi.kt").contains("+ הוסף קטגוריה"))
-        assertTrue(mainSource("SpeakerDetailScreen.kt").contains("+ הוסף קטגוריה"))
         val detail = mainSource("SpeakerDetailScreen.kt")
-        assertTrue(detail.contains("קטגוריות"))
-        assertTrue(detail.contains("CheckboxRow("))
-        assertTrue(detail.contains("עדיין אין קטגוריות מותאמות. אפשר להוסיף קטגוריה."))
+        assertFalse(detail.contains("+ הוסף קטגוריה"))
+        assertFalse(detail.contains("קטגוריות"))
         val dialogs = mainSource("CategoriesListsUi.kt")
         assertTrue(dialogs.contains("הוספת קטגוריה"))
         assertTrue(dialogs.contains("צריך להזין שם קטגוריה."))
@@ -410,9 +409,13 @@ class MeetupSpeakersV102Test {
         assertTrue(screen.contains("למחוק את הרשימה? המרצים עצמם לא יימחקו."))
         assertTrue(screen.contains("searchInList("))
         assertTrue(screen.contains("uiState.synonymGroups"))
+        // 1.0.4: «✓ מעניין» opens the shared «שיוך לרשימות» dialog instead
+        // of the old «הוספה לרשימה» button/dialog on the detail screen.
         val detail = mainSource("SpeakerDetailScreen.kt")
-        assertTrue(detail.contains("הוספה לרשימה"))
-        assertTrue(detail.contains("+ רשימה חדשה"))
+        assertFalse(detail.contains("הוספה לרשימה"))
+        assertTrue(detail.contains("SpeakerListsAssignmentDialog("))
+        assertTrue(mainSource("CategoriesListsUi.kt").contains("שיוך לרשימות"))
+        assertTrue(mainSource("CategoriesListsUi.kt").contains("+ רשימה חדשה"))
     }
 
     // ------------------------------------------------------------ fallback / version
@@ -436,13 +439,13 @@ class MeetupSpeakersV102Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.3\""))
+        assertTrue(gradle.contains("versionName = \"1.0.4\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.3"))
+        assertTrue(readme.contains("1.0.4"))
         assertTrue(readme.contains("meetup_speakers_meta/custom_categories"))
         assertTrue(readme.contains("meetup_speaker_lists"))
     }

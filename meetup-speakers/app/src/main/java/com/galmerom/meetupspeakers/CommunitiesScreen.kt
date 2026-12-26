@@ -66,7 +66,21 @@ fun RelevanceScreen(
     val visible = uiState.visibleSpeakers
     val interesting = visible.filter { it.relevance == Relevance.INTERESTING }
     val irrelevant = visible.filter { it.relevance == Relevance.IRRELEVANT }
-    val activeList = uiState.speakerLists.firstOrNull { it.id == selectedListId }
+    // Hidden lists never appear here; if the shown list becomes hidden
+    // (also from the other phone) the screen falls back to «מעניינים».
+    val activeLists = visibleSpeakerLists(
+        uiState.speakerLists,
+        uiState.hiddenSpeakerListIds.toSet(),
+    )
+    val activeList = activeLists.firstOrNull { it.id == selectedListId }
+    LaunchedEffect(selectedListId, activeLists, uiState.speakerLists) {
+        if (selectedListId != null &&
+            uiState.speakerLists.isNotEmpty() &&
+            activeLists.none { it.id == selectedListId }
+        ) {
+            selectedListId = null
+        }
+    }
     val activeSpeakers = when {
         tab == Relevance.IRRELEVANT ->
             sortSpeakers(irrelevant, SpeakerSort.SHARON_RATING)
@@ -81,7 +95,7 @@ fun RelevanceScreen(
         uiState.customCategories,
     )
     val listOptions = listOf("מעניינים (" + interesting.size + ")") +
-        uiState.speakerLists.map { list ->
+        activeLists.map { list ->
             list.name + " (" +
                 speakersInNamedList(list, uiState.speakers, uiState.blocklist).size + ")"
         }
@@ -137,7 +151,7 @@ fun RelevanceScreen(
                         selectedListId = if (index == 0) {
                             null
                         } else {
-                            uiState.speakerLists[index - 1].id
+                            activeLists[index - 1].id
                         }
                     },
                 )

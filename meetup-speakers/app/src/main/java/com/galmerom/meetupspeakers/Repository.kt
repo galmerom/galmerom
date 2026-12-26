@@ -111,6 +111,9 @@ interface SpeakersRepository {
     /** Built-in domains hidden from the filter (1.0.3 category management). */
     val hiddenBuiltInDomains: StateFlow<List<String>>
 
+    /** Custom-list ids hidden from dialogs/dropdown (1.0.4 list management). */
+    val hiddenSpeakerListIds: StateFlow<List<String>>
+
     /** True after the first custom_categories snapshot (cache or server). */
     val customCategoriesLoaded: StateFlow<Boolean>
     val speakerLists: StateFlow<List<NamedSpeakerList>>
@@ -171,6 +174,12 @@ interface SpeakersRepository {
         speakerId: String,
         included: Boolean,
     )
+
+    /** Hides a custom list; its speakers and membership stay untouched. */
+    suspend fun hideSpeakerList(listId: String)
+
+    /** Restores a hidden custom list with every speaker intact. */
+    suspend fun restoreSpeakerList(listId: String)
 }
 
 /** In-memory fake for unit tests and previews. Applies the same field rules. */
@@ -184,6 +193,7 @@ class InMemorySpeakersRepository(
     initialCustomCategories: List<CustomCategory> = emptyList(),
     initialHiddenBuiltInDomains: List<String> = emptyList(),
     initialSpeakerLists: List<NamedSpeakerList> = emptyList(),
+    initialHiddenSpeakerListIds: List<String> = emptyList(),
 ) : SpeakersRepository {
     override val speakers = MutableStateFlow(initialSpeakers)
     override val communities = MutableStateFlow(initialCommunities)
@@ -194,6 +204,8 @@ class InMemorySpeakersRepository(
     override val customCategories = MutableStateFlow(initialCustomCategories)
     override val hiddenBuiltInDomains =
         MutableStateFlow(initialHiddenBuiltInDomains.distinct())
+    override val hiddenSpeakerListIds =
+        MutableStateFlow(initialHiddenSpeakerListIds.distinct())
     override val customCategoriesLoaded = MutableStateFlow(true)
     override val speakerLists = MutableStateFlow(initialSpeakerLists)
     override val status = MutableStateFlow(RepoStatus(RepoStatusKind.READY))
@@ -235,9 +247,10 @@ class InMemorySpeakersRepository(
     }
 
     override suspend fun addCustomCategory(name: String): CustomCategory {
-        // The array limit includes the hidden-built-ins metadata item.
+        // The array limit includes both reserved metadata items.
         val itemCount = customCategories.value.size +
-            if (hiddenBuiltInDomains.value.isEmpty()) 0 else 1
+            (if (hiddenBuiltInDomains.value.isEmpty()) 0 else 1) +
+            (if (hiddenSpeakerListIds.value.isEmpty()) 0 else 1)
         check(itemCount < MAX_CATEGORY_ITEMS) { "too many categories" }
         val category = CustomCategory(
             id = "c_" + UUID.randomUUID().toString().replace("-", ""),
@@ -299,6 +312,23 @@ class InMemorySpeakersRepository(
 
     override suspend fun deleteSpeakerList(listId: String) {
         speakerLists.value = speakerLists.value.filterNot { it.id == listId }
+        hiddenSpeakerListIds.value =
+            hiddenSpeakerListIds.value.filterNot { it == listId }
+    }
+
+    override suspend fun hideSpeakerList(listId: String) {
+        if (listId.isBlank() || listId in hiddenSpeakerListIds.value) return
+        if (hiddenSpeakerListIds.value.isEmpty()) {
+            check(customCategories.value.size < MAX_CATEGORY_ITEMS) {
+                "too many categories"
+            }
+        }
+        hiddenSpeakerListIds.value = hiddenSpeakerListIds.value + listId
+    }
+
+    override suspend fun restoreSpeakerList(listId: String) {
+        hiddenSpeakerListIds.value =
+            hiddenSpeakerListIds.value.filterNot { it == listId }
     }
 
     override suspend fun setSpeakerListMembership(
@@ -349,6 +379,7 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
     override val blocklist = MutableStateFlow(Blocklist())
     override val customCategories = MutableStateFlow<List<CustomCategory>>(emptyList())
     override val hiddenBuiltInDomains = MutableStateFlow<List<String>>(emptyList())
+    override val hiddenSpeakerListIds = MutableStateFlow<List<String>>(emptyList())
     override val customCategoriesLoaded = MutableStateFlow(false)
     override val speakerLists = MutableStateFlow<List<NamedSpeakerList>>(emptyList())
     override val status = MutableStateFlow(RepoStatus())
@@ -507,6 +538,7 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
                     )
                     customCategories.value = parsed.categories
                     hiddenBuiltInDomains.value = parsed.hiddenBuiltInDomains
+                    hiddenSpeakerListIds.value = parsed.hiddenSpeakerListIds
                     customCategoriesLoaded.value = true
                 }
             }
@@ -603,6 +635,19 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
             report("soft_delete", e)
             throw e
         }
+    }
+
+    /** Hidden list ids exactly as stored, unfiltered, so a write never drops one. */
+    private fun rawHiddenSpeakerListIds(
+        items: List<Map<String, Any?>>,
+    ): List<String> {
+        val metadata = items.firstOrNull {
+            (it["id"] as? String) == HIDDEN_SPEAKER_LISTS_METADATA_ID
+        }
+        return (metadata?.get("hiddenSpeakerListIds") as? List<*>)
+            .orEmpty()
+            .mapNotNull { (it as? String)?.trim()?.takeIf { id -> id.isNotEmpty() } }
+            .distinct()
     }
 
     /** Hidden domains exactly as stored, unfiltered, so a write never drops one. */
@@ -752,6 +797,31 @@ class FirestoreSpeakersRepository(context: Context) : SpeakersRepository {
         } catch (e: Exception) {
             report("delete_speaker_list", e)
             throw e
+        }
+        // Optional clean-up of the hidden-ids metadata; a stale id is ignored
+        // when filtering, so a failure here must not fail the deletion.
+        runCatching {
+            updateCustomCategoriesDocument("delete_speaker_list_cleanup") { items ->
+                withHiddenSpeakerListIds(
+                    items,
+                    rawHiddenSpeakerListIds(items).filterNot { it == listId },
+                ) to Unit
+            }
+        }
+    }
+
+    override suspend fun hideSpeakerList(listId: String) {
+        updateCustomCategoriesDocument("hide_speaker_list") { items ->
+            withHiddenSpeakerListIds(items, rawHiddenSpeakerListIds(items) + listId) to Unit
+        }
+    }
+
+    override suspend fun restoreSpeakerList(listId: String) {
+        updateCustomCategoriesDocument("restore_speaker_list") { items ->
+            withHiddenSpeakerListIds(
+                items,
+                rawHiddenSpeakerListIds(items).filterNot { it == listId },
+            ) to Unit
         }
     }
 

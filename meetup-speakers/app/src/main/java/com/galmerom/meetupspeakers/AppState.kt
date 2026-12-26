@@ -18,6 +18,7 @@ data class AppUiState(
     val hiddenBuiltInDomains: List<String> = emptyList(),
     val customCategoriesLoaded: Boolean = false,
     val speakerLists: List<NamedSpeakerList> = emptyList(),
+    val hiddenSpeakerListIds: List<String> = emptyList(),
     val status: RepoStatus = RepoStatus(),
     val eventsByCommunity: Map<String, List<CommunityEvent>> = emptyMap(),
     val message: String? = null,
@@ -63,6 +64,11 @@ class AppState(private val repository: SpeakersRepository) {
         }
         scope.launch {
             repository.speakerLists.collect { v -> update { it.copy(speakerLists = v) } }
+        }
+        scope.launch {
+            repository.hiddenSpeakerListIds.collect { v ->
+                update { it.copy(hiddenSpeakerListIds = v) }
+            }
         }
         scope.launch { repository.status.collect { v -> update { it.copy(status = v) } } }
     }
@@ -186,6 +192,16 @@ class AppState(private val repository: SpeakersRepository) {
             onDone()
         }
 
+    fun hideSpeakerList(listId: String) =
+        launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+            repository.hideSpeakerList(listId)
+        }
+
+    fun restoreSpeakerList(listId: String) =
+        launchWrite("השמירה נכשלה. נסו שוב כשיש חיבור.") {
+            repository.restoreSpeakerList(listId)
+        }
+
     fun setSpeakerListMembership(
         listId: String,
         speakerId: String,
@@ -211,12 +227,16 @@ class AppState(private val repository: SpeakersRepository) {
         } else if (!interestingChecked && speaker.relevance == Relevance.INTERESTING) {
             repository.setRelevance(speaker.id, Relevance.NONE)
         }
-        for (list in _state.value.speakerLists) {
-            val included = speaker.id in list.speakerIds
-            val wanted = list.id in selectedListIds
-            if (included != wanted) {
-                repository.setSpeakerListMembership(list.id, speaker.id, wanted)
-            }
+        // Hidden lists are not shown in the dialog; their membership is
+        // left exactly as it is (speakerListMembershipChanges skips them).
+        val changes = speakerListMembershipChanges(
+            speakerId = speaker.id,
+            lists = _state.value.speakerLists,
+            selectedListIds = selectedListIds,
+            hiddenListIds = _state.value.hiddenSpeakerListIds.toSet(),
+        )
+        for ((listId, wanted) in changes) {
+            repository.setSpeakerListMembership(listId, speaker.id, wanted)
         }
         onDone()
     }

@@ -1,13 +1,18 @@
 package com.galmerom.meetupspeakers
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -19,14 +24,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * Speaker card (mockups 01/08 with the locked decisions):
- * city only when known, north badges only when true, 5 stars + green
- * meetup-count circle, no automatic-score text anywhere.
+ * Speaker card (mockups 01/08, card updated in 1.0.4):
+ * city only when known, north badges only when true, numeric rating badge
+ * under the photo, LinkedIn button above the green meetup-count circle,
+ * no outreach status tag and no automatic-score text anywhere.
  */
 @Composable
 fun SpeakerCard(
@@ -46,7 +59,11 @@ fun SpeakerCard(
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                SpeakerPhoto(speaker = speaker, size = 64.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    SpeakerPhoto(speaker = speaker, size = 64.dp)
+                    Spacer(Modifier.height(4.dp))
+                    SharonRatingBadge(rating = speaker.sharonRating)
+                }
                 Column(
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -75,7 +92,7 @@ fun SpeakerCard(
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    StarsRow(rating = speaker.sharonRating)
+                    LinkedInCardButton(linkedinUrl = speaker.linkedinUrl)
                     Spacer(Modifier.height(6.dp))
                     MeetupCountCircle(count = greenCircleCount(speaker))
                 }
@@ -95,6 +112,7 @@ fun SpeakerCard(
                 speaker = speaker,
                 highlightTerms = highlightTerms,
                 customCategoryNames = customCategoryNames,
+                showOutreachStatus = false,
             )
 
             if (matches.isNotEmpty()) {
@@ -127,6 +145,7 @@ fun SpeakerTags(
     speaker: Speaker,
     highlightTerms: List<String> = emptyList(),
     customCategoryNames: List<String> = emptyList(),
+    showOutreachStatus: Boolean = true,
 ) {
     TagFlow {
         speaker.domains.forEach { domain ->
@@ -167,26 +186,35 @@ fun SpeakerTags(
                 content = StatusColors.newThisWeek,
             )
         }
-        TagChip(
-            text = speaker.outreachStatus.hebrew,
-            container = outreachColor(speaker.outreachStatus).copy(alpha = 0.14f),
-            content = outreachColor(speaker.outreachStatus),
-        )
+        if (showOutreachStatus) {
+            TagChip(
+                text = speaker.outreachStatus.hebrew,
+                container = outreachColor(speaker.outreachStatus).copy(alpha = 0.14f),
+                content = outreachColor(speaker.outreachStatus),
+            )
+        }
     }
 }
 
-/** «✓ מעניין» on the right, «✕ לא רלוונטי» on the left (mockup 08). */
+/**
+ * «✓ מעניין» on the right, «✕ לא רלוונטי» on the left (mockup 08).
+ * [interestingActive] drives the filled style (1.0.4: also when the speaker
+ * belongs to an active custom list); the detail screen hides the
+ * irrelevant button with [showIrrelevant].
+ */
 @Composable
 fun RelevanceButtons(
     speaker: Speaker,
     onInteresting: () -> Unit,
     onIrrelevant: () -> Unit,
+    interestingActive: Boolean = speaker.relevance == Relevance.INTERESTING,
+    showIrrelevant: Boolean = true,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (speaker.relevance == Relevance.INTERESTING) {
+        if (interestingActive) {
             Button(
                 onClick = onInteresting,
                 modifier = Modifier.weight(1f),
@@ -197,16 +225,103 @@ fun RelevanceButtons(
                 Text("✓ מעניין", color = StatusColors.interesting)
             }
         }
-        if (speaker.relevance == Relevance.IRRELEVANT) {
-            Button(
-                onClick = onIrrelevant,
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = StatusColors.irrelevant),
-            ) { Text("✕ לא רלוונטי") }
-        } else {
-            OutlinedButton(onClick = onIrrelevant, modifier = Modifier.weight(1f)) {
-                Text("✕ לא רלוונטי", color = StatusColors.irrelevant)
+        if (showIrrelevant) {
+            if (speaker.relevance == Relevance.IRRELEVANT) {
+                Button(
+                    onClick = onIrrelevant,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StatusColors.irrelevant,
+                    ),
+                ) { Text("✕ לא רלוונטי") }
+            } else {
+                OutlinedButton(onClick = onIrrelevant, modifier = Modifier.weight(1f)) {
+                    Text("✕ לא רלוונטי", color = StatusColors.irrelevant)
+                }
             }
+        }
+    }
+}
+
+/** Numeric rating badge under the photo (1.0.4); «—» in gray when unrated. */
+@Composable
+fun SharonRatingBadge(rating: Int?, modifier: Modifier = Modifier) {
+    val rated = validRating(rating) != null
+    Box(
+        modifier = modifier
+            .border(
+                width = 1.dp,
+                color = if (rated) Color(0xFFE3B341) else Color(0xFFD5DCE6),
+                shape = RoundedCornerShape(50),
+            )
+            .background(
+                color = if (rated) Color(0xFFFFF1D6) else Color(0xFFEEF1F5),
+                shape = RoundedCornerShape(50),
+            )
+            .padding(horizontal = 14.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = sharonRatingBadgeText(rating),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (rated) Color(0xFF8A5A00) else Color(0xFF8A99AA),
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * LinkedIn button in the top corner of the list card (1.0.4): official blue
+ * rounded square with a white «in» logo drawn on Canvas. A blank URL renders
+ * the muted disabled state and tapping does nothing; the tap never opens
+ * the speaker detail.
+ */
+@Composable
+fun LinkedInCardButton(linkedinUrl: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val enabled = linkedinUrl.isNotBlank()
+    val background = if (enabled) Color(0xFF0A66C2) else Color(0xFFD8E1EC)
+    val logo = if (enabled) Color.White else Color(0xFF8A99AA)
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .background(background, RoundedCornerShape(12.dp))
+            .semantics { contentDescription = "LinkedIn" }
+            .clickable(enabled = enabled) { openUrl(context, linkedinUrl) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(24.dp)) {
+            val w = size.width
+            val h = size.height
+            val stroke = w * 0.17f
+            // Dot of the «i».
+            drawCircle(
+                color = logo,
+                radius = w * 0.095f,
+                center = Offset(w * 0.20f, h * 0.18f),
+            )
+            // Stem of the «i».
+            drawLine(
+                color = logo,
+                start = Offset(w * 0.20f, h * 0.40f),
+                end = Offset(w * 0.20f, h * 0.84f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            // The «n»: left stem, arch, right stem.
+            val nPath = Path().apply {
+                moveTo(w * 0.44f, h * 0.84f)
+                lineTo(w * 0.44f, h * 0.40f)
+                cubicTo(w * 0.44f, h * 0.30f, w * 0.52f, h * 0.30f, w * 0.62f, h * 0.33f)
+                cubicTo(w * 0.76f, h * 0.36f, w * 0.82f, h * 0.42f, w * 0.82f, h * 0.56f)
+                lineTo(w * 0.82f, h * 0.84f)
+            }
+            drawPath(
+                path = nPath,
+                color = logo,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
         }
     }
 }

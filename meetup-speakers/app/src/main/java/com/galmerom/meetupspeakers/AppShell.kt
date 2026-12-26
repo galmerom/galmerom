@@ -88,6 +88,7 @@ fun AppShell(
     val uiState by appState.state.collectAsState()
     var tab by remember { mutableStateOf(MainTab.SPEAKERS) }
     var showCategoryManagement by remember { mutableStateOf(false) }
+    var showListManagement by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     val speakerListState = remember { SpeakerListState() }
 
@@ -116,6 +117,10 @@ fun AppShell(
                     onManageCategories = {
                         scope.launch { drawerState.close() }
                         showCategoryManagement = true
+                    },
+                    onManageLists = {
+                        scope.launch { drawerState.close() }
+                        showListManagement = true
                     },
                 )
             }
@@ -228,6 +233,12 @@ fun AppShell(
                                             appState.showMessage("הרלוונטיות אופסה לכל המרצים.")
                                         }
                                     },
+                                    onSaveSpeakerLists = { speaker, checked, ids ->
+                                        appState.saveSpeakerLists(speaker, checked, ids)
+                                    },
+                                    onCreateList = { name ->
+                                        appState.createSpeakerList(name)
+                                    },
                                 )
                                 MainTab.COMMUNITIES -> CommunitiesScreen(
                                     uiState = uiState,
@@ -270,6 +281,19 @@ fun AppShell(
         }
     }
 
+    if (showListManagement) {
+        ListManagementDialog(
+            lists = uiState.speakerLists,
+            hiddenListIds = uiState.hiddenSpeakerListIds.toSet(),
+            onHide = { list -> appState.hideSpeakerList(list.id) },
+            onRestore = { list -> appState.restoreSpeakerList(list.id) },
+            onRename = { list, name -> appState.renameSpeakerList(list.id, name) },
+            onDelete = { list -> appState.deleteSpeakerList(list.id) },
+            onAdd = { name -> appState.createSpeakerList(name) },
+            onDismiss = { showListManagement = false },
+        )
+    }
+
     if (showCategoryManagement) {
         CategoryManagementDialog(
             builtInDomains = uiState.taxonomy.domains.ifEmpty { Domains.ALL },
@@ -297,6 +321,7 @@ private fun SideMenuContent(
     onFontSize: (FontSizeLevel) -> Unit,
     metaState: MetaState,
     onManageCategories: () -> Unit,
+    onManageLists: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -362,6 +387,15 @@ private fun SideMenuContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { onManageCategories() }
+                .padding(vertical = 8.dp),
+        )
+        Text(
+            "ניהול רשימות",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onManageLists() }
                 .padding(vertical = 8.dp),
         )
         Spacer(Modifier.height(16.dp))
