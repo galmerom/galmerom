@@ -1,0 +1,15 @@
+*.iml
+.gradle/
+build/
+local.properties
+.idea/
+*.jks
+*.keystore
+captures/
+.DS_Store
+keystore.properties
+app/keystore.properties
+google-services.json
+app/google-services.json
+*.bak
+__pycache__/

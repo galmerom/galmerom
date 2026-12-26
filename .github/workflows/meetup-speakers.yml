@@ -1,0 +1,175 @@
+name: Meetup Speakers
+
+on:
+  push:
+    paths:
+      - "meetup-speakers/**"
+      - ".github/workflows/meetup-speakers.yml"
+  pull_request:
+    paths:
+      - "meetup-speakers/**"
+      - ".github/workflows/meetup-speakers.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.event_name == 'push' && 'meetup-speakers-latest-release' || format('meetup-speakers-pr-{0}', github.ref) }}
+  cancel-in-progress: false
+
+jobs:
+  assemble-debug:
+    name: Test and assemble debug APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: meetup-speakers
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Stable signing key
+        working-directory: .
+        run: |
+          set -euo pipefail
+          dest_key="meetup-speakers/app/bot-bekalut-debug.keystore"
+          dest_props="meetup-speakers/app/keystore.properties"
+          if [[ -f "$dest_key" && -f "$dest_props" ]]; then
+            exit 0
+          fi
+          git fetch --depth=1 origin main || true
+          git show origin/main:bot-bekalut/app/bot-bekalut-debug.keystore > "$dest_key"
+          git show origin/main:bot-bekalut/app/keystore.properties > "$dest_props"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Unit tests and debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace --no-daemon
+
+      - name: Verify APK signing certificate
+        working-directory: .
+        env:
+          KS_PROPS: meetup-speakers/app/keystore.properties
+          APK_PATH: meetup-speakers/app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          python3 - <<'PY'
+          import glob, os, re, shutil, subprocess, sys
+
+          def fail(msg):
+              print("::error::APK signing check failed: " + msg)
+              sys.exit(1)
+
+          def norm(fp):
+              return fp.replace(":", "").strip().lower()
+
+          props_path = os.environ.get("KS_PROPS", "")
+          apk = os.environ.get("APK_PATH", "")
+          ks_direct = os.environ.get("KS_FILE", "")
+
+          if not os.path.isfile(apk):
+              fail("APK not found at " + apk)
+
+          props = {}
+          if props_path:
+              if not os.path.isfile(props_path):
+                  fail("keystore.properties is missing at " + props_path)
+              with open(props_path, encoding="utf-8") as f:
+                  for line in f:
+                      line = line.strip()
+                      if not line or line.startswith(("#", "!")) or "=" not in line:
+                          continue
+                      k, v = line.split("=", 1)
+                      props[k.strip()] = v.strip()
+              store = props.get("storeFile", "")
+              if not store:
+                  fail("keystore.properties does not define storeFile")
+              ks = store if os.path.isabs(store) else os.path.join(os.path.dirname(os.path.abspath(props_path)), store)
+              alias = props.get("keyAlias", "")
+              store_type = props.get("storeType", "")
+              os.environ["KS_VERIFY_STOREPASS"] = props.get("storePassword", "")
+          else:
+              ks = ks_direct
+              alias = os.environ.get("KEY_ALIAS", "")
+              store_type = ""
+
+          if not ks or not os.path.isfile(ks) or os.path.getsize(ks) == 0:
+              fail("stable keystore file is missing" + (" at " + ks if ks else ""))
+
+          cmd = ["keytool", "-list", "-v", "-keystore", ks, "-storepass:env", "KS_VERIFY_STOREPASS"]
+          if store_type:
+              cmd += ["-storetype", store_type]
+          if alias:
+              cmd += ["-alias", alias]
+          r = subprocess.run(cmd, capture_output=True, text=True)
+          m = re.search(r"SHA256:\s*([0-9A-Fa-f:]{64,95})", r.stdout)
+          if r.returncode != 0 or not m:
+              fail("could not read the SHA-256 certificate fingerprint from the stable keystore")
+          expected = norm(m.group(1))
+
+          actual = None
+          source = "keytool -printcert -jarfile"
+          kt = subprocess.run(["keytool", "-printcert", "-jarfile", apk], capture_output=True, text=True)
+          m2 = re.search(r"SHA256:\s*([0-9A-Fa-f:]{64,95})", kt.stdout)
+          if m2:
+              actual = norm(m2.group(1))
+          else:
+              # These APKs are signed with APK Signature Scheme v2 only, which keytool -printcert -jarfile cannot read.
+              apksigner = shutil.which("apksigner")
+              if not apksigner:
+                  sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or ""
+                  found = sorted(glob.glob(os.path.join(sdk, "build-tools", "*", "apksigner")))
+                  apksigner = found[-1] if found else None
+              if not apksigner:
+                  fail("could not read the APK certificate (no v1 JAR signature, and apksigner is unavailable)")
+              ar = subprocess.run([apksigner, "verify", "--print-certs", apk], capture_output=True, text=True)
+              m3 = re.search(r"certificate SHA-256 digest:\s*([0-9A-Fa-f]{64})", ar.stdout)
+              if not m3:
+                  fail("could not read the APK signing certificate SHA-256")
+              actual = norm(m3.group(1))
+              source = "apksigner"
+
+          if actual != expected:
+              fail("APK certificate SHA-256 " + actual + " does not match the stable keystore SHA-256 " + expected + ". Not publishing.")
+          print("APK signing certificate matches the stable keystore (SHA-256 " + expected + ", read via " + source + ").")
+          PY
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: meetup-speakers-debug-apk
+          path: meetup-speakers/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: meetup-speakers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "${RUNNER_TEMP}/meetup-speakers.apk"
+          NOTES="Debug APK from ${GITHUB_SHA}."
+          if gh release view meetup-speakers-latest >/dev/null 2>&1; then
+            gh release upload meetup-speakers-latest "${RUNNER_TEMP}/meetup-speakers.apk" --clobber
+            gh release edit meetup-speakers-latest \
+              --prerelease \
+              --title "מרצים למיטאפים latest debug" \
+              --notes "${NOTES}"
+          else
+            gh api --method DELETE "repos/${GH_REPO}/git/refs/tags/meetup-speakers-latest" >/dev/null 2>&1 || true
+            gh release create meetup-speakers-latest "${RUNNER_TEMP}/meetup-speakers.apk" \
+              --prerelease \
+              --target "${GITHUB_SHA}" \
+              --title "מרצים למיטאפים latest debug" \
+              --notes "${NOTES}"
+          fi

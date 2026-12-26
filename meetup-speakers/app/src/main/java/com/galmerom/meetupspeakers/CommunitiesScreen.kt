@@ -1,0 +1,441 @@
+package com.galmerom.meetupspeakers
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** «מעניינים / לא רלוונטיים» (mockup 07). */
+@Composable
+fun RelevanceScreen(
+    uiState: AppUiState,
+    onOpenMenu: () -> Unit,
+    onOpenSpeaker: (String) -> Unit,
+    onSetRelevance: (String, Relevance) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var tab by remember { mutableStateOf(Relevance.INTERESTING) }
+    var search by remember { mutableStateOf("") }
+
+    val visible = uiState.visibleSpeakers
+    val interesting = visible.filter { it.relevance == Relevance.INTERESTING }
+    val irrelevant = visible.filter { it.relevance == Relevance.IRRELEVANT }
+    val current = searchInList(
+        sortSpeakers(
+            if (tab == Relevance.INTERESTING) interesting else irrelevant,
+            SpeakerSort.SHARON_RATING,
+        ),
+        search,
+    )
+
+    Column(modifier = modifier.fillMaxSize()) {
+        AppTopBar(title = "מעניינים / לא רלוונטיים", onOpenMenu = onOpenMenu)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = tab == Relevance.INTERESTING,
+                onClick = { tab = Relevance.INTERESTING },
+                label = { Text("מעניינים (" + interesting.size + ")") },
+            )
+            FilterChip(
+                selected = tab == Relevance.IRRELEVANT,
+                onClick = { tab = Relevance.IRRELEVANT },
+                label = { Text("לא רלוונטיים (" + irrelevant.size + ")") },
+            )
+        }
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            placeholder = { Text("חיפוש ברשימה הזו") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        if (current.isEmpty()) {
+            EmptyMessage(
+                if (tab == Relevance.INTERESTING) {
+                    "אין מרצים מעניינים ברשימה הזו"
+                } else {
+                    "אין מרצים לא רלוונטיים ברשימה הזו"
+                },
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(current, key = { it.id }) { speaker ->
+                    SpeakerCard(
+                        speaker = speaker,
+                        onOpen = { onOpenSpeaker(speaker.id) },
+                        bottomContent = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onOpenSpeaker(speaker.id) },
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("פתיחת כרטיס") }
+                                OutlinedButton(
+                                    onClick = {
+                                        onSetRelevance(
+                                            speaker.id,
+                                            if (tab == Relevance.INTERESTING) {
+                                                Relevance.IRRELEVANT
+                                            } else {
+                                                Relevance.INTERESTING
+                                            },
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        if (tab == Relevance.INTERESTING) {
+                                            "העברה ללא רלוונטיים"
+                                        } else {
+                                            "העברה למעניינים"
+                                        },
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onSetRelevance(speaker.id, Relevance.NONE) },
+                                ) { Text("הסרה") }
+                            }
+                        },
+                    )
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+/** «קהילות» (mockup 05). */
+@Composable
+fun CommunitiesScreen(
+    uiState: AppUiState,
+    onOpenMenu: () -> Unit,
+    onOpenCommunity: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var filters by remember { mutableStateOf(CommunityFilters()) }
+    val results = remember(uiState.communities, filters) {
+        filterCommunities(uiState.communities, filters)
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        AppTopBar(
+            title = "קהילות (" + uiState.communities.size + ")",
+            onOpenMenu = onOpenMenu,
+        )
+        OutlinedTextField(
+            value = filters.search,
+            onValueChange = { filters = filters.copy(search = it) },
+            placeholder = { Text("חיפוש קהילה, עיר או נושא") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val regionOptions = listOf("הכל") + CommunityFilters.REGIONS
+            CompactDropdown(
+                label = "אזור",
+                valueText = filters.region ?: "הכל",
+                options = regionOptions,
+                onSelect = { index ->
+                    filters = filters.copy(region = if (index == 0) null else regionOptions[index])
+                },
+            )
+            val topicOptions = listOf("הכל") + Domains.ALL
+            CompactDropdown(
+                label = "נושא",
+                valueText = filters.topic ?: "הכל",
+                options = topicOptions,
+                onSelect = { index ->
+                    filters = filters.copy(topic = if (index == 0) null else topicOptions[index])
+                },
+            )
+            val sourceOptions = listOf("הכל") + CommunityFilters.SOURCES
+            CompactDropdown(
+                label = "מקור",
+                valueText = filters.source ?: "הכל",
+                options = sourceOptions,
+                onSelect = { index ->
+                    filters = filters.copy(source = if (index == 0) null else sourceOptions[index])
+                },
+            )
+            CompactDropdown(
+                label = "⇅ מיון",
+                valueText = filters.sort.hebrew,
+                options = CommunitySort.entries.map { it.hebrew },
+                onSelect = { index -> filters = filters.copy(sort = CommunitySort.entries[index]) },
+            )
+        }
+        if (results.isEmpty()) {
+            EmptyMessage(
+                if (uiState.status.kind == RepoStatusKind.LOADING) {
+                    "טוען קהילות…"
+                } else {
+                    "אין קהילות שמתאימות לסינון"
+                },
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(results, key = { it.id }) { community ->
+                    CommunityCard(
+                        community = community,
+                        onOpen = { onOpenCommunity(community.id) },
+                    )
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommunityCard(community: Community, onOpen: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onOpen() },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            InitialsCircle(name = community.name, size = 56.dp)
+            Column(
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = bidi(community.name),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (community.locationText.isNotBlank()) {
+                    Text(
+                        text = community.locationText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TagFlow {
+                    community.topics.forEach { topic ->
+                        TagChip(
+                            text = topic,
+                            container = MaterialTheme.colorScheme.primaryContainer,
+                            content = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                    if (community.source.isNotBlank()) {
+                        TagChip(
+                            text = community.source,
+                            container = Color(0xFFE3F2FD),
+                            content = Color(0xFF1565C0),
+                        )
+                    }
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(StatusColors.meetupCountCircle)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = community.eventsCount.toString(),
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                    )
+                }
+                Text("אירועים", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+/** Meetups of one community (mockup 06). */
+@Composable
+fun CommunityEventsScreen(
+    community: Community,
+    uiState: AppUiState,
+    appState: AppState,
+    onOpenMenu: () -> Unit,
+    onBack: () -> Unit,
+    onOpenSpeaker: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    LaunchedEffect(community.id) { appState.loadEvents(community.id) }
+    val events = uiState.eventsByCommunity[community.id]
+    val speakersById = remember(uiState.speakers) { uiState.speakersById }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        AppTopBar(
+            title = "מיטאפים של הקהילה",
+            onOpenMenu = onOpenMenu,
+            action = {
+                OutlinedButton(onClick = onBack) { Text("חזרה ›") }
+            },
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                InitialsCircle(name = community.name, size = 56.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = bidi(community.name),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (community.locationText.isNotBlank()) {
+                        Text(
+                            text = community.locationText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = community.eventsCount.toString() + " אירועים בשנתיים האחרונות",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            if (community.url.isNotBlank()) {
+                Button(onClick = { openUrl(context, community.url) }) {
+                    Text("דף הקהילה")
+                }
+            }
+            when {
+                events == null -> EmptyMessage("טוען מיטאפים…")
+                events.isEmpty() -> EmptyMessage("אין מיטאפים רשומים לקהילה הזו")
+                else -> events.forEach { event ->
+                    EventCard(
+                        event = event,
+                        speakers = eventSpeakers(event, speakersById, uiState.blocklist),
+                        onOpenSpeaker = onOpenSpeaker,
+                    )
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun EventCard(
+    event: CommunityEvent,
+    speakers: List<Speaker>,
+    onOpenSpeaker: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (event.title.isNotBlank()) {
+                Text(
+                    text = event.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            val meta = listOf(formatDateDisplay(event.date), event.city)
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (speakers.isEmpty()) {
+                Text(
+                    text = "לא זוהו מרצים באירוע",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                TagFlow {
+                    speakers.forEach { speaker ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onOpenSpeaker(speaker.id) },
+                            label = { Text(bidi(speaker.name)) },
+                        )
+                    }
+                }
+            }
+            if (event.url.isNotBlank()) {
+                OutlinedButton(onClick = { openUrl(context, event.url) }) {
+                    Text("דף האירוע")
+                }
+            }
+        }
+    }
+}
