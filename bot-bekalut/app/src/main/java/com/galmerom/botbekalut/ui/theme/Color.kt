@@ -32,6 +32,9 @@ val WarmSoft = Color(0xFFF6E8E4)
 val WarmBackground = Color(0xFFF8F3EF)
 val WarmSurface = Color(0xFFFFFFFF)
 
+/** Glossary terms: deep green in every theme, never the theme primary. */
+val GlossaryGreen = Color(0xFF1B7A43)
+
 val ErrorRed = Color(0xFF9A3B32)
 val ErrorSoft = Color(0xFFF8E6E3)
 

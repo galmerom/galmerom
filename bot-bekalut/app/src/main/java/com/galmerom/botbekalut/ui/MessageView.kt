@@ -759,10 +759,14 @@ private fun InlineText(
             }
         }.getOrElse { AnnotatedString(inlinesToPlain(inlines)) }
     }
+    var textLayout by remember(annotated) {
+        mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null)
+    }
     Text(
         annotated,
         style = style.copy(textDirection = textDirection, textAlign = TextAlign.Start),
-        modifier = modifier,
+        modifier = modifier.glossaryWavyUnderline(annotated, textLayout),
+        onTextLayout = { textLayout = it },
     )
     glossary?.let { term ->
         GlossaryDialog(
@@ -849,23 +853,16 @@ private fun AnnotatedString.Builder.appendInlines(
             is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
             is Inline.CopyInline -> append(inline.text)
             is Inline.Glossary -> {
-                // Only the term is shown, underlined in the theme color so it reads as
-                // tappable; tapping opens the definition popup and nothing else (no
-                // link, no item selection). Compose SpanStyle has no dashed/dotted
-                // underline, so a plain underline is the closest available mark.
-                withLink(
-                    LinkAnnotation.Clickable(
-                        tag = "glossary",
-                        styles = TextLinkStyles(
-                            style = SpanStyle(
-                                color = linkColor,
-                                textDecoration = TextDecoration.Underline,
-                            ),
-                        ),
-                        linkInteractionListener = { onGlossary(inline) },
-                    ),
-                ) {
+                // Only the term is shown, in deep green with a smooth rounded
+                // wavy underline drawn by glossaryWavyUnderline (ui/
+                // GlossaryUnderline.kt), so it does not look like a link;
+                // tapping opens the definition popup and nothing else (no
+                // link, no item selection). The string annotation marks the
+                // term range for the wave.
+                withLink(glossaryLinkAnnotation { onGlossary(inline) }) {
+                    val mark = pushGlossaryTermAnnotation()
                     appendInlines(inline.term, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary)
+                    pop(mark)
                 }
             }
             is Inline.Link -> {

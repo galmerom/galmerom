@@ -248,9 +248,13 @@ private fun TableCell(
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             contentAlignment = Alignment.TopStart,
         ) {
+            var textLayout by remember(annotated) {
+                mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null)
+            }
             Text(
                 annotated,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().glossaryWavyUnderline(annotated, textLayout),
+                onTextLayout = { textLayout = it },
                 style = style.copy(
                     textDirection = textDirection,
                     textAlign = if (numeric && !header) TextAlign.End else TextAlign.Start,
@@ -313,19 +317,13 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
             }
             is Inline.Badge -> appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, onGlossary)
             is Inline.Glossary -> {
-                withLink(
-                    LinkAnnotation.Clickable(
-                        tag = "glossary",
-                        styles = TextLinkStyles(
-                            style = SpanStyle(
-                                color = linkColor,
-                                textDecoration = TextDecoration.Underline,
-                            ),
-                        ),
-                        linkInteractionListener = { onGlossary(inline) },
-                    ),
-                ) {
+                // Deep green with a smooth rounded wavy underline (ui/
+                // GlossaryUnderline.kt), like in messages; tapping still
+                // opens the definition popup.
+                withLink(glossaryLinkAnnotation { onGlossary(inline) }) {
+                    val mark = pushGlossaryTermAnnotation()
                     appendInlinesForTable(inline.term, linkColor, context, isolateEmbeddedLtr, onGlossary)
+                    pop(mark)
                 }
             }
             is Inline.ProgressInline -> append(inline.label)
