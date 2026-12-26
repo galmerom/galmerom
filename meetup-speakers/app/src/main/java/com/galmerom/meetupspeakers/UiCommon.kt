@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -81,16 +83,53 @@ fun AppTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OutlinedButton(onClick = onOpenMenu) { Text("≡", fontSize = 20.sp) }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-        )
+        // Title wraps only between words (maxLines = 2). If the longest word
+        // alone is wider than the space left, shrink the title font so the
+        // word fits whole instead of breaking mid-word (1.0.5).
+        BoxWithConstraints(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
+            val titleStyle = MaterialTheme.typography.titleLarge
+            val baseFontSizeSp = titleStyle.fontSize.value
+            val textMeasurer = rememberTextMeasurer()
+            val longestWord = title.split(Regex("\\s+")).maxByOrNull { it.length } ?: title
+            val longestWordWidthPx = textMeasurer.measure(
+                text = longestWord,
+                style = titleStyle.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                softWrap = false,
+            ).size.width
+            val fittedFontSizeSp = topBarTitleFontSizeSp(
+                baseFontSizeSp = baseFontSizeSp,
+                longestWordWidthPx = longestWordWidthPx,
+                availableWidthPx = constraints.maxWidth,
+            )
+            Text(
+                text = title,
+                style = titleStyle,
+                fontSize = fittedFontSizeSp.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Box(contentAlignment = Alignment.Center) { action() }
     }
 }
+
+/**
+ * Title font size for [AppTopBar]: the base size when the longest word fits
+ * the available width, otherwise scaled down proportionally (never below
+ * 12sp) so the word is not split in the middle.
+ */
+fun topBarTitleFontSizeSp(baseFontSizeSp: Float, longestWordWidthPx: Int, availableWidthPx: Int): Float {
+    if (longestWordWidthPx <= 0 || availableWidthPx <= 0) return baseFontSizeSp
+    if (longestWordWidthPx <= availableWidthPx) return baseFontSizeSp
+    val scaled = baseFontSizeSp * availableWidthPx.toFloat() / longestWordWidthPx.toFloat()
+    return scaled.coerceAtLeast(12f)
+}
+
+/** Meetup-count font size: 18sp, smaller from 100 so 3 digits fit the circle. */
+fun meetupCountFontSizeSp(count: Int): Float = if (count >= 100) 14f else 18f
 
 /** Compact dropdown (never a wall of buttons when there are many choices). */
 @Composable
@@ -250,7 +289,10 @@ fun MeetupCountCircle(count: Int, modifier: Modifier = Modifier, size: Dp = 44.d
             text = count.toString(),
             color = Color.White,
             fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
+            fontSize = meetupCountFontSizeSp(count).sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
         )
     }
     if (showTooltip) {

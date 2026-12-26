@@ -47,6 +47,9 @@ enum class FontSizeLevel(val storedValue: String, val hebrew: String, val scale:
     }
 }
 
+/** App text scale. The Android system font scale is intentionally ignored. */
+fun effectiveFontScale(fontSize: FontSizeLevel): Float = FontSizeLevel.clampScale(fontSize.scale)
+
 /** Status and badge colors stay constant across all five themes (QA-21). */
 object StatusColors {
     val outreachNotContacted = Color(0xFF5A6B84)
@@ -105,7 +108,7 @@ fun AppTheme(
     // Font size can only enlarge (scale >= 1.0 by construction in FontSizeLevel).
     val scaledDensity = Density(
         density = baseDensity.density,
-        fontScale = baseDensity.fontScale * FontSizeLevel.clampScale(fontSize.scale),
+        fontScale = effectiveFontScale(fontSize),
     )
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
         MaterialTheme(colorScheme = colorSchemeFor(theme), content = content)

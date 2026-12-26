@@ -15,7 +15,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt() // first release = 1
-        versionName = "1.0.4"
+        versionName = "1.0.5"
     }
 
     val ksPropsFile = file("keystore.properties")

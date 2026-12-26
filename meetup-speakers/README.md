@@ -1,4 +1,4 @@
-# מרצים למיטאפים (meetup-speakers) v1.0.4
+# מרצים למיטאפים (meetup-speakers) v1.0.5
 
 Android app (Kotlin, Jetpack Compose, Material 3, Hebrew RTL) for finding
 meetup speakers: speaker list with domain/subcategory/residence/talk-location/
@@ -15,9 +15,12 @@ LinkedIn at the top and at most 5 past talks,
 quick add from a LinkedIn link (including ACTION_SEND sharing), multiple
 named lists next to the default «מעניינים» list and «לא רלוונטיים»,
 communities and their
-meetups, and a right-side menu with five light themes and four font sizes.
+meetups, and a right-side menu with five light themes and four font sizes. Text size
+follows only the in-app font-size setting in the right-side drawer; the
+Android system font scale is ignored, so two phones with the same in-app
+setting render the same text size.
 
-Package: `com.galmerom.meetupspeakers`, versionName `1.0.4`.
+Package: `com.galmerom.meetupspeakers`, versionName `1.0.5`.
 
 ## Data
 
