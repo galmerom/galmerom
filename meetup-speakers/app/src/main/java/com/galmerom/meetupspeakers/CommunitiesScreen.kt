@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -42,6 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** «רשימות»: default «מעניינים», custom named lists, «לא רלוונטיים». */
 @Composable
@@ -88,12 +92,49 @@ fun RelevanceScreen(
             speakersInNamedList(activeList, uiState.speakers, uiState.blocklist)
         else -> sortSpeakers(interesting, SpeakerSort.SHARON_RATING)
     }
-    val current = searchInList(
-        activeSpeakers,
-        search,
-        uiState.synonymGroups,
-        uiState.customCategories,
-    )
+    // Search index (1.0.6): rebuilt in the background only when the
+    // speakers, the blocklist or the custom categories change.
+    var searchIndex by remember { mutableStateOf<SpeakerSearchIndex?>(null) }
+    LaunchedEffect(uiState.speakers, uiState.blocklist, uiState.customCategories) {
+        searchIndex = withContext(Dispatchers.Default) {
+            buildSpeakerSearchIndex(
+                uiState.speakers,
+                uiState.blocklist,
+                uiState.customCategories,
+            )
+        }
+    }
+    // The text field stays immediate; the query is debounced by 250 ms
+    // and runs off the main thread, keeping the previous results while it
+    // runs. Switching tab or list syncs the applied search at once.
+    var appliedSearch by remember { mutableStateOf(search) }
+    LaunchedEffect(search) {
+        delay(250)
+        appliedSearch = search
+    }
+    var current by remember { mutableStateOf<List<Speaker>?>(null) }
+    var queryGeneration by remember { mutableStateOf(0) }
+    val index = searchIndex
+    LaunchedEffect(
+        index, activeSpeakers, appliedSearch,
+        uiState.synonymGroups, uiState.customCategories,
+    ) {
+        if (index == null) return@LaunchedEffect
+        val generation = ++queryGeneration
+        val newCurrent = withContext(Dispatchers.Default) {
+            searchInList(
+                index,
+                activeSpeakers,
+                appliedSearch,
+                uiState.synonymGroups,
+                uiState.customCategories,
+            )
+        }
+        if (generation == queryGeneration) {
+            current = newCurrent
+        }
+    }
+    val shownSpeakers = current ?: emptyList()
     val listOptions = listOf("מעניינים (" + interesting.size + ")") +
         activeLists.map { list ->
             list.name + " (" +
@@ -113,7 +154,7 @@ fun RelevanceScreen(
         ) {
             FilterChip(
                 selected = tab == Relevance.INTERESTING,
-                onClick = { tab = Relevance.INTERESTING },
+                onClick = { tab = Relevance.INTERESTING; appliedSearch = search },
                 label = {
                     Text(
                         "רשימות",
@@ -124,7 +165,7 @@ fun RelevanceScreen(
             )
             FilterChip(
                 selected = tab == Relevance.IRRELEVANT,
-                onClick = { tab = Relevance.IRRELEVANT },
+                onClick = { tab = Relevance.IRRELEVANT; appliedSearch = search },
                 label = {
                     Text(
                         "לא רלוונטיים (" + irrelevant.size + ")",
@@ -153,6 +194,7 @@ fun RelevanceScreen(
                         } else {
                             activeLists[index - 1].id
                         }
+                        appliedSearch = search
                     },
                 )
                 OutlinedButton(onClick = { showCreateDialog = true }) {
@@ -194,7 +236,14 @@ fun RelevanceScreen(
             maxLines = 1,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         )
-        if (current.isEmpty()) {
+        if (current == null) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator()
+            }
+        } else if (shownSpeakers.isEmpty()) {
             EmptyMessage(
                 if (tab == Relevance.IRRELEVANT) {
                     "אין מרצים לא רלוונטיים ברשימה הזו"
@@ -207,7 +256,7 @@ fun RelevanceScreen(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(current, key = { it.id }) { speaker ->
+                items(shownSpeakers, key = { it.id }) { speaker ->
                     SpeakerCard(
                         speaker = speaker,
                         customCategoryNames = customCategoryNamesFor(

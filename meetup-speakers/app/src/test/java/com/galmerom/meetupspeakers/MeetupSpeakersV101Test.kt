@@ -280,16 +280,26 @@ class MeetupSpeakersV101Test {
     fun scrollToTopOnQueryChangeSource() {
         val list = mainSource("SpeakerListScreen.kt")
         assertTrue(list.contains("scrollToItem(0)"))
-        assertTrue(list.contains("LaunchedEffect(listState.sort, filters, keywordState)"))
+        // 1.0.6: the query runs debounced (250 ms) and in the background, so the
+        // scroll-to-top moved into the query effect and runs when the new
+        // results are applied, keyed by the applied (debounced) keyword state.
+        assertTrue(list.contains("delay(250)"))
+        val queryEffect = list.indexOf("index, filters, listState.sort, appliedKeywordState,")
+        assertTrue("query effect keyed by filters, sort and applied keyword", queryEffect >= 0)
+        val scrollCall = list.indexOf("listState.listState.scrollToItem(0)")
+        assertTrue("scroll-to-top runs inside the query effect", scrollCall > queryEffect)
+        val staleGuard = list.indexOf("if (generation != queryGeneration) return@LaunchedEffect")
+        assertTrue("stale results are dropped before scrolling", staleGuard in (queryEffect + 1) until scrollCall)
         // Remembered values live in SpeakerListState, outside composition, so
         // re-entering the screen does not scroll; empty results are guarded.
         assertTrue(list.contains("var rememberedSort: SpeakerSort? = null"))
         assertTrue(list.contains("var rememberedFilters: SpeakerFilters? = null"))
         assertTrue(list.contains("var rememberedKeywordState: KeywordState? = null"))
+        assertTrue(list.contains("listState.rememberedSort != null &&"))
         assertTrue(list.contains("listState.rememberedSort != listState.sort"))
         assertTrue(list.contains("listState.rememberedFilters != filters"))
-        assertTrue(list.contains("listState.rememberedKeywordState != keywordState"))
-        assertTrue(list.contains("if (changed && results.isNotEmpty())"))
+        assertTrue(list.contains("listState.rememberedKeywordState != appliedKeywordState"))
+        assertTrue(list.contains("if (changed && newResults.isNotEmpty())"))
     }
 
     // ------------------------------------------------------------ version/signing
@@ -297,7 +307,7 @@ class MeetupSpeakersV101Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.5\""))
+        assertTrue(gradle.contains("versionName = \"1.0.6\""))
         assertFalse(gradle.contains("versionName = \"1.0.2\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
@@ -305,7 +315,7 @@ class MeetupSpeakersV101Test {
         assertTrue(gradle.contains("signingConfigs"))
 
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.5"))
+        assertTrue(readme.contains("1.0.6"))
         assertFalse(readme.contains("1.0.1"))
     }
 

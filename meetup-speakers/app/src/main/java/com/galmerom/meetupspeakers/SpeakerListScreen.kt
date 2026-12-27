@@ -25,7 +25,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** List UI state kept in the shell, so returning from a card does not reset or jump. */
 class SpeakerListState {
@@ -51,6 +52,19 @@ class SpeakerListState {
     var rememberedSort: SpeakerSort? = null
     var rememberedFilters: SpeakerFilters? = null
     var rememberedKeywordState: KeywordState? = null
+
+    /**
+     * Last query results, kept outside composition so returning from a
+     * speaker card shows them at once and a background query never causes
+     * a blank flash. Null until the first query finishes.
+     */
+    var results by mutableStateOf<List<SpeakerSearchResult>?>(null)
+
+    /** Cached search index and the exact inputs it was built from. */
+    var cachedSearchIndex: SpeakerSearchIndex? = null
+    var cachedIndexSpeakers: List<Speaker>? = null
+    var cachedIndexBlocklist: Blocklist? = null
+    var cachedIndexCategories: List<CustomCategory>? = null
 }
 
 /**
@@ -71,24 +85,102 @@ fun SpeakerListScreen(
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
     var listsDialogSpeakerId by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
     val filters = listState.filters
     val keywordState = listState.keywordState
 
-    val results = remember(
-        uiState.speakers, uiState.blocklist, filters, keywordState,
-        uiState.synonymGroups, listState.sort, uiState.customCategories,
-    ) {
-        applySpeakerQuery(
-            speakers = uiState.speakers,
-            blocklist = uiState.blocklist,
-            filters = filters,
-            keywordState = keywordState,
-            synonymGroups = uiState.synonymGroups,
-            sort = listState.sort,
-            customCategories = uiState.customCategories,
+    // Search index (1.0.6): rebuilt in the background only when the
+    // speakers, the blocklist or the custom categories change.
+    var searchIndex by remember {
+        mutableStateOf(
+            if (listState.cachedIndexSpeakers === uiState.speakers &&
+                listState.cachedIndexBlocklist === uiState.blocklist &&
+                listState.cachedIndexCategories === uiState.customCategories
+            ) {
+                listState.cachedSearchIndex
+            } else {
+                null
+            },
         )
     }
+    LaunchedEffect(uiState.speakers, uiState.blocklist, uiState.customCategories) {
+        if (listState.cachedIndexSpeakers === uiState.speakers &&
+            listState.cachedIndexBlocklist === uiState.blocklist &&
+            listState.cachedIndexCategories === uiState.customCategories &&
+            listState.cachedSearchIndex != null
+        ) {
+            searchIndex = listState.cachedSearchIndex
+            return@LaunchedEffect
+        }
+        val built = withContext(Dispatchers.Default) {
+            buildSpeakerSearchIndex(
+                uiState.speakers,
+                uiState.blocklist,
+                uiState.customCategories,
+            )
+        }
+        listState.cachedSearchIndex = built
+        listState.cachedIndexSpeakers = uiState.speakers
+        listState.cachedIndexBlocklist = uiState.blocklist
+        listState.cachedIndexCategories = uiState.customCategories
+        searchIndex = built
+    }
+
+    // The text field is bound directly to keywordState.text, so typing is
+    // immediate; the query uses the debounced state below. Immediate
+    // actions (filters, sort, mode toggle, chip removal, «נקה»,
+    // «איפוס מסננים») sync the applied state at once, with the text
+    // currently in the field, so they never wait 250 ms.
+    var appliedKeywordState by remember { mutableStateOf(listState.keywordState) }
+    var queryGeneration by remember { mutableStateOf(0) }
+    // Immediate changes (dropdown filters, sort, ANY/ALL toggle) apply the
+    // text currently in the field at once, with no debounce delay. The
+    // generation bump invalidates any query started with the older state.
+    LaunchedEffect(filters, listState.sort, keywordState.mode) {
+        queryGeneration++
+        appliedKeywordState = listState.keywordState
+    }
+    LaunchedEffect(keywordState.text) {
+        delay(250)
+        appliedKeywordState = appliedKeywordState.copy(text = keywordState.text)
+    }
+
+    // Run the query off the main thread. A newer query cancels the older
+    // LaunchedEffect, and the generation check makes sure an older result
+    // can never overwrite a newer one. Previous results stay on screen
+    // while the query runs.
+    val index = searchIndex
+    LaunchedEffect(
+        index, filters, listState.sort, appliedKeywordState,
+        uiState.synonymGroups,
+    ) {
+        if (index == null) return@LaunchedEffect
+        val generation = ++queryGeneration
+        val newResults = withContext(Dispatchers.Default) {
+            applySpeakerQuery(
+                index = index,
+                filters = filters,
+                keywordState = appliedKeywordState,
+                synonymGroups = uiState.synonymGroups,
+                sort = listState.sort,
+            )
+        }
+        if (generation != queryGeneration) return@LaunchedEffect
+        listState.results = newResults
+        // Scroll back to the top only when the sort, the filters or the
+        // applied keyword search actually changed compared with the
+        // remembered values, so re-entering this screen does not scroll.
+        val changed = listState.rememberedSort != null &&
+            (listState.rememberedSort != listState.sort ||
+                listState.rememberedFilters != filters ||
+                listState.rememberedKeywordState != appliedKeywordState)
+        listState.rememberedSort = listState.sort
+        listState.rememberedFilters = filters
+        listState.rememberedKeywordState = appliedKeywordState
+        if (changed && newResults.isNotEmpty()) {
+            listState.listState.scrollToItem(0)
+        }
+    }
+    val results = listState.results ?: emptyList()
     val subcategoryOptions = remember(
         uiState.taxonomy, filters.domain, filters.customCategoryId, uiState.speakers,
     ) {
@@ -122,23 +214,6 @@ fun SpeakerListScreen(
         )
         if (corrected != listState.filters) {
             listState.filters = corrected
-        }
-    }
-
-    // Scroll back to the top when the sort, the filters or the keyword search
-    // changes, so the first speaker of the new result is at the top. The
-    // remembered values live in SpeakerListState (outside composition), so
-    // simply re-entering this screen does not scroll.
-    LaunchedEffect(listState.sort, filters, keywordState) {
-        val changed = listState.rememberedSort != null &&
-            (listState.rememberedSort != listState.sort ||
-                listState.rememberedFilters != filters ||
-                listState.rememberedKeywordState != keywordState)
-        listState.rememberedSort = listState.sort
-        listState.rememberedFilters = filters
-        listState.rememberedKeywordState = keywordState
-        if (changed && results.isNotEmpty()) {
-            listState.listState.scrollToItem(0)
         }
     }
 
@@ -264,6 +339,7 @@ fun SpeakerListScreen(
                             selected = true,
                             onClick = {
                                 listState.keywordState = keywordState.remove(keyword)
+                                appliedKeywordState = listState.keywordState
                             },
                             label = { Text(keyword + " ×") },
                         )
@@ -290,7 +366,10 @@ fun SpeakerListScreen(
                         label = { Text(KeywordMode.ALL.hebrew) },
                     )
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { listState.keywordState = keywordState.clear() }) {
+                    TextButton(onClick = {
+                        listState.keywordState = keywordState.clear()
+                        appliedKeywordState = listState.keywordState
+                    }) {
                         Text("נקה")
                     }
                 }
@@ -323,11 +402,7 @@ fun SpeakerListScreen(
                     onClick = {
                         listState.filters = SpeakerFilters()
                         listState.keywordState = KeywordState()
-                        scope.launch {
-                            if (results.isNotEmpty()) {
-                                listState.listState.scrollToItem(0)
-                            }
-                        }
+                        appliedKeywordState = listState.keywordState
                     },
                 ) {
                     Text(
@@ -347,7 +422,7 @@ fun SpeakerListScreen(
 
         // 4) Speaker cards.
         if (results.isEmpty()) {
-            if (uiState.status.kind == RepoStatusKind.LOADING) {
+            if (listState.results == null || uiState.status.kind == RepoStatusKind.LOADING) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

@@ -445,20 +445,121 @@ fun searchableFields(
     return fields.filter { it.isNotBlank() }
 }
 
+/**
+ * One speaker's pre-computed search data (1.0.6): a single lowercased text
+ * joining every searchable field with "\n" (so a match cannot span two
+ * fields), plus the lowercased display city and name. Built once per data
+ * change, so a keystroke only runs plain [String.contains] checks.
+ */
+data class SpeakerSearchEntry(
+    val speaker: Speaker,
+    val searchableText: String,
+    val displayCityLower: String,
+    val nameLower: String,
+)
+
+/**
+ * In-memory search index over the visible speakers (deleted and blocklisted
+ * speakers are already filtered out). Rebuilt only when the speakers, the
+ * blocklist or the custom categories change, never per keystroke.
+ */
+class SpeakerSearchIndex(val entries: List<SpeakerSearchEntry>) {
+    val entriesById: Map<String, SpeakerSearchEntry> =
+        entries.associateBy { it.speaker.id }
+}
+
+private fun searchEntryFor(
+    speaker: Speaker,
+    customCategoryNames: List<String>,
+): SpeakerSearchEntry = SpeakerSearchEntry(
+    speaker = speaker,
+    searchableText = searchableFields(speaker, customCategoryNames)
+        .joinToString("\n") { it.lowercase() },
+    displayCityLower = (speaker.displayCity ?: "").lowercase(),
+    nameLower = speaker.name.lowercase(),
+)
+
+private fun searchEntriesFor(
+    speakers: List<Speaker>,
+    customCategories: List<CustomCategory>,
+): List<SpeakerSearchEntry> {
+    // The id-to-name map is built once here, not once per speaker.
+    val categoryNameById = customCategories.associateBy({ it.id }, { it.name })
+    return speakers.map { speaker ->
+        val names = speaker.customCategoryIds
+            .mapNotNull { categoryNameById[it] }
+            .filter { it.isNotBlank() }
+        searchEntryFor(speaker, names)
+    }
+}
+
+/** Builds the index over the visible speakers; see [SpeakerSearchIndex]. */
+fun buildSpeakerSearchIndex(
+    speakers: List<Speaker>,
+    blocklist: Blocklist,
+    customCategories: List<CustomCategory> = emptyList(),
+): SpeakerSearchIndex = SpeakerSearchIndex(
+    searchEntriesFor(visibleSpeakers(speakers, blocklist), customCategories),
+)
+
+/** Equivalents of one keyword, computed once, with lowercase forms ready. */
+private class KeywordEquivalents(
+    val keyword: String,
+    val terms: List<Pair<String, String>>, // (original term, lowercase term)
+)
+
+private fun keywordEquivalents(
+    keywords: List<String>,
+    groups: List<List<String>>,
+): List<KeywordEquivalents> = keywords.map { keyword ->
+    KeywordEquivalents(
+        keyword = keyword,
+        terms = equivalentsFor(keyword, groups).map { it to it.lowercase() },
+    )
+}
+
+private fun matchEntry(
+    entry: SpeakerSearchEntry,
+    equivalents: KeywordEquivalents,
+): KeywordMatch? {
+    // Equivalents in order, typed keyword first, exactly as before.
+    for ((term, termLower) in equivalents.terms) {
+        if (entry.searchableText.contains(termLower)) {
+            return KeywordMatch(keyword = equivalents.keyword, matchedTerm = term)
+        }
+    }
+    return null
+}
+
 /** Substring match, case-insensitive for English, through equivalents too. */
 fun matchKeyword(
     speaker: Speaker,
     keyword: String,
     groups: List<List<String>>,
     customCategoryNames: List<String> = emptyList(),
-): KeywordMatch? {
-    val fields = searchableFields(speaker, customCategoryNames)
-    for (term in equivalentsFor(keyword, groups)) {
-        if (fields.any { it.contains(term, ignoreCase = true) }) {
-            return KeywordMatch(keyword = keyword, matchedTerm = term)
+): KeywordMatch? = matchEntry(
+    searchEntryFor(speaker, customCategoryNames),
+    keywordEquivalents(listOf(keyword), groups).first(),
+)
+
+private fun searchEntries(
+    entries: List<SpeakerSearchEntry>,
+    keywords: List<String>,
+    mode: KeywordMode,
+    groups: List<List<String>>,
+): List<SpeakerSearchResult> {
+    if (keywords.isEmpty()) return entries.map { SpeakerSearchResult(it.speaker) }
+    val equivalents = keywordEquivalents(keywords, groups)
+    val out = mutableListOf<SpeakerSearchResult>()
+    for (entry in entries) {
+        val matches = equivalents.mapNotNull { matchEntry(entry, it) }
+        val ok = when (mode) {
+            KeywordMode.ANY -> matches.isNotEmpty()
+            KeywordMode.ALL -> matches.size == keywords.size
         }
+        if (ok) out += SpeakerSearchResult(entry.speaker, matches)
     }
-    return null
+    return out
 }
 
 fun searchSpeakers(
@@ -467,20 +568,20 @@ fun searchSpeakers(
     mode: KeywordMode,
     groups: List<List<String>>,
     customCategories: List<CustomCategory> = emptyList(),
-): List<SpeakerSearchResult> {
-    if (keywords.isEmpty()) return speakers.map { SpeakerSearchResult(it) }
-    val out = mutableListOf<SpeakerSearchResult>()
-    for (speaker in speakers) {
-        val names = customCategoryNamesFor(speaker, customCategories)
-        val matches = keywords.mapNotNull { matchKeyword(speaker, it, groups, names) }
-        val ok = when (mode) {
-            KeywordMode.ANY -> matches.isNotEmpty()
-            KeywordMode.ALL -> matches.size == keywords.size
-        }
-        if (ok) out += SpeakerSearchResult(speaker, matches)
-    }
-    return out
-}
+): List<SpeakerSearchResult> = searchEntries(
+    searchEntriesFor(speakers, customCategories),
+    keywords,
+    mode,
+    groups,
+)
+
+/** Indexed [searchSpeakers]: same speakers, order and matched terms. */
+fun searchSpeakers(
+    index: SpeakerSearchIndex,
+    keywords: List<String>,
+    mode: KeywordMode,
+    groups: List<List<String>>,
+): List<SpeakerSearchResult> = searchEntries(index.entries, keywords, mode, groups)
 
 /** Simple substring search inside an already-filtered list («חיפוש ברשימה הזו»). */
 fun searchInList(
@@ -491,15 +592,39 @@ fun searchInList(
 ): List<Speaker> {
     val q = query.trim()
     if (q.isEmpty()) return speakers
-    val terms = equivalentsFor(q, groups)
+    val termsLower = equivalentsFor(q, groups).map { it.lowercase() }
+    val entries = searchEntriesFor(speakers, customCategories)
+    return speakers.filterIndexed { position, _ ->
+        val entry = entries[position]
+        termsLower.any { term ->
+            entry.searchableText.contains(term) ||
+                entry.displayCityLower.contains(term)
+        }
+    }
+}
+
+/**
+ * Indexed [searchInList]: looks each speaker up in the index (keeping the
+ * given list order, including the display-city match). A speaker missing
+ * from the index (for example deleted) gets an entry built on the spot, so
+ * the result is identical to the non-indexed path.
+ */
+fun searchInList(
+    index: SpeakerSearchIndex,
+    speakers: List<Speaker>,
+    query: String,
+    groups: List<List<String>> = DEFAULT_SYNONYM_GROUPS,
+    customCategories: List<CustomCategory> = emptyList(),
+): List<Speaker> {
+    val q = query.trim()
+    if (q.isEmpty()) return speakers
+    val termsLower = equivalentsFor(q, groups).map { it.lowercase() }
     return speakers.filter { speaker ->
-        val fields = searchableFields(
-            speaker,
-            customCategoryNamesFor(speaker, customCategories),
-        )
-        terms.any { term ->
-            fields.any { it.contains(term, ignoreCase = true) } ||
-                (speaker.displayCity?.contains(term, ignoreCase = true) == true)
+        val entry = index.entriesById[speaker.id]
+            ?: searchEntriesFor(listOf(speaker), customCategories).first()
+        termsLower.any { term ->
+            entry.searchableText.contains(term) ||
+                entry.displayCityLower.contains(term)
         }
     }
 }
@@ -563,6 +688,61 @@ fun sortSpeakers(speakers: List<Speaker>, sort: SpeakerSort): List<Speaker> = wh
     SpeakerSort.NAME -> speakers.sortedBy { it.name.lowercase() }
 }
 
+/** Same order as [sortSpeakers], using the pre-computed lowercase name. */
+private fun sortSearchEntries(
+    entries: List<SpeakerSearchEntry>,
+    sort: SpeakerSort,
+): List<SpeakerSearchEntry> = when (sort) {
+    SpeakerSort.SHARON_RATING -> entries.sortedWith(
+        compareByDescending<SpeakerSearchEntry> { it.speaker.sharonRating ?: 0 }
+            .thenByDescending { it.speaker.talkCount }
+            .thenByDescending { it.speaker.spokeInNorth }
+            .thenByDescending { it.speaker.recentlyActive }
+            .thenBy { it.nameLower },
+    )
+    SpeakerSort.TALK_COUNT -> entries.sortedWith(
+        compareByDescending<SpeakerSearchEntry> { it.speaker.talkCount }
+            .thenByDescending { it.speaker.spokeInNorth }
+            .thenByDescending { it.speaker.recentlyActive }
+            .thenBy { it.nameLower },
+    )
+    SpeakerSort.RECENT_TALK -> entries.sortedWith(
+        compareByDescending<SpeakerSearchEntry> { it.speaker.lastTalkDate }
+            .thenByDescending { it.speaker.talkCount }
+            .thenBy { it.nameLower },
+    )
+    SpeakerSort.NAME -> entries.sortedBy { it.nameLower }
+}
+
+/**
+ * The full main-list query over the index: hidden speakers are already out
+ * of the index, «לא רלוונטי» out, filters AND keyword search, then sorting.
+ * [includeIrrelevant] is only for tests/other lists. Results and order are
+ * identical to the non-indexed [applySpeakerQuery].
+ */
+fun applySpeakerQuery(
+    index: SpeakerSearchIndex,
+    filters: SpeakerFilters,
+    keywordState: KeywordState,
+    synonymGroups: List<List<String>>,
+    sort: SpeakerSort = SpeakerSort.SHARON_RATING,
+    includeIrrelevant: Boolean = false,
+): List<SpeakerSearchResult> {
+    val pool = index.entries
+        .filter { includeIrrelevant || it.speaker.relevance != Relevance.IRRELEVANT }
+        .filter { matchesFilters(it.speaker, filters) }
+    val results = searchEntries(
+        pool, keywordState.keywords, keywordState.mode, synonymGroups,
+    )
+    val entryById = pool.associateBy { it.speaker.id }
+    val order = sortSearchEntries(
+        results.mapNotNull { entryById[it.speaker.id] },
+        sort,
+    ).map { it.speaker.id }
+    val rank = order.withIndex().associate { (position, id) -> id to position }
+    return results.sortedBy { rank[it.speaker.id] ?: Int.MAX_VALUE }
+}
+
 /**
  * The full main-list query: hidden speakers out, «לא רלוונטי» out, filters AND
  * keyword search, then sorting. [includeIrrelevant] is only for tests/other lists.
@@ -576,18 +756,14 @@ fun applySpeakerQuery(
     sort: SpeakerSort = SpeakerSort.SHARON_RATING,
     includeIrrelevant: Boolean = false,
     customCategories: List<CustomCategory> = emptyList(),
-): List<SpeakerSearchResult> {
-    val pool = visibleSpeakers(speakers, blocklist)
-        .filter { includeIrrelevant || it.relevance != Relevance.IRRELEVANT }
-        .filter { matchesFilters(it, filters) }
-    val results = searchSpeakers(
-        pool, keywordState.keywords, keywordState.mode, synonymGroups,
-        customCategories,
-    )
-    val order = sortSpeakers(results.map { it.speaker }, sort).map { it.id }
-    val rank = order.withIndex().associate { (index, id) -> id to index }
-    return results.sortedBy { rank[it.speaker.id] ?: Int.MAX_VALUE }
-}
+): List<SpeakerSearchResult> = applySpeakerQuery(
+    index = buildSpeakerSearchIndex(speakers, blocklist, customCategories),
+    filters = filters,
+    keywordState = keywordState,
+    synonymGroups = synonymGroups,
+    sort = sort,
+    includeIrrelevant = includeIrrelevant,
+)
 
 // ---------------------------------------------------------------- display rules
 

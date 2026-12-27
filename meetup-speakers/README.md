@@ -1,4 +1,4 @@
-# מרצים למיטאפים (meetup-speakers) v1.0.5
+# מרצים למיטאפים (meetup-speakers) v1.0.6
 
 Android app (Kotlin, Jetpack Compose, Material 3, Hebrew RTL) for finding
 meetup speakers: speaker list with domain/subcategory/residence/talk-location/
@@ -18,9 +18,11 @@ communities and their
 meetups, and a right-side menu with five light themes and four font sizes. Text size
 follows only the in-app font-size setting in the right-side drawer; the
 Android system font scale is ignored, so two phones with the same in-app
-setting render the same text size.
+setting render the same text size. Speaker search uses an in-memory index,
+a 250 ms typing debounce and background execution, so typing stays fast
+even with thousands of speakers.
 
-Package: `com.galmerom.meetupspeakers`, versionName `1.0.5`.
+Package: `com.galmerom.meetupspeakers`, versionName `1.0.6`.
 
 ## Data
 
