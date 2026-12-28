@@ -25,7 +25,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -148,12 +147,10 @@ fun SpeakerListScreen(
     onOpenMenu: () -> Unit,
     onOpenSpeaker: (String) -> Unit,
     onSetRelevance: (String, Relevance) -> Unit,
-    onResetRelevance: () -> Unit,
     modifier: Modifier = Modifier,
     onSaveSpeakerLists: (Speaker, Boolean, Set<String>) -> Unit = { _, _, _ -> },
     onCreateList: (String) -> Unit = {},
 ) {
-    var showResetDialog by remember { mutableStateOf(false) }
     var showSearchTip by remember { mutableStateOf(false) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -295,15 +292,6 @@ fun SpeakerListScreen(
             title = AppConfig.APP_NAME,
             onOpenMenu = onOpenMenu,
             titleMaxLines = 1,
-            action = {
-                OutlinedButton(
-                    onClick = { showResetDialog = true },
-                    modifier = Modifier.height(36.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text("איפוס רלוונטיות", fontSize = 13.sp, maxLines = 1)
-                }
-            },
         )
 
         if (uiState.status.message.isNotBlank() &&
@@ -631,19 +619,6 @@ fun SpeakerListScreen(
         }
     }
 
-    if (showResetDialog) {
-        OpaqueAppDialog(
-            title = "איפוס רלוונטיות",
-            onDismiss = { showResetDialog = false },
-            confirmText = "איפוס",
-            onConfirm = {
-                showResetDialog = false
-                onResetRelevance()
-            },
-        ) {
-            Text("האם לאפס רלוונטיות לכל המרצים?")
-        }
-    }
 }
 
 /** One radio option in the long-press search dialog (1.0.8). The whole row is clickable; RTL layout puts the radio on the right. */

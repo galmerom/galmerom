@@ -1,16 +1,31 @@
 package com.galmerom.meetupspeakers
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,8 +36,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 /**
  * Compact dialogs for custom categories and named lists (1.0.2).
@@ -162,11 +184,252 @@ fun AddActionButton(text: String, onClick: () -> Unit) {
     }
 }
 
+
+// ------------------------------------------------------------ 1.0.9 management dialogs
+
+/**
+ * Opaque management dialog shell (1.0.9): bold title on the right, circular
+ * close button on the left, divider, scrollable content and a sticky footer
+ * button that stays visible below the list. Same opaque white surface and
+ * 24 dp corners as [OpaqueAppDialog], which keeps its bottom buttons for
+ * every other dialog.
+ */
+@Composable
+private fun ManagementDialogShell(
+    title: String,
+    footerText: String,
+    onFooterClick: () -> Unit,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.padding(24.dp).fillMaxWidth().alpha(1f),
+            shape = RoundedCornerShape(24.dp),
+            color = OpaqueSurface,
+            contentColor = OpaqueOnSurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 8.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = OpaqueOnSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = "סגירה",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    content()
+                }
+                Button(
+                    onClick = onFooterClick,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) {
+                    Text(
+                        text = footerText,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One rounded item card in a management dialog (1.0.9). */
+@Composable
+private fun ManagementCard(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(16.dp),
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        content()
+    }
+}
+
+/** Small «מוסתרת» pill badge next to a hidden item name. */
+@Composable
+private fun HiddenBadge() {
+    Text(
+        text = "מוסתרת",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+    )
+}
+
+/** Bold item name on the right, «מוסתרת» badge to its left when hidden. */
+@Composable
+private fun ManagementNameRow(name: String, hidden: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = name,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (hidden) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (hidden) HiddenBadge()
+    }
+}
+
+/** Compact action pill with a small icon before the label (right in RTL). */
+@Composable
+private fun ManagementActionPill(
+    label: String,
+    iconRes: Int,
+    background: Color,
+    foreground: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .heightIn(min = 36.dp)
+            .clip(RoundedCornerShape(50))
+            .background(background)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = foreground,
+            modifier = Modifier.size(17.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = foreground,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/** «הסתר» / «החזר» pill: eye-off / eye, soft neutral gray. */
+@Composable
+private fun HideRestorePill(hidden: Boolean, onClick: () -> Unit) {
+    ManagementActionPill(
+        label = if (hidden) "החזר" else "הסתר",
+        iconRes = if (hidden) R.drawable.ic_visibility else R.drawable.ic_visibility_off,
+        background = OpaqueSurface,
+        foreground = MaterialTheme.colorScheme.onSurfaceVariant,
+        onClick = onClick,
+    )
+}
+
+/** «שינוי שם» pill: pencil, soft blue tint. */
+@Composable
+private fun RenamePill(onClick: () -> Unit) {
+    ManagementActionPill(
+        label = "שינוי שם",
+        iconRes = R.drawable.ic_edit,
+        background = MaterialTheme.colorScheme.primaryContainer,
+        foreground = MaterialTheme.colorScheme.primary,
+        onClick = onClick,
+    )
+}
+
+/** «מחיקה» pill: trash, red on a soft red tint, at the left end. */
+@Composable
+private fun DeletePill(onClick: () -> Unit) {
+    ManagementActionPill(
+        label = "מחיקה",
+        iconRes = R.drawable.ic_delete,
+        background = Color(0xFFFDECEC),
+        foreground = Color(0xFFC62828),
+        onClick = onClick,
+    )
+}
+
+/** Small muted section label, aligned to the right. */
+@Composable
+private fun ManagementSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    )
+}
+
 /**
  * «ניהול קטגוריות» (1.0.3), opened from the right-side drawer: hide or
  * restore built-in categories, rename or delete custom categories, and add
  * a new one. One scrollable list, never a wall of buttons.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoryManagementDialog(
     builtInDomains: List<String>,
@@ -184,85 +447,63 @@ fun CategoryManagementDialog(
     var showAddDialog by remember { mutableStateOf(false) }
     val existingNames = builtInDomains + customCategories.map { it.name }
 
-    OpaqueAppDialog(
+    ManagementDialogShell(
         title = "ניהול קטגוריות",
+        footerText = "+ הוסף קטגוריה",
+        onFooterClick = { showAddDialog = true },
         onDismiss = onDismiss,
-        dismissText = "סגירה",
-        onConfirm = null,
     ) {
-        ScrollableCheckboxColumn {
-            builtInDomains.forEach { domain ->
-                val hidden = domain in hiddenBuiltInDomains
+        ManagementSectionLabel("קטגוריות מובנות")
+        builtInDomains.forEach { domain ->
+            val hidden = domain in hiddenBuiltInDomains
+            ManagementCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = domain,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (hidden) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
                         modifier = Modifier.weight(1f),
-                    )
-                    if (hidden) {
-                        Text(
-                            text = "מוסתרת",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            if (hidden) onRestoreBuiltIn(domain) else onHideBuiltIn(domain)
-                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = if (hidden) "החזר" else "הסתר",
+                            text = domain,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hidden) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (hidden) HiddenBadge()
                     }
-                }
-            }
-            customCategories.forEach { category ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = category.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { renameTarget = category }) {
-                        Text(
-                            "שינוי שם",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    TextButton(onClick = { deleteTarget = category }) {
-                        Text(
-                            "מחיקה",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    HideRestorePill(hidden = hidden) {
+                        if (hidden) onRestoreBuiltIn(domain) else onHideBuiltIn(domain)
                     }
                 }
             }
         }
-        AddActionButton("+ הוסף קטגוריה") { showAddDialog = true }
+        if (customCategories.isNotEmpty()) {
+            ManagementSectionLabel("קטגוריות שהוספת")
+            customCategories.forEach { category ->
+                ManagementCard {
+                    ManagementNameRow(name = category.name, hidden = false)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RenamePill { renameTarget = category }
+                        DeletePill { deleteTarget = category }
+                    }
+                }
+            }
+        }
     }
 
     renameTarget?.let { category ->
@@ -447,6 +688,7 @@ fun SpeakerListsAssignmentDialog(
  * restore, rename and delete custom lists, and add a new one. Hidden lists
  * keep every speaker. «מעניינים» is built in and is not managed here.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ListManagementDialog(
     lists: List<NamedSpeakerList>,
@@ -462,11 +704,11 @@ fun ListManagementDialog(
     var deleteTarget by remember { mutableStateOf<NamedSpeakerList?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
 
-    OpaqueAppDialog(
+    ManagementDialogShell(
         title = "ניהול רשימות",
+        footerText = "+ רשימה חדשה",
+        onFooterClick = { showAddDialog = true },
         onDismiss = onDismiss,
-        dismissText = "סגירה",
-        onConfirm = null,
     ) {
         if (lists.isEmpty()) {
             Text(
@@ -476,72 +718,24 @@ fun ListManagementDialog(
                 overflow = TextOverflow.Ellipsis,
             )
         } else {
-            ScrollableCheckboxColumn {
-                lists.forEach { list ->
-                    val hidden = list.id in hiddenListIds
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = list.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (hidden) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (hidden) {
-                                Text(
-                                    text = "מוסתרת",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+            lists.forEach { list ->
+                val hidden = list.id in hiddenListIds
+                ManagementCard {
+                    ManagementNameRow(name = list.name, hidden = hidden)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HideRestorePill(hidden = hidden) {
+                            if (hidden) onRestore(list) else onHide(list)
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    if (hidden) onRestore(list) else onHide(list)
-                                },
-                            ) {
-                                Text(
-                                    text = if (hidden) "החזר" else "הסתר",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            TextButton(onClick = { renameTarget = list }) {
-                                Text(
-                                    "שינוי שם",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            TextButton(onClick = { deleteTarget = list }) {
-                                Text(
-                                    "מחיקה",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+                        RenamePill { renameTarget = list }
+                        DeletePill { deleteTarget = list }
                     }
                 }
             }
         }
-        AddActionButton("+ רשימה חדשה") { showAddDialog = true }
     }
 
     renameTarget?.let { list ->

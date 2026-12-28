@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -109,6 +110,7 @@ fun AppShell(
                 modifier = Modifier.statusBarsPadding().navigationBarsPadding(),
                 drawerContainerColor = MaterialTheme.colorScheme.surface,
             ) {
+                Column(modifier = Modifier.fillMaxHeight()) {
                 SideMenuContent(
                     prefs = prefs,
                     onTheme = onTheme,
@@ -122,7 +124,10 @@ fun AppShell(
                         scope.launch { drawerState.close() }
                         showListManagement = true
                     },
+                    modifier = Modifier.weight(1f),
                 )
+                AppVersionFooter()
+                }
             }
         },
     ) {
@@ -228,11 +233,6 @@ fun AppShell(
                                     onSetRelevance = { id, relevance ->
                                         appState.setRelevance(id, relevance)
                                     },
-                                    onResetRelevance = {
-                                        appState.resetAllRelevance {
-                                            appState.showMessage("הרלוונטיות אופסה לכל המרצים.")
-                                        }
-                                    },
                                     onSaveSpeakerLists = { speaker, checked, ids ->
                                         appState.saveSpeakerLists(speaker, checked, ids)
                                     },
@@ -322,9 +322,10 @@ private fun SideMenuContent(
     metaState: MetaState,
     onManageCategories: () -> Unit,
     onManageLists: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),

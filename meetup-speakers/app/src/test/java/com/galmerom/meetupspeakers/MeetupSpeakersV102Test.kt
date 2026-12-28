@@ -88,7 +88,7 @@ class MeetupSpeakersV102Test {
     fun resetFiltersSource() {
         val list = mainSource("SpeakerListScreen.kt")
         assertTrue(list.contains("Text(\"איפוס\", maxLines = 1"))
-        assertTrue(list.contains("איפוס רלוונטיות"))
+        assertFalse(list.contains("איפוס רלוונטיות"))
         assertTrue(list.contains("hasActiveFiltersOrSearch(filters, keywordState)"))
         assertTrue(list.contains("listState.filters = SpeakerFilters()"))
         assertTrue(list.contains("listState.keywordState = KeywordState()"))
@@ -439,13 +439,13 @@ class MeetupSpeakersV102Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.8\""))
+        assertTrue(gradle.contains("versionName = \"1.0.9\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.8"))
+        assertTrue(readme.contains("1.0.9"))
         assertTrue(readme.contains("meetup_speakers_meta/custom_categories"))
         assertTrue(readme.contains("meetup_speaker_lists"))
     }

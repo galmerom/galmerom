@@ -266,7 +266,7 @@ class MeetupSpeakersV101Test {
         assertFalse(shell.contains("ערכת בהירה בלבד. בלי מצב כהה."))
         assertFalse(shell.contains("אפשר רק להגדיל. אין הקטנה מתחת לגודל הרגיל."))
         assertFalse(shell.contains("אודות"))
-        assertFalse(shell.contains("AppVersionFooter"))
+        assertTrue(shell.contains("AppVersionFooter"))
         assertTrue(shell.contains("ערכת צבע"))
         assertTrue(shell.contains("גודל גופן"))
         assertTrue(shell.contains("עדכון שבועי אוטומטי"))
@@ -307,7 +307,7 @@ class MeetupSpeakersV101Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.8\""))
+        assertTrue(gradle.contains("versionName = \"1.0.9\""))
         assertFalse(gradle.contains("versionName = \"1.0.2\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
@@ -315,7 +315,7 @@ class MeetupSpeakersV101Test {
         assertTrue(gradle.contains("signingConfigs"))
 
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.8"))
+        assertTrue(readme.contains("1.0.9"))
         assertFalse(readme.contains("1.0.1"))
     }
 

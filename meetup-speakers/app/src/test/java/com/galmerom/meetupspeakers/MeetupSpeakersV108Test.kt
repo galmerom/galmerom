@@ -90,7 +90,7 @@ class MeetupSpeakersV108Test {
         assertEquals("כל המילים (AND)", SEARCH_MODE_ALL_LABEL)
         val list = mainSource("SpeakerListScreen.kt")
         val dialog = list.substringAfter("if (showSearchTip) {")
-            .substringBefore("if (showResetDialog) {")
+            .substringBefore("/** One radio option")
         assertTrue(dialog.contains("Text(SEARCH_COMMA_TIP)"))
         assertTrue(dialog.contains("selectableGroup()"))
         assertTrue(dialog.contains("label = SEARCH_MODE_ANY_LABEL"))
@@ -122,14 +122,14 @@ class MeetupSpeakersV108Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.8\""))
+        assertTrue(gradle.contains("versionName = \"1.0.9\""))
         assertFalse(gradle.contains("versionName = \"1.0.7\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.8"))
+        assertTrue(readme.contains("1.0.9"))
     }
 
     // ------------------------------------------------------------ helpers

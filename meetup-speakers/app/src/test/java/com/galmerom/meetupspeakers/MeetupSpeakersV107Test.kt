@@ -134,7 +134,7 @@ class MeetupSpeakersV107Test {
     fun topBarSingleLineTitleSource() {
         val list = mainSource("SpeakerListScreen.kt")
         assertTrue(list.contains("titleMaxLines = 1"))
-        assertTrue(list.contains("Text(\"איפוס רלוונטיות\""))
+        assertFalse(list.contains("Text(\"איפוס רלוונטיות\""))
         val uiCommon = mainSource("UiCommon.kt")
         // Default stays two lines for the other screens.
         assertTrue(uiCommon.contains("titleMaxLines: Int = 2"))
@@ -161,14 +161,14 @@ class MeetupSpeakersV107Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.8\""))
+        assertTrue(gradle.contains("versionName = \"1.0.9\""))
         assertFalse(gradle.contains("versionName = \"1.0.6\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.8"))
+        assertTrue(readme.contains("1.0.9"))
         assertTrue(readme.contains("in-memory index"))
         assertTrue(readme.contains("250 ms"))
         assertTrue(readme.contains("חפש"))

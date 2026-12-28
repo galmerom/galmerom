@@ -22,9 +22,10 @@ object AppVersionInfo {
 @Composable
 fun AppVersionFooter(modifier: Modifier = Modifier) {
     Text(
-        text = AppVersionInfo.label,
+        text = "גרסה " + BuildConfig.VERSION_NAME,
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
     )
 }
