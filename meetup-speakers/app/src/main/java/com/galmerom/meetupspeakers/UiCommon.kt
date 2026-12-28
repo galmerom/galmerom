@@ -73,6 +73,7 @@ fun AppTopBar(
     title: String,
     onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier,
+    titleMaxLines: Int = 2,
     action: @Composable () -> Unit = {},
 ) {
     Row(
@@ -90,7 +91,13 @@ fun AppTopBar(
             val titleStyle = MaterialTheme.typography.titleLarge
             val baseFontSizeSp = titleStyle.fontSize.value
             val textMeasurer = rememberTextMeasurer()
-            val longestWord = title.split(Regex("\\s+")).maxByOrNull { it.length } ?: title
+            // Single-line titles (1.0.7 speakers list) fit the whole title;
+            // two-line titles fit the longest word, as before.
+            val longestWord = if (titleMaxLines == 1) {
+                title
+            } else {
+                title.split(Regex("\\s+")).maxByOrNull { it.length } ?: title
+            }
             val longestWordWidthPx = textMeasurer.measure(
                 text = longestWord,
                 style = titleStyle.copy(fontWeight = FontWeight.Bold),
@@ -102,15 +109,28 @@ fun AppTopBar(
                 longestWordWidthPx = longestWordWidthPx,
                 availableWidthPx = constraints.maxWidth,
             )
-            Text(
-                text = title,
-                style = titleStyle,
-                fontSize = fittedFontSizeSp.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (titleMaxLines == 1) {
+                Text(
+                    text = title,
+                    style = titleStyle,
+                    fontSize = fittedFontSizeSp.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Text(
+                    text = title,
+                    style = titleStyle,
+                    fontSize = fittedFontSizeSp.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         Box(contentAlignment = Alignment.Center) { action() }
     }
@@ -140,12 +160,13 @@ fun CompactDropdown(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    displayText: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
         OutlinedButton(onClick = { expanded = true }, contentPadding = contentPadding) {
             Text(
-                label + ": " + valueText + " ▾",
+                displayText ?: (label + ": " + valueText + " ▾"),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

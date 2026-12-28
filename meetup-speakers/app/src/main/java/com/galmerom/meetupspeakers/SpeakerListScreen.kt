@@ -1,7 +1,10 @@
 package com.galmerom.meetupspeakers
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,7 +16,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -25,16 +33,69 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Long-press tip on the search bar (1.0.7, Gal's request). */
+const val SEARCH_COMMA_TIP =
+    "ניתן להכניס מילים מרובות מופרדות בפסיק כדי לחפש מספר מונחים ביחד"
+
+/**
+ * Detects a long press without consuming any pointer event
+ * ([PointerEventPass.Initial] observation only), so the text field keeps
+ * receiving every touch: normal tap, typing, selection and paste are
+ * unchanged. The tip is shown when the finger is released after a long
+ * press, so it cannot be dismissed by that same touch.
+ */
+@Composable
+private fun Modifier.searchLongPressTip(onLongPress: () -> Unit): Modifier {
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val releasedEarly = withTimeoutOrNull(
+                    viewConfiguration.longPressTimeoutMillis,
+                ) {
+                    var released = false
+                    while (!released) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.changedToUpIgnoreConsumed() }) {
+                            released = true
+                        }
+                    }
+                    true
+                }
+                if (releasedEarly == null) {
+                    var released = false
+                    while (!released) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.changedToUpIgnoreConsumed() }) {
+                            released = true
+                        }
+                    }
+                    currentOnLongPress()
+                }
+            }
+        }
+    }
+}
 
 /** List UI state kept in the shell, so returning from a card does not reset or jump. */
 class SpeakerListState {
@@ -84,6 +145,9 @@ fun SpeakerListScreen(
     onCreateList: (String) -> Unit = {},
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
+    var showSearchTip by remember { mutableStateOf(false) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var listsDialogSpeakerId by remember { mutableStateOf<String?>(null) }
     val filters = listState.filters
     val keywordState = listState.keywordState
@@ -127,8 +191,8 @@ fun SpeakerListScreen(
 
     // The text field is bound directly to keywordState.text, so typing is
     // immediate; the query uses the debounced state below. Immediate
-    // actions (filters, sort, mode toggle, chip removal, «נקה»,
-    // «איפוס מסננים») sync the applied state at once, with the text
+    // actions (filters, sort, mode toggle, chip removal, the × clear,
+    // «איפוס») sync the applied state at once, with the text
     // currently in the field, so they never wait 250 ms.
     var appliedKeywordState by remember { mutableStateOf(listState.keywordState) }
     var queryGeneration by remember { mutableStateOf(0) }
@@ -221,9 +285,14 @@ fun SpeakerListScreen(
         AppTopBar(
             title = AppConfig.APP_NAME,
             onOpenMenu = onOpenMenu,
+            titleMaxLines = 1,
             action = {
-                OutlinedButton(onClick = { showResetDialog = true }) {
-                    Text("איפוס רלוונטיות")
+                OutlinedButton(
+                    onClick = { showResetDialog = true },
+                    modifier = Modifier.height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text("איפוס רלוונטיות", fontSize = 13.sp, maxLines = 1)
                 }
             },
         )
@@ -315,22 +384,100 @@ fun SpeakerListScreen(
             )
         }
 
-        // 2) Keyword search BELOW the filter row (locked placement, mockup 08).
+        // 2) One compact search row (1.0.7 mockup), RTL right to left:
+        // search field, «חפש» button, match-mode dropdown pill.
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
-            OutlinedTextField(
-                value = keywordState.text,
-                onValueChange = { listState.keywordState = keywordState.copy(text = it) },
-                placeholder = {
-                    Text(
-                        "חיפוש מרצה, חברה או מילת מפתח",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                singleLine = true,
-                maxLines = 1,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = keywordState.text,
+                    onValueChange = { listState.keywordState = keywordState.copy(text = it) },
+                    placeholder = {
+                        Text(
+                            "חיפוש מרצה, חברה או מילת מפתח",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    singleLine = true,
+                    maxLines = 1,
+                    trailingIcon = if (keywordState.text.isNotEmpty()) {
+                        {
+                            IconButton(
+                                onClick = {
+                                    listState.keywordState = keywordState.clear()
+                                    appliedKeywordState = listState.keywordState
+                                },
+                            ) {
+                                Text("×", fontSize = 20.sp)
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .searchLongPressTip { showSearchTip = true },
+                )
+                Button(
+                    onClick = {
+                        // Apply the field text at once, no 250 ms wait.
+                        appliedKeywordState = listState.keywordState
+                        queryGeneration++
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
+                    },
+                    modifier = Modifier.height(56.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text("חפש", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                var modeMenuExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(
+                        onClick = { modeMenuExpanded = true },
+                        modifier = Modifier.height(56.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    ) {
+                        Text(
+                            keywordState.mode.hebrew + " ▾",
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = modeMenuExpanded,
+                        onDismissRequest = { modeMenuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(KeywordMode.ANY.hebrew) },
+                            onClick = {
+                                modeMenuExpanded = false
+                                listState.keywordState =
+                                    keywordState.copy(mode = KeywordMode.ANY)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(KeywordMode.ALL.hebrew) },
+                            onClick = {
+                                modeMenuExpanded = false
+                                listState.keywordState =
+                                    keywordState.copy(mode = KeywordMode.ALL)
+                            },
+                        )
+                    }
+                }
+            }
             if (keywordState.keywords.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 TagFlow {
@@ -341,62 +488,27 @@ fun SpeakerListScreen(
                                 listState.keywordState = keywordState.remove(keyword)
                                 appliedKeywordState = listState.keywordState
                             },
-                            label = { Text(keyword + " ×") },
+                            label = { Text("× " + keyword) },
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text("התאמה:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    FilterChip(
-                        selected = keywordState.mode == KeywordMode.ANY,
-                        onClick = {
-                            listState.keywordState = keywordState.copy(mode = KeywordMode.ANY)
-                        },
-                        label = { Text(KeywordMode.ANY.hebrew) },
-                    )
-                    FilterChip(
-                        selected = keywordState.mode == KeywordMode.ALL,
-                        onClick = {
-                            listState.keywordState = keywordState.copy(mode = KeywordMode.ALL)
-                        },
-                        label = { Text(KeywordMode.ALL.hebrew) },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = {
-                        listState.keywordState = keywordState.clear()
-                        appliedKeywordState = listState.keywordState
-                    }) {
-                        Text("נקה")
-                    }
-                }
-                Text(
-                    text = if (keywordState.mode == KeywordMode.ANY) {
-                        "מרצים שמתאימים לפחות לאחת ממילות המפתח"
-                    } else {
-                        "מרצים שמתאימים לכל מילות המפתח"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
 
-        // 3) Result count and sort indicator.
+        // 3) Result count (full width, never truncated), compact reset, sort.
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = "נמצאו " + results.size + " מרצים",
                 style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                softWrap = false,
             )
+            Spacer(Modifier.weight(1f))
             if (hasActiveFiltersOrSearch(filters, keywordState)) {
                 TextButton(
                     onClick = {
@@ -404,19 +516,18 @@ fun SpeakerListScreen(
                         listState.keywordState = KeywordState()
                         appliedKeywordState = listState.keywordState
                     },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) {
-                    Text(
-                        "איפוס מסננים",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Text("איפוס", maxLines = 1, softWrap = false)
                 }
             }
             CompactDropdown(
-                label = "⇅ מיון",
+                label = "מיון",
                 valueText = listState.sort.hebrew,
                 options = SpeakerSort.entries.map { it.hebrew },
                 onSelect = { index -> listState.sort = SpeakerSort.entries[index] },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                displayText = "↕ " + listState.sort.hebrew + " ▾",
             )
         }
 
@@ -516,6 +627,16 @@ fun SpeakerListScreen(
             },
             onDismiss = { listsDialogSpeakerId = null },
         )
+    }
+
+    if (showSearchTip) {
+        OpaqueAppDialog(
+            title = "טיפ חיפוש",
+            onDismiss = { showSearchTip = false },
+            dismissText = "הבנתי",
+        ) {
+            Text(SEARCH_COMMA_TIP)
+        }
     }
 
     if (showResetDialog) {
