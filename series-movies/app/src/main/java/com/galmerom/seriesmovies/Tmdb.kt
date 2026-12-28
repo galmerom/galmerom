@@ -18,7 +18,11 @@ data class TmdbSearchResult(
     val overviewHe: String = "",
     val tmdbRating: Double? = null,
     val genres: List<String> = emptyList(),
+    /** Character played in this title (personCredits, 099 section 2); empty when unknown. */
+    val characterHe: String = "",
+    val characterEn: String = "",
 ) {
+    val displayCharacter: String get() = characterHe.ifBlank { characterEn }
     val tmdbKey: String get() = tmdbKeyFor(type, tmdbId)
     val displayTitle: String get() = titleHe.ifBlank { titleEn.ifBlank { originalTitle } }
 

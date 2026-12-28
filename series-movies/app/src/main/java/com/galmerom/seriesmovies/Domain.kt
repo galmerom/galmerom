@@ -631,7 +631,7 @@ object WhatsappShare {
         if (meta.isNotEmpty()) lines += meta.joinToString(" · ")
         lines += ""
         item.rating?.let { lines += "⭐ הציון שלי: " + Ratings.format(it) + "/10" }
-        val quote = personalLine.ifBlank { item.notes }.trim()
+        val quote = personalLine.trim()
         if (quote.isNotBlank()) lines += "💬 «" + quote + "»"
         if (item.overviewHe.isNotBlank()) lines += "📝 " + item.overviewHe.trim()
         lines += ""
@@ -944,6 +944,130 @@ object ActorLogic {
         note = note.trim(),
         updatedAt = nowMillis,
     )
+
+    /**
+     * Character this person played in [item] (099 section 2): Hebrew first,
+     * then English, from the title's cast; if that is blank, from the stored
+     * per-title actor rating. Blank when unknown (for example a creator).
+     */
+    fun characterForTitle(personId: Long, item: TitleItem, actorRating: ActorRating?): String {
+        val member = item.cast.firstOrNull { it.id == personId }
+        val fromCast = member?.characterHe?.ifBlank { member.characterEn } ?: ""
+        if (fromCast.isNotBlank()) return fromCast
+        val stored = actorRating?.titles?.firstOrNull { it.tmdbKey == item.tmdbKey }
+        return stored?.characterHe?.ifBlank { stored.characterEn } ?: ""
+    }
+
+    /**
+     * Immediate actor-rating save from the actor card (099 section 4): only
+     * the rating changes; the stored actor-level note and per-title entries
+     * stay exactly as they are, even if the note field holds unsaved text.
+     */
+    fun profileRatingOnlySave(
+        existing: ActorRating?,
+        personId: Long,
+        name: String,
+        profilePath: String?,
+        rating: Double?,
+        nowMillis: Long,
+    ): ActorRating = existing?.copy(
+        rating = rating,
+        updatedAt = nowMillis,
+    ) ?: ActorRating(
+        personId = personId,
+        nameHe = name,
+        profilePath = profilePath,
+        rating = rating,
+        updatedAt = nowMillis,
+    )
+
+    /**
+     * Note-only save from the actor card (099 section 4): only the
+     * actor-level note changes; the stored rating stays as it is.
+     */
+    fun profileNoteOnlySave(
+        existing: ActorRating?,
+        personId: Long,
+        name: String,
+        profilePath: String?,
+        note: String,
+        nowMillis: Long,
+    ): ActorRating = existing?.copy(
+        note = note.trim(),
+        updatedAt = nowMillis,
+    ) ?: ActorRating(
+        personId = personId,
+        nameHe = name,
+        profilePath = profilePath,
+        note = note.trim(),
+        updatedAt = nowMillis,
+    )
+
+    /**
+     * Immediate per-title rating save from «דירוג שחקנים» (099 section 4):
+     * only this title's entry rating changes (character and role fields are
+     * kept), the stored per-title note and actor-level note stay as they
+     * are, and the actor-level rating keeps the existing rule
+     * `rating ?: existing?.rating`.
+     */
+    fun titleRatingOnlySave(
+        existing: ActorRating?,
+        item: TitleItem,
+        member: CastMember,
+        rating: Double?,
+        nowMillis: Long,
+    ): ActorRating = titleEntrySave(existing, item, member, nowMillis) { stored ->
+        stored.copy(rating = rating)
+    }.copy(rating = rating ?: existing?.rating)
+
+    /**
+     * Note-only per-title save from «דירוג שחקנים» (099 section 4): only
+     * this title's entry note changes; the stored per-title rating and the
+     * actor-level rating stay as they are.
+     */
+    fun titleNoteOnlySave(
+        existing: ActorRating?,
+        item: TitleItem,
+        member: CastMember,
+        note: String,
+        nowMillis: Long,
+    ): ActorRating = titleEntrySave(existing, item, member, nowMillis) { stored ->
+        stored.copy(note = note.trim())
+    }
+
+    private fun titleEntrySave(
+        existing: ActorRating?,
+        item: TitleItem,
+        member: CastMember,
+        nowMillis: Long,
+        update: (ActorTitleRating) -> ActorTitleRating,
+    ): ActorRating {
+        val stored = existing?.titles?.firstOrNull { it.tmdbKey == item.tmdbKey }
+        val entry = update(
+            ActorTitleRating(
+                tmdbKey = item.tmdbKey,
+                titleHe = item.displayTitle,
+                characterHe = member.characterHe.ifBlank { stored?.characterHe ?: "" },
+                characterEn = member.characterEn.ifBlank { stored?.characterEn ?: "" },
+                roleHe = member.roleHe.ifBlank { stored?.roleHe ?: "" },
+                rating = stored?.rating,
+                note = stored?.note ?: "",
+                isSupporting = stored?.isSupporting ?: false,
+            ),
+        ).copy(updatedAt = nowMillis)
+        val titles = (existing?.titles ?: emptyList())
+            .filter { it.tmdbKey != item.tmdbKey } + entry
+        return ActorRating(
+            personId = member.id,
+            nameHe = member.nameHe.ifBlank { existing?.nameHe ?: "" },
+            nameEn = member.nameEn.ifBlank { existing?.nameEn ?: "" },
+            profilePath = member.profilePath ?: existing?.profilePath,
+            rating = existing?.rating,
+            titles = titles,
+            note = existing?.note ?: "",
+            updatedAt = nowMillis,
+        )
+    }
 }
 
 // ---------------------------------------------------------------- voice dictation parsing (6.3)

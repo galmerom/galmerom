@@ -265,6 +265,8 @@ class DomainTest {
         assertTrue(text.contains("⭐ הציון שלי: 9.5/10"))
         assertTrue(text.contains("⬇️ זמין גם באתר מורידים"))
         assertTrue(text.contains("איפה לצפות בישראל: נטפליקס"))
+        // 099 section 3: the private note never enters the share text.
+        assertFalse(text.contains("סדרה מעולה"))
 
         val bare = WhatsappShare.text(item())
         assertFalse(bare.contains("הציון שלי"))

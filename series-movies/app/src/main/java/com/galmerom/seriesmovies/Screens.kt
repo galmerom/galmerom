@@ -81,6 +81,7 @@ fun TitleCard(
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    characterLine: String? = null,
 ) {
     Card(
         modifier = modifier.fillMaxWidth()
@@ -127,6 +128,12 @@ fun TitleCard(
                 val english = item.titleEn.ifBlank { item.originalTitle }
                 if (english.isNotBlank() && english != item.displayTitle) {
                     Text(bidi(english), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!characterLine.isNullOrBlank()) {
+                    Text(
+                        bidi("בתפקיד: " + characterLine),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
                 val meta = mutableListOf<String>()
                 if (item.type == TitleType.MOVIE_COLLECTION) meta += "סדרת סרטים"

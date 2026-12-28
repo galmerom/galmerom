@@ -852,7 +852,20 @@ fun ActorScreen(controller: AppController, screen: Screen.Actor) {
         }
         // Rate the actor directly on the profile (079 section 4).
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            RatingPicker(rating = profileRating, onRatingChange = { profileRating = it })
+            RatingPicker(rating = profileRating, onRatingChange = { newRating ->
+                profileRating = newRating
+                controller.saveActorRating(
+                    ActorLogic.profileRatingOnlySave(
+                        existing = rating,
+                        personId = screen.personId,
+                        name = screen.name,
+                        profilePath = screen.profilePath,
+                        rating = newRating,
+                        nowMillis = System.currentTimeMillis(),
+                    ),
+                )
+                controller.toast("הציון של " + screen.name + " נשמר")
+            })
             OutlinedTextField(
                 value = profileNote,
                 onValueChange = { profileNote = it },
@@ -860,19 +873,18 @@ fun ActorScreen(controller: AppController, screen: Screen.Actor) {
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
-            PrimaryActionButton("שמור ציון לשחקן", onClick = {
+            PrimaryActionButton("שמור הערה", onClick = {
                 controller.saveActorRating(
-                    ActorLogic.profileRatingSave(
+                    ActorLogic.profileNoteOnlySave(
                         existing = rating,
                         personId = screen.personId,
                         name = screen.name,
                         profilePath = screen.profilePath,
-                        rating = profileRating,
                         note = profileNote,
                         nowMillis = System.currentTimeMillis(),
                     ),
                 )
-                controller.toast("הציון של " + screen.name + " נשמר")
+                controller.toast("ההערה נשמרה")
             })
         }
         if (rating != null && rating.titles.isNotEmpty()) {
@@ -895,7 +907,13 @@ fun ActorScreen(controller: AppController, screen: Screen.Actor) {
             Text("אין כותרים מהרשימה שלך עם השחקן הזה.")
         } else {
             myTitles.forEach { item ->
-                TitleCard(item = item, onClick = { controller.openDetails(item) })
+                TitleCard(
+                    item = item,
+                    onClick = { controller.openDetails(item) },
+                    characterLine = ActorLogic.characterForTitle(
+                        screen.personId, item, rating,
+                    ).ifBlank { null },
+                )
             }
         }
         SectionTitle("עוד דברים שלו/שלה עם ציון גבוה")
@@ -916,6 +934,9 @@ fun ActorScreen(controller: AppController, screen: Screen.Actor) {
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(bidi(result.displayTitle), fontWeight = FontWeight.Bold)
+                        if (result.displayCharacter.isNotBlank()) {
+                            Text(bidi("בתפקיד: " + result.displayCharacter))
+                        }
                         Text(
                             listOfNotNull(
                                 result.type.hebrew,
@@ -1062,9 +1083,25 @@ private fun ActorRatingRow(controller: AppController, item: TitleItem, member: C
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ProfileImage(member.profilePath, member.displayName, Modifier.size(64.dp))
+                ProfileImage(
+                    member.profilePath, member.displayName,
+                    Modifier.size(64.dp).clickable {
+                        controller.navigate(
+                            Screen.Actor(member.id, member.displayName, member.profilePath),
+                        )
+                    },
+                )
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(bidi(member.displayName), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        bidi(member.displayName),
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.clickable {
+                            controller.navigate(
+                                Screen.Actor(member.id, member.displayName, member.profilePath),
+                            )
+                        },
+                    )
                     val character = member.characterHe.ifBlank { member.characterEn }
                     if (character.isNotBlank()) {
                         Text(bidi(character), style = MaterialTheme.typography.bodyMedium)
@@ -1078,7 +1115,19 @@ private fun ActorRatingRow(controller: AppController, item: TitleItem, member: C
                     RatingPill(rating)
                 }
             }
-            RatingPicker(rating = rating, onRatingChange = { rating = it })
+            RatingPicker(rating = rating, onRatingChange = { newRating ->
+                rating = newRating
+                controller.saveActorRating(
+                    ActorLogic.titleRatingOnlySave(
+                        existing = existing,
+                        item = item,
+                        member = member,
+                        rating = newRating,
+                        nowMillis = System.currentTimeMillis(),
+                    ),
+                )
+                controller.toast("הציון של " + member.displayName + " נשמר")
+            })
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
@@ -1086,32 +1135,17 @@ private fun ActorRatingRow(controller: AppController, item: TitleItem, member: C
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
-            PrimaryActionButton("שמור ציון לשחקן", onClick = {
-                val now = System.currentTimeMillis()
-                val titles = (existing?.titles ?: emptyList())
-                    .filter { it.tmdbKey != item.tmdbKey } + ActorTitleRating(
-                    tmdbKey = item.tmdbKey,
-                    titleHe = item.displayTitle,
-                    characterHe = member.characterHe,
-                    characterEn = member.characterEn,
-                    roleHe = member.roleHe,
-                    rating = rating,
-                    note = note.trim(),
-                    updatedAt = now,
-                )
+            PrimaryActionButton("שמור הערה", onClick = {
                 controller.saveActorRating(
-                    ActorRating(
-                        personId = member.id,
-                        nameHe = member.nameHe,
-                        nameEn = member.nameEn,
-                        profilePath = member.profilePath,
-                        rating = rating ?: existing?.rating,
-                        titles = titles,
-                        note = existing?.note ?: "",
-                        updatedAt = now,
+                    ActorLogic.titleNoteOnlySave(
+                        existing = existing,
+                        item = item,
+                        member = member,
+                        note = note,
+                        nowMillis = System.currentTimeMillis(),
                     ),
                 )
-                controller.toast("הציון של " + member.displayName + " נשמר")
+                controller.toast("ההערה נשמרה")
             })
         }
     }

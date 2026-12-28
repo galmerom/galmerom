@@ -158,6 +158,15 @@ class ServerTmdbClient(
                 else -> TitleType.SERIES
             }
             val date = o.optString("first_air_date").ifBlank { o.optString("release_date") }
+            // personCredits entries carry the character (099 section 2);
+            // plain search results simply leave it blank.
+            val roles = o.optJSONArray("roles")?.optJSONObject(0)
+            val (characterHe, characterEn) = ActorLogic.characterFields(
+                characterHe = o.optString("characterHe"),
+                characterEn = o.optString("characterEn"),
+                character = o.optString("character"),
+                roleCharacter = roles?.optString("character") ?: "",
+            )
             TmdbSearchResult(
                 tmdbId = o.optLong("tmdbId", o.optLong("id")),
                 type = type,
@@ -175,6 +184,8 @@ class ServerTmdbClient(
                 tmdbRating = o.optDouble("tmdbRating", o.optDouble("vote_average", Double.NaN))
                     .takeIf { !it.isNaN() && it > 0 },
                 genres = parseGenres(o),
+                characterHe = characterHe,
+                characterEn = characterEn,
             )
         }.filter { it.tmdbId > 0 }
     }

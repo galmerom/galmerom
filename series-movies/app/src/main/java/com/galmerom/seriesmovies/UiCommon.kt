@@ -767,7 +767,7 @@ fun MoridimTag(item: TitleItem) {
 fun WhatsappShareDialog(item: TitleItem, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var personalLine by remember(item.tmdbKey) { mutableStateOf(item.notes) }
+    var personalLine by remember(item.tmdbKey) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     OpaqueAppDialog(
         title = "שתף המלצה לווטסאפ",
