@@ -99,6 +99,8 @@ fun ShabbatScreen(
             onReviews = { sheetFor = place.id },
             dealChains = if (showDeals) com.galmerom.karmielnow.domain.chainsForPlace(place, state.dealIndex) else emptyList(),
             onDeals = { if (showDeals) dealPlace = place.id },
+            showDeals = showDeals,
+            dealsLoaded = state.dealsLoaded,
             myUid = uid,
         )
     } else {
@@ -132,6 +134,8 @@ fun ShabbatScreen(
                         onHeart = { hearts.toggle("place:${item.id}") },
                         dealChains = if (showDeals) com.galmerom.karmielnow.domain.chainsForPlace(item, state.dealIndex) else emptyList(),
                         onDeals = { if (showDeals) dealPlace = item.id },
+                        showDeals = showDeals,
+                        dealsLoaded = state.dealsLoaded,
                     ) { selected = item.id }
                 }
                 if (shabbatTrucks.isNotEmpty()) {
@@ -171,6 +175,8 @@ fun ShabbatScreen(
                         onHeart = { hearts.toggle("place:${item.id}") },
                         dealChains = if (showDeals) com.galmerom.karmielnow.domain.chainsForPlace(item, state.dealIndex) else emptyList(),
                         onDeals = { if (showDeals) dealPlace = item.id },
+                        showDeals = showDeals,
+                        dealsLoaded = state.dealsLoaded,
                     ) { selected = item.id }
                 }
                 items(motzashTrucks, key = { "motzash-truck:${it.id}" }) { item ->

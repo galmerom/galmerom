@@ -261,6 +261,7 @@ data class Protocol(
     val title: String = "",
     val headline: String = "",
     val bullets: List<String> = emptyList(),
+    val outline: List<ProtocolLine> = emptyList(),
     val fileUrl: String = "",
     val transcriptUrl: String = "",
     val meetingAt: Long = 0L,
@@ -346,6 +347,7 @@ fun parseProtocol(id: String, raw: Map<String, Any?>): Protocol? {
         title = title,
         headline = asString(raw["headline_line2"]).orEmpty(),
         bullets = asStringList(raw["summary_bullets"]),
+        outline = parseProtocolOutline(raw["summary_expanded_outline"]),
         fileUrl = summaryFile.ifBlank { files.firstOrNull().orEmpty() },
         transcriptUrl = asString(raw["transcript_url"]).orEmpty(),
         meetingAt = epochMillis(raw["meeting_at"]) ?: 0L,
@@ -373,7 +375,7 @@ fun protocolsForScreen(items: List<Protocol>, body: String, query: String, now: 
 }
 
 private fun protocolHaystack(item: Protocol): String =
-    (listOf(item.title, item.headline) + item.bullets).joinToString(" ")
+    (listOf(item.title, item.headline) + item.bullets + item.outline.map { it.text }).joinToString(" ")
 
 private fun streetWords(street: String, query: String): Boolean {
     val words = yardKey(street).split(" ").filter { it.isNotEmpty() }

@@ -52,7 +52,10 @@ import com.galmerom.karmielnow.domain.Protocol
 import com.galmerom.karmielnow.domain.formatClock
 import com.galmerom.karmielnow.domain.formatDate
 import com.galmerom.karmielnow.domain.applyHiddenFeed
+import com.galmerom.karmielnow.domain.ProtocolLineKind
 import com.galmerom.karmielnow.domain.protocolBoldSegments
+import com.galmerom.karmielnow.domain.protocolDisplayLines
+import com.galmerom.karmielnow.domain.protocolLineMarker
 import com.galmerom.karmielnow.domain.protocolLinks
 import com.galmerom.karmielnow.domain.protocolsForScreen
 import androidx.compose.ui.text.buildAnnotatedString
@@ -627,28 +630,36 @@ private fun ProtocolRow(
     onToggle: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lines = protocolDisplayLines(item)
     FeedCard(false, onToggle) {
         FeedTitleRow(item.title, hearted, onHeart)
         if (item.headline.isNotBlank()) Text(item.headline, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
         if (expanded) {
-            item.bullets.forEach { bullet ->
+            lines.forEach { line ->
+                val heading = line.kind == ProtocolLineKind.HEADING
                 Text(
                     buildAnnotatedString {
-                        append("• ")
-                        protocolBoldSegments(bullet).forEach { (bold, segment) ->
-                            withStyle(SpanStyle(fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)) {
+                        append(protocolLineMarker(line))
+                        protocolBoldSegments(line.text).forEach { (bold, segment) ->
+                            withStyle(
+                                SpanStyle(
+                                    fontWeight = if (bold || heading) FontWeight.Bold else FontWeight.Normal,
+                                ),
+                            ) {
                                 append(segment)
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = if (line.level >= 2) 16.dp else 0.dp),
                 )
             }
         }
         protocolLinks(item).forEach { (label, url) ->
             TextButton(onClick = { openHttp(context, url) }) { Text(label) }
         }
-        CardFeedActions(expanded, item.bullets.isNotEmpty(), if (item.bullets.isNotEmpty()) onToggle else null, hiddenOnly, onHide)
+        CardFeedActions(expanded, lines.isNotEmpty(), if (lines.isNotEmpty()) onToggle else null, hiddenOnly, onHide)
     }
 }
 

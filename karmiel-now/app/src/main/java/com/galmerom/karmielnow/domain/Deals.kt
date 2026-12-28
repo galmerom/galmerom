@@ -117,6 +117,11 @@ class DealIndex(private val chains: List<DealChain>) {
             val wanted = place.dealChainIds.toSet()
             return chains.filter { it.chainId in wanted }
         }
+        // A stored empty `deal_chain_ids` is authoritative: the server blocked
+        // the name match on purpose (for example «W.B.B burger bar» must not
+        // match the «בורגרים» chain). Only a missing field falls back to
+        // matching the place name.
+        if (place.dealChainIdsPresent) return emptyList()
         return listOfNotNull(matchChain(place.name, foodOnly = true))
     }
 }
@@ -125,8 +130,9 @@ fun foodDealChains(chains: List<DealChain>): List<DealChain> =
     chains.filter { it.category.equals("food", ignoreCase = true) }
 
 /**
- * Explicit `deal_chain_ids` win. When that list is absent, match the place name
- * only against chains whose category is food.
+ * Explicit `deal_chain_ids` win, including a stored empty list (no deals).
+ * Only when the field is missing from the document, match the place name
+ * against chains whose category is food.
  */
 fun chainsForPlace(place: Place, index: DealIndex): List<DealChain> = index.chainsForPlace(place)
 

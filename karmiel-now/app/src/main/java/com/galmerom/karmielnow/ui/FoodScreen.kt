@@ -76,6 +76,8 @@ data class FoodState(
     val reviews: List<com.galmerom.karmielnow.domain.Review> = emptyList(),
     val deals: List<com.galmerom.karmielnow.domain.DealChain> = emptyList(),
     val dealIndex: DealIndex = DealIndex(emptyList()),
+    /** True once the deals catalog has been read; before that no «אין מבצעים» badge may show. */
+    val dealsLoaded: Boolean = false,
 )
 
 class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
@@ -105,6 +107,7 @@ class FoodViewModel(app: Application) : AndroidViewModel(app), MenuPhotoStore {
                     reviews = reviews ?: it.reviews,
                     deals = dealChains,
                     dealIndex = index,
+                    dealsLoaded = it.dealsLoaded || deals != null,
                     pendingPlaces = pending ?: it.pendingPlaces,
                     loading = false,
                     error = if (places == null && ratings == null && it.places.isEmpty()) "לא הצלחתי לטעון מקומות." else null,
@@ -248,9 +251,14 @@ fun FoodScreen(
     }
     val selectedKinds = (if (bars) kinds + ",bar" else kinds).split(",").filter { it.isNotBlank() }.toSet()
     var dealsByPlace by remember { mutableStateOf<Map<String, List<com.galmerom.karmielnow.domain.DealChain>>>(emptyMap()) }
+    // Which places/index the current dealsByPlace was computed for. The badge
+    // shows only when this matches the current state, so a place is never
+    // marked «אין מבצעים» just because its deals have not been computed yet.
+    var dealsComputedFor by remember { mutableStateOf<Pair<List<Place>, DealIndex>?>(null) }
     LaunchedEffect(state.places, state.dealIndex, showDeals) {
         if (!showDeals) {
             dealsByPlace = emptyMap()
+            dealsComputedFor = null
             return@LaunchedEffect
         }
         val places = state.places
@@ -258,7 +266,10 @@ fun FoodScreen(
         dealsByPlace = withContext(Dispatchers.Default) {
             places.associate { it.id to chainsForPlace(it, index) }
         }
+        dealsComputedFor = places to index
     }
+    val dealsLoaded = showDeals && state.dealsLoaded &&
+        dealsComputedFor?.first === state.places && dealsComputedFor?.second === state.dealIndex
     val family = remember(state.reviews, state.ratings) { familyAverages(state.reviews, state.ratings) }
     val base = state.places.filter { place ->
         placeVisible(place, now) &&
@@ -304,6 +315,8 @@ fun FoodScreen(
             saving = state.saving,
             dealChains = if (showDeals) dealsByPlace[place.id].orEmpty() else emptyList(),
             onDeals = { if (showDeals) dealFor = dealsByPlace[place.id].orEmpty() },
+            showDeals = showDeals,
+            dealsLoaded = dealsLoaded,
             myUid = uid,
         )
     } else {
@@ -394,6 +407,8 @@ fun FoodScreen(
                             onHeart = { hearts.toggle(item.id) },
                             dealChains = if (showDeals) dealsByPlace[item.id].orEmpty() else emptyList(),
                             onDeals = { if (showDeals) dealFor = dealsByPlace[item.id].orEmpty() },
+                            showDeals = showDeals,
+                            dealsLoaded = dealsLoaded,
                             hiddenOnly = hiddenOnly,
                             onHide = { hidden.toggle(item.id, !hiddenOnly) },
                         ) { selected = item.id }
@@ -418,6 +433,8 @@ fun FoodScreen(
                         onHeart = { hearts.toggle(item.id) },
                         dealChains = if (showDeals) dealsByPlace[item.id].orEmpty() else emptyList(),
                         onDeals = { if (showDeals) dealFor = dealsByPlace[item.id].orEmpty() },
+                        showDeals = showDeals,
+                        dealsLoaded = dealsLoaded,
                         hiddenOnly = hiddenOnly,
                         onHide = { hidden.toggle(item.id, !hiddenOnly) },
                     ) { selected = item.id }
@@ -490,6 +507,8 @@ fun PlaceRow(
     onHeart: () -> Unit = {},
     dealChains: List<com.galmerom.karmielnow.domain.DealChain> = emptyList(),
     onDeals: () -> Unit = {},
+    showDeals: Boolean = false,
+    dealsLoaded: Boolean = false,
     hiddenOnly: Boolean = false,
     onHide: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -500,8 +519,12 @@ fun PlaceRow(
             hearted,
             onHeart,
             trailing = {
-                if (dealChains.isNotEmpty()) {
-                    TextButton(onClick = onDeals) { Text("הטבות") }
+                if (showDeals && dealsLoaded) {
+                    DealsBadge(
+                        label = if (dealChains.isNotEmpty()) "יש מבצעים" else "אין מבצעים",
+                        hasDeals = dealChains.isNotEmpty(),
+                        onClick = onDeals,
+                    )
                 }
             },
         )

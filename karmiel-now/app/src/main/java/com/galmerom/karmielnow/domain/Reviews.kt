@@ -96,3 +96,90 @@ fun familyAverages(reviews: List<Review>, legacy: List<FamilyRating>): Map<Strin
     val ids = reviews.map { it.placeId } + legacy.map { it.placeId }
     return ids.distinct().mapNotNull { id -> familyAverage(id, reviews, legacy)?.let { id to it } }.toMap()
 }
+
+/** Display list for «הביקורת שלנו»: the user's reviews (newest first) plus the legacy rating when it adds something. */
+data class OurReviewEntries(
+    val reviews: List<Review> = emptyList(),
+    val legacy: FamilyRating? = null,
+) {
+    val count: Int get() = reviews.size + if (legacy == null) 0 else 1
+    val latestStars: Int? get() = reviews.firstOrNull()?.stars ?: legacy?.stars
+    val latestText: String? get() = if (reviews.isNotEmpty()) reviews.first().text else legacy?.text
+}
+
+/** Trim and collapse every whitespace run to one space, for duplicate comparison. */
+fun normalizedReviewText(text: String?): String =
+    text.orEmpty().split(' ', '\t', '\n', '\r').filter { it.isNotEmpty() }.joinToString(" ")
+
+/**
+ * Collapse consecutive identical lines, identical repeated sentences, and an
+ * exact repeated phrase (the same words twice in a row) inside one text.
+ */
+fun collapseRepeatedReviewText(text: String): String {
+    val lines = mutableListOf<String>()
+    for (rawLine in text.split('\n')) {
+        val line = collapseRepeatedSentences(rawLine.trim())
+        if (line.isEmpty()) continue
+        if (lines.lastOrNull()?.let { normalizedReviewText(it) } == normalizedReviewText(line)) continue
+        lines += line
+    }
+    return lines.joinToString("\n")
+}
+
+private fun collapseRepeatedSentences(line: String): String {
+    if (line.isEmpty()) return line
+    val sentences = mutableListOf<String>()
+    var start = 0
+    for (i in line.indices) {
+        val decimalPoint = line[i] == '.' && i > 0 && i + 1 < line.length &&
+            line[i - 1].isDigit() && line[i + 1].isDigit()
+        if (line[i] in ".!?…" && !decimalPoint) {
+            sentences += line.substring(start, i + 1).trim()
+            start = i + 1
+        }
+    }
+    if (start < line.length) sentences += line.substring(start).trim()
+    val kept = mutableListOf<String>()
+    for (sentence in sentences.filter { it.isNotEmpty() }) {
+        if (kept.lastOrNull()?.let { normalizedReviewText(it) } == normalizedReviewText(sentence)) continue
+        kept += sentence
+    }
+    return collapseRepeatedPhrase(kept.joinToString(" "))
+}
+
+/** «א ב ג א ב ג» (three or more words repeated exactly) becomes «א ב ג» once. */
+private fun collapseRepeatedPhrase(text: String): String {
+    val words = text.split(' ').filter { it.isNotEmpty() }
+    if (words.size < 6) return text
+    for (patternSize in 3..words.size / 2) {
+        if (words.size % patternSize != 0) continue
+        val pattern = words.subList(0, patternSize)
+        val repeats = (0 until words.size step patternSize).all { offset ->
+            words.subList(offset, offset + patternSize) == pattern
+        }
+        if (repeats) return pattern.joinToString(" ")
+    }
+    return text
+}
+
+/**
+ * Build the «הביקורת שלנו» list. The legacy [mine] entry is dropped when a
+ * review already carries the same normalized text, or — when the legacy text
+ * is blank — the same stars. Every displayed text is cleaned of repeated
+ * lines/sentences. Order is kept (newest review first, legacy last).
+ */
+fun ourReviewEntries(myReviews: List<Review>, mine: FamilyRating?): OurReviewEntries {
+    val cleanedReviews = myReviews.map { review ->
+        review.copy(text = review.text?.let { collapseRepeatedReviewText(it) }?.ifBlank { null })
+    }
+    val legacy = mine?.let { rating ->
+        val cleanedText = rating.text?.let { collapseRepeatedReviewText(it) }?.ifBlank { null }
+        val duplicate = if (cleanedText.isNullOrBlank()) {
+            cleanedReviews.any { it.stars == rating.stars }
+        } else {
+            cleanedReviews.any { normalizedReviewText(it.text) == normalizedReviewText(cleanedText) }
+        }
+        if (duplicate) null else rating.copy(text = cleanedText)
+    }
+    return OurReviewEntries(cleanedReviews, legacy)
+}

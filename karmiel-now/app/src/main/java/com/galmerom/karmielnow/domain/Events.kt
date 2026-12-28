@@ -305,3 +305,34 @@ fun eventShareText(item: EventItem): String = buildString {
         append(item.url)
     }
 }
+
+/** Lowercase, trimmed, single-spaced text for event search. */
+fun normalizeEventSearchText(text: String): String =
+    text.lowercase().split(' ', '\t', '\n', '\r').filter { it.isNotEmpty() }.joinToString(" ")
+
+/** One normalized searchable string per event: title, venue, city, town, synopsis and cast. */
+fun eventSearchText(item: EventItem): String = normalizeEventSearchText(
+    (listOf(item.title, item.venue, item.city, item.town, item.synopsis.orEmpty()) + item.cast)
+        .joinToString(" "),
+)
+
+/**
+ * Search index built once when the events list changes: event id to its
+ * normalized searchable string. Queries never rebuild it.
+ */
+fun buildEventSearchIndex(items: List<EventItem>): Map<String, String> =
+    items.associate { it.id to eventSearchText(it) }
+
+/**
+ * Events matching [query] against a prebuilt [index]. Every query word must
+ * appear in the event's searchable string; an empty query returns [items]
+ * unchanged, so clearing the search restores the filtered list as before.
+ */
+fun filterEventsBySearch(items: List<EventItem>, index: Map<String, String>, query: String): List<EventItem> {
+    val words = normalizeEventSearchText(query).split(' ').filter { it.isNotEmpty() }
+    if (words.isEmpty()) return items
+    return items.filter { item ->
+        val haystack = index[item.id] ?: eventSearchText(item)
+        words.all { word -> haystack.contains(word) }
+    }
+}

@@ -58,6 +58,8 @@ data class Place(
     val expireAt: Long? = null,
     val firstSeenAt: Long? = null,
     val dealChainIds: List<String> = emptyList(),
+    /** True when the document stored `deal_chain_ids` at all; a stored empty list means «no deals» on purpose. */
+    val dealChainIdsPresent: Boolean = false,
 )
 
 fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
@@ -98,6 +100,7 @@ fun parsePlace(id: String, raw: Map<String, Any?>): Place? {
         expireAt = epochMillis(raw["expire_at"]),
         firstSeenAt = epochMillis(raw["first_seen_at"]),
         dealChainIds = asStringList(raw["deal_chain_ids"]),
+        dealChainIdsPresent = raw.containsKey("deal_chain_ids"),
     )
 }
 

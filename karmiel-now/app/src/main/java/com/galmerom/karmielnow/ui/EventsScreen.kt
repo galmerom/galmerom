@@ -18,7 +18,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +33,8 @@ import com.galmerom.karmielnow.data.mergeArtistShowsIntoEvents
 import com.google.firebase.auth.FirebaseAuth
 import com.galmerom.karmielnow.domain.EventItem
 import com.galmerom.karmielnow.domain.applyHeartsOnly
+import com.galmerom.karmielnow.domain.buildEventSearchIndex
+import com.galmerom.karmielnow.domain.filterEventsBySearch
 import com.galmerom.karmielnow.domain.applyHiddenFeed
 import com.galmerom.karmielnow.domain.compactHebrewDateRangesFromMillis
 import com.galmerom.karmielnow.domain.eventAnchor
@@ -42,6 +46,10 @@ import com.galmerom.karmielnow.domain.eventShareText
 import com.galmerom.karmielnow.domain.eventTypeLabel
 import com.galmerom.karmielnow.domain.formatEventWhen
 import com.galmerom.karmielnow.domain.splitEventFeed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 private val TYPES = listOf("" to "הכל", "concert" to "הופעות", "theater" to "תיאטרון", "lecture" to "הרצאות", "festival" to "פסטיבלים")
 
 @Composable
@@ -67,6 +75,10 @@ fun EventsScreen(
     var toDate by remember { mutableStateOf<Long?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var zoom by remember { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var debouncedQuery by remember { mutableStateOf("") }
+    var searchIndex by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var matchedIds by remember { mutableStateOf<Set<String>?>(null) }
     // Favorite-artist shows (north) join the feed with an «אמן מועדף» mark.
     val artistUid = remember { FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }
     val artistsRepo = remember { ArtistsRepository(context) }
@@ -78,6 +90,37 @@ fun EventsScreen(
     val favoriteShows = filterFavoriteNorthShows(northShows, favoriteArtists, now)
     val wazeByShowId = favoriteShows.associate { "artist-show:${it.id}" to it.wazeUrl }
     val allItems = mergeArtistShowsIntoEvents(state.events, favoriteShows)
+    // Fast search (APP_RULES 23): the lowercase index is built once when the
+    // events data changes, typing is debounced by 250 ms while the text field
+    // itself updates immediately, and filtering runs on Dispatchers.Default,
+    // never synchronously in composition. Filter chips still apply at once,
+    // because they only narrow the already-matched ids below.
+    LaunchedEffect(state.events, northShows, favoriteArtists) {
+        val merged = mergeArtistShowsIntoEvents(
+            state.events,
+            filterFavoriteNorthShows(northShows, favoriteArtists, now),
+        )
+        searchIndex = withContext(Dispatchers.Default) { buildEventSearchIndex(merged) }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { query }.collectLatest { typed ->
+            if (typed.isBlank()) {
+                debouncedQuery = ""
+            } else {
+                delay(250)
+                debouncedQuery = typed
+            }
+        }
+    }
+    LaunchedEffect(searchIndex, debouncedQuery) {
+        matchedIds = if (debouncedQuery.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                filterEventsBySearch(allItems, searchIndex, debouncedQuery).map { it.id }.toSet()
+            }
+        }
+    }
     val split = splitEventFeed(
         items = allItems,
         now = now,
@@ -93,21 +136,29 @@ fun EventsScreen(
         toDate = toDate,
     )
     LaunchedEffect(split.seenNewIds) { onRememberNew(split.fresh.map { it.id }.toSet(), split.liveIds) }
+    val searchIds = matchedIds
     val fresh = applyHiddenFeed(
         applyHeartsOnly(split.fresh, heartsOnly, hearts.ids) { it.id },
         hidden.ids,
         hiddenOnly,
-    ) { it.id }
+    ) { it.id }.filter { searchIds == null || it.id in searchIds }
     val feed = applyHiddenFeed(
         applyHeartsOnly(split.main, heartsOnly, hearts.ids) { it.id },
         hidden.ids,
         hiddenOnly,
-    ) { it.id }
+    ) { it.id }.filter { searchIds == null || it.id in searchIds }
     val groups = feed.groupBy { eventDayTitle(eventAnchor(it, now), now) }
     val showCity = eventOutsideAreaOn(tiers)
     Column(Modifier.fillMaxSize()) {
+        FeedSearchBar(
+            query,
+            { query = it },
+            "חיפוש אירוע",
+            heartsOnly,
+            { heartsOnly = !heartsOnly },
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
             DateRangeControls(fromDate, toDate, { fromDate = it }, { toDate = it })
         }
         FilterBar {
@@ -121,7 +172,8 @@ fun EventsScreen(
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
         hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-        if (allItems.isEmpty()) EmptyNote("אין אירועים להצגה.")
+        if (debouncedQuery.isNotBlank() && fresh.isEmpty() && feed.isEmpty()) EmptyNote("לא נמצאו אירועים בחיפוש")
+        else if (allItems.isEmpty()) EmptyNote("אין אירועים להצגה.")
         else if (onlyNew && fresh.isEmpty()) EmptyNote("אין אירועים חדשים.")
         else if (heartsOnly && fresh.isEmpty() && feed.isEmpty()) EmptyNote("אין לבבות בסינון הזה.")
         else if (hiddenOnly && fresh.isEmpty() && feed.isEmpty()) EmptyNote("אין פריטים מוסתרים.")

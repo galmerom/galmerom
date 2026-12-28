@@ -3,6 +3,8 @@ package com.galmerom.karmielnow.ui
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeliveryDining
@@ -22,13 +25,20 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.domain.DealChain
 import com.galmerom.karmielnow.domain.FamilyRating
@@ -46,6 +56,7 @@ import com.galmerom.karmielnow.domain.menuGroups
 import com.galmerom.karmielnow.domain.menuIsProcessing
 import com.galmerom.karmielnow.domain.menuUpdatedLabel
 import com.galmerom.karmielnow.domain.menuSourceLabel
+import com.galmerom.karmielnow.domain.ourReviewEntries
 
 @Composable
 fun PlaceDetail(
@@ -65,6 +76,8 @@ fun PlaceDetail(
     saving: Boolean = false,
     dealChains: List<DealChain> = emptyList(),
     onDeals: () -> Unit = {},
+    showDeals: Boolean = false,
+    dealsLoaded: Boolean = false,
     myUid: String = "",
     modifier: Modifier = Modifier,
 ) {
@@ -99,16 +112,9 @@ fun PlaceDetail(
         }
         val myReviews = reviews.filter { it.authorUid == myUid && myUid.isNotBlank() }
             .sortedByDescending { it.createdAt ?: 0L }
-        if (myReviews.isNotEmpty() || mine != null) {
-            Text("הביקורת שלנו", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            myReviews.forEach { review -> ReviewLine(review) }
-            mine?.let { rating ->
-                Text(
-                    "${rating.displayName.ifBlank { "אנחנו" }} · ${rating.stars}★",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                rating.text?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-            }
+        val ourReviews = ourReviewEntries(myReviews, mine)
+        if (ourReviews.count > 0) {
+            OurReviewCard(place.id, ourReviews)
         }
         if (place.phone.isNotBlank()) {
             Button(
@@ -128,8 +134,12 @@ fun PlaceDetail(
                 Text("אתר")
             }
         }
-        if (dealChains.isNotEmpty()) {
-            Button(onClick = onDeals, modifier = Modifier.fillMaxWidth()) { Text("הטבות") }
+        if (showDeals && dealsLoaded) {
+            DealsBadge(
+                label = if (dealChains.isNotEmpty()) "יש מבצעים" else "אין מבצעים",
+                hasDeals = dealChains.isNotEmpty(),
+                onClick = onDeals,
+            )
         }
         Button(onClick = onRate, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
             Text(
@@ -145,6 +155,83 @@ fun PlaceDetail(
     }
     FeedScrollbar(scroll)
     }
+}
+
+/**
+ * «הביקורת שלנו» in its own card, collapsed by default. The header shows the
+ * review count, the latest stars and the first line of the latest text; a tap
+ * opens the full content and a second tap collapses it again. Keyed by place
+ * id, so opening another restaurant starts collapsed.
+ */
+@Composable
+private fun OurReviewCard(placeId: String, entries: com.galmerom.karmielnow.domain.OurReviewEntries) {
+    var expanded by rememberSaveable(placeId) { mutableStateOf(false) }
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    ) {
+        Column(
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    val countLabel = if (entries.count == 1) "ביקורת אחת" else "${entries.count} ביקורות"
+                    val starsLabel = entries.latestStars?.let { " · $it★" }.orEmpty()
+                    Text(
+                        "הביקורת שלנו · $countLabel$starsLabel",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    entries.latestText?.lineSequence()?.firstOrNull { it.isNotBlank() }?.let { firstLine ->
+                        Text(
+                            firstLine,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Text(if (expanded) "▴" else "▾", style = MaterialTheme.typography.titleMedium)
+            }
+            if (expanded) {
+                entries.reviews.forEach { review -> ReviewLine(review) }
+                entries.legacy?.let { rating ->
+                    Text(
+                        "${rating.displayName.ifBlank { "אנחנו" }} · ${rating.stars}★",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    rating.text?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Deals badge with exactly two states: «יש מבצעים» in the primary color,
+ * tapping opens the deals dialog; «אין מבצעים» as a neutral gray badge that
+ * is not clickable. Callers gate it on `showDeals` and the loaded flag, so it
+ * never claims «אין מבצעים» before the deals data has arrived.
+ */
+@Composable
+fun DealsBadge(label: String, hasDeals: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (hasDeals) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (hasDeals) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+            )
+            .then(if (hasDeals) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 @Composable

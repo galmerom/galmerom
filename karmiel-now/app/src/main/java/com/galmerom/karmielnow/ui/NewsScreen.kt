@@ -5,9 +5,11 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -257,21 +260,28 @@ private fun NewsCard(
                 modifier = if (source.url.isBlank()) Modifier else Modifier.clickable { openHttp(context, source.url) },
             )
         }
-        if (item.url.isNotBlank()) {
-            Text(
-                "לכתבה המלאה ›",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { openArticle(context, item) },
-            )
+        // «לכתבה המלאה ›» on the right (start in RTL) and the hide action on
+        // the left of the same row. Without a URL the hide action sits alone
+        // on the left. Other feeds keep using CardFeedActions unchanged.
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (item.url.isNotBlank()) {
+                Text(
+                    "לכתבה המלאה ›",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { openArticle(context, item) },
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            TextButton(onClick = onHide) {
+                Text(if (hiddenOnly) "בטל הסתרה" else "הסתר")
+            }
         }
-        CardFeedActions(
-            expanded = false,
-            canExpand = false,
-            onExpand = null,
-            hiddenOnly = hiddenOnly,
-            onHide = onHide,
-        )
     }
 }
 
