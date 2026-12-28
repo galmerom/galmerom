@@ -3,10 +3,12 @@ package com.galmerom.meetupspeakers
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,13 +21,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,9 +54,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Long-press tip on the search bar (1.0.7, Gal's request). */
+/** Long-press explanation on the search bar (1.0.7, Gal's request). */
 const val SEARCH_COMMA_TIP =
-    "ניתן להכניס מילים מרובות מופרדות בפסיק כדי לחפש מספר מונחים ביחד"
+    "ניתן להכניס מילים מרובות מופרדות בפסיק כדי לחפש מספר מונחים ביחד."
+
+/** 1.0.8 (Gal's request): comma-separated words are OR by default; the long-press dialog lets the user switch to AND. */
+const val SEARCH_MODE_CHOICE_TITLE = "סוג החיפוש למילים מופרדות בפסיק"
+const val SEARCH_MODE_ANY_LABEL = "לפחות אחת (OR)"
+const val SEARCH_MODE_ANY_HINT = "מספיק שאחת המילים תופיע (ברירת מחדל)"
+const val SEARCH_MODE_ALL_LABEL = "כל המילים (AND)"
+const val SEARCH_MODE_ALL_HINT = "כל המילים חייבות להופיע"
 
 /**
  * Detects a long press without consuming any pointer event
@@ -384,8 +393,9 @@ fun SpeakerListScreen(
             )
         }
 
-        // 2) One compact search row (1.0.7 mockup), RTL right to left:
-        // search field, «חפש» button, match-mode dropdown pill.
+        // 2) One search row (1.0.8), RTL right to left: wide search field
+        // and the «חפש» button only. The match mode (OR by default) is
+        // chosen in the long-press dialog on the field.
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -438,44 +448,6 @@ fun SpeakerListScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     Text("חפש", fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-                var modeMenuExpanded by remember { mutableStateOf(false) }
-                Box {
-                    OutlinedButton(
-                        onClick = { modeMenuExpanded = true },
-                        modifier = Modifier.height(56.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
-                    ) {
-                        Text(
-                            keywordState.mode.hebrew + " ▾",
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = modeMenuExpanded,
-                        onDismissRequest = { modeMenuExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(KeywordMode.ANY.hebrew) },
-                            onClick = {
-                                modeMenuExpanded = false
-                                listState.keywordState =
-                                    keywordState.copy(mode = KeywordMode.ANY)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(KeywordMode.ALL.hebrew) },
-                            onClick = {
-                                modeMenuExpanded = false
-                                listState.keywordState =
-                                    keywordState.copy(mode = KeywordMode.ALL)
-                            },
-                        )
-                    }
                 }
             }
             if (keywordState.keywords.isNotEmpty()) {
@@ -631,11 +603,31 @@ fun SpeakerListScreen(
 
     if (showSearchTip) {
         OpaqueAppDialog(
-            title = "טיפ חיפוש",
+            title = "חיפוש עם פסיקים",
             onDismiss = { showSearchTip = false },
-            dismissText = "הבנתי",
+            dismissText = "סגור",
         ) {
             Text(SEARCH_COMMA_TIP)
+            Text(SEARCH_MODE_CHOICE_TITLE, fontWeight = FontWeight.Bold)
+            Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+                SearchModeOption(
+                    label = SEARCH_MODE_ANY_LABEL,
+                    hint = SEARCH_MODE_ANY_HINT,
+                    selected = keywordState.mode == KeywordMode.ANY,
+                    onSelect = {
+                        // Changing keywordState.mode re-applies an active search.
+                        listState.keywordState = listState.keywordState.copy(mode = KeywordMode.ANY)
+                    },
+                )
+                SearchModeOption(
+                    label = SEARCH_MODE_ALL_LABEL,
+                    hint = SEARCH_MODE_ALL_HINT,
+                    selected = keywordState.mode == KeywordMode.ALL,
+                    onSelect = {
+                        listState.keywordState = listState.keywordState.copy(mode = KeywordMode.ALL)
+                    },
+                )
+            }
         }
     }
 
@@ -650,6 +642,30 @@ fun SpeakerListScreen(
             },
         ) {
             Text("האם לאפס רלוונטיות לכל המרצים?")
+        }
+    }
+}
+
+/** One radio option in the long-press search dialog (1.0.8). The whole row is clickable; RTL layout puts the radio on the right. */
+@Composable
+private fun SearchModeOption(
+    label: String,
+    hint: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, fontWeight = FontWeight.Bold)
+            Text(hint, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

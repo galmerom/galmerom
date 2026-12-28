@@ -23,12 +23,11 @@ class MeetupSpeakersV107Test {
         assertTrue(list.contains("trailingIcon = if (keywordState.text.isNotEmpty())"))
         assertTrue(list.contains("Text(\"×\""))
         assertTrue(list.contains("listState.keywordState = keywordState.clear()"))
-        // Match-mode dropdown pill shows only the mode and an arrow.
-        assertTrue(list.contains("keywordState.mode.hebrew + \" ▾\""))
-        assertTrue(list.contains("Text(KeywordMode.ANY.hebrew)"))
-        assertTrue(list.contains("Text(KeywordMode.ALL.hebrew)"))
-        assertTrue(list.contains("keywordState.copy(mode = KeywordMode.ANY)"))
-        assertTrue(list.contains("keywordState.copy(mode = KeywordMode.ALL)"))
+        // 1.0.8: the match-mode dropdown was removed from the row; the mode
+        // is chosen in the long-press dialog (see MeetupSpeakersV108Test).
+        assertFalse(list.contains("keywordState.mode.hebrew + \" ▾\""))
+        assertTrue(list.contains("listState.keywordState.copy(mode = KeywordMode.ANY)"))
+        assertTrue(list.contains("listState.keywordState.copy(mode = KeywordMode.ALL)"))
         assertFalse(list.contains("התאמה: לפחות אחת"))
     }
 
@@ -77,7 +76,7 @@ class MeetupSpeakersV107Test {
     @Test
     fun longPressCommaTipSource() {
         assertEquals(
-            "ניתן להכניס מילים מרובות מופרדות בפסיק כדי לחפש מספר מונחים ביחד",
+            "ניתן להכניס מילים מרובות מופרדות בפסיק כדי לחפש מספר מונחים ביחד.",
             SEARCH_COMMA_TIP,
         )
         val list = mainSource("SpeakerListScreen.kt")
@@ -88,7 +87,7 @@ class MeetupSpeakersV107Test {
         assertTrue(list.contains("PointerEventPass.Initial"))
         assertFalse(list.contains(".consume()"))
         assertTrue(list.contains("OpaqueAppDialog("))
-        assertTrue(list.contains("dismissText = \"הבנתי\""))
+        assertTrue(list.contains("dismissText = \"סגור\""))
     }
 
     @Test
@@ -162,14 +161,14 @@ class MeetupSpeakersV107Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.7\""))
+        assertTrue(gradle.contains("versionName = \"1.0.8\""))
         assertFalse(gradle.contains("versionName = \"1.0.6\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.7"))
+        assertTrue(readme.contains("1.0.8"))
         assertTrue(readme.contains("in-memory index"))
         assertTrue(readme.contains("250 ms"))
         assertTrue(readme.contains("חפש"))

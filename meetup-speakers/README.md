@@ -1,11 +1,12 @@
-# מרצים למיטאפים (meetup-speakers) v1.0.7
+# מרצים למיטאפים (meetup-speakers) v1.0.8
 
 Android app (Kotlin, Jetpack Compose, Material 3, Hebrew RTL) for finding
 meetup speakers: speaker list with domain/subcategory/residence/talk-location/
 outreach filters, a compact «איפוס» reset, one compact search row below the filter row
-(search field with a × clear, a «חפש» button that applies the text at
-once, and a match-mode dropdown «לפחות אחת» / «כל המילים»; a long press
-on the search bar shows the comma tip for multiple keywords) with bilingual Hebrew <-> English synonym search
+(a wide search field with a × clear and a «חפש» button that applies the
+text at once; comma-separated words match any of them (OR) by default, and
+a long press on the search field opens the comma explanation together with
+a radio choice between «לפחות אחת (OR)» and «כל המילים (AND)») with bilingual Hebrew <-> English synonym search
 (including Industry 4.0 terms), user-added categories managed from
 «ניהול קטגוריות» in the right-side drawer (add, rename, delete, and hide or
 restore the built-in categories), speaker card with a numeric rating badge
@@ -24,7 +25,7 @@ setting render the same text size. Speaker search uses an in-memory index,
 a 250 ms typing debounce and background execution, so typing stays fast
 even with thousands of speakers.
 
-Package: `com.galmerom.meetupspeakers`, versionName `1.0.7`.
+Package: `com.galmerom.meetupspeakers`, versionName `1.0.8`.
 
 ## Data
 
