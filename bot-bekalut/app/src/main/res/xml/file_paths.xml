@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the cache subdirectory used for «העתק תמונה» / «העתק פוסט» files. -->
+<paths>
+    <cache-path
+        name="shared"
+        path="shared/" />
+</paths>

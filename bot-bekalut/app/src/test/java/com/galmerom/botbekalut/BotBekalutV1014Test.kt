@@ -250,7 +250,9 @@ class BotBekalutV1014Test {
         assertEquals(
             listOf(
                 MomMedia("image", "https://example.com/i.jpg", "תמונה"),
-                MomMedia("video", "https://example.com/v.mp4", "סרטון"),
+                // 1.0.22: a video's name is its own field (stored as `name`),
+                // no longer the image `alt`.
+                MomMedia("video", "https://example.com/v.mp4", name = "סרטון"),
             ),
             momMediaForArticle(message, whole),
         )
@@ -310,8 +312,8 @@ class BotBekalutV1014Test {
     @Test
     fun versionIs1014() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 22"))
-        assertTrue(gradle.contains("versionName = \"1.0.21\""))
+        assertTrue(gradle.contains("versionCode = 23"))
+        assertTrue(gradle.contains("versionName = \"1.0.22\""))
     }
 
     @Test

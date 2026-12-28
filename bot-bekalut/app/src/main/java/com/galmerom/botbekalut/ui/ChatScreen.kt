@@ -95,6 +95,7 @@ import com.galmerom.botbekalut.UiState
 import com.galmerom.botbekalut.domain.Block
 import com.galmerom.botbekalut.domain.BotButton
 import com.galmerom.botbekalut.domain.ChatMessage
+import com.galmerom.botbekalut.domain.DigestFeedbackItem
 import com.galmerom.botbekalut.domain.ChatRow
 import com.galmerom.botbekalut.domain.FEEDBACK_ITEM_KEY_MESSAGE
 import com.galmerom.botbekalut.domain.FeedbackLayoutKind
@@ -107,6 +108,13 @@ import com.galmerom.botbekalut.domain.feedbackRowsForSegments
 import com.galmerom.botbekalut.domain.momArticleLayoutForMessage
 import com.galmerom.botbekalut.domain.KOREH_BOT_ID
 import com.galmerom.botbekalut.domain.momPickMapKey
+import com.galmerom.botbekalut.domain.postCopyArticleText
+import com.galmerom.botbekalut.domain.postCopyFeedbackText
+import com.galmerom.botbekalut.domain.postCopyMediaForArticle
+import com.galmerom.botbekalut.domain.postCopyMediaForFeedbackItem
+import com.galmerom.botbekalut.domain.postCopyMediaForWholeMessage
+import com.galmerom.botbekalut.domain.postCopyPlan
+import com.galmerom.botbekalut.domain.postCopyWholeMessageText
 import com.galmerom.botbekalut.domain.ScrollResyncTrigger
 import com.galmerom.botbekalut.domain.buildChatRows
 import com.galmerom.botbekalut.domain.computePostDeleteScrollTarget
@@ -1048,6 +1056,43 @@ private fun MessageBubble(
             )
         }
     }
+    // «העתק פוסט» (tap) / share (long press) of an article row, a feedback
+    // row and the whole-message bottom row (1.0.22). Per-article media is
+    // the same assignment a «לאמא» pick stores.
+    val copyScope = rememberCoroutineScope()
+    fun copyArticlePost(article: MomArticle, share: Boolean) {
+        copyOrSharePost(
+            context,
+            postCopyPlan(
+                postCopyArticleText(message, article),
+                postCopyMediaForArticle(message, article),
+            ),
+            copyScope,
+            share,
+        )
+    }
+    fun copyFeedbackPost(item: DigestFeedbackItem, share: Boolean) {
+        copyOrSharePost(
+            context,
+            postCopyPlan(
+                postCopyFeedbackText(message, item),
+                postCopyMediaForFeedbackItem(message, item, feedbackLayout.items),
+            ),
+            copyScope,
+            share,
+        )
+    }
+    fun copyWholePost(share: Boolean) {
+        copyOrSharePost(
+            context,
+            postCopyPlan(
+                postCopyWholeMessageText(message),
+                postCopyMediaForWholeMessage(message),
+            ),
+            copyScope,
+            share,
+        )
+    }
     // No long-press handler on the message: a long press must not open the delete
     // dialog. Deletion is only through the trash icon at the end of the message;
     // a long press on text selects a news item or starts manual text selection.
@@ -1193,6 +1238,18 @@ private fun MessageBubble(
                                     it.segmentIndex == segmentIndex
                                 },
                                 wholeMessageRows = true,
+                                onCopyArticlePost = { article ->
+                                    copyArticlePost(article, share = false)
+                                },
+                                onShareArticlePost = { article ->
+                                    copyArticlePost(article, share = true)
+                                },
+                                onCopyFeedbackPost = { item ->
+                                    copyFeedbackPost(item, share = false)
+                                },
+                                onShareFeedbackPost = { item ->
+                                    copyFeedbackPost(item, share = true)
+                                },
                             )
                         }
                         is VideoSegment.Video -> {
@@ -1237,6 +1294,9 @@ private fun MessageBubble(
                                         } else {
                                             null
                                         },
+                                        playbackKey = "${message.id}:preview:${segment.index}",
+                                        activePlaybackKey = playingVideo,
+                                        onActivatePlayback = onPlayVideo,
                                     )
                                 }
                             }
@@ -1279,6 +1339,9 @@ private fun MessageBubble(
                 } else {
                     null
                 },
+                playbackKey = "${message.id}:preview:legacy",
+                activePlaybackKey = playingVideo,
+                onActivatePlayback = onPlayVideo,
             )
         }
         if (extendedBody != null) {
@@ -1305,6 +1368,34 @@ private fun MessageBubble(
                     itemFeedbackEnabled = markdownFeedbackLayoutSafe(extendedBody),
                     feedbackRatings = feedbackRatings,
                     onRateItem = onRateFeedback,
+                    onCopyFeedbackPost = { item ->
+                        copyOrSharePost(
+                            context,
+                            postCopyPlan(
+                                postCopyFeedbackText(
+                                    message.copy(content = extendedBody),
+                                    item,
+                                ),
+                                emptyList(),
+                            ),
+                            copyScope,
+                            share = false,
+                        )
+                    },
+                    onShareFeedbackPost = { item ->
+                        copyOrSharePost(
+                            context,
+                            postCopyPlan(
+                                postCopyFeedbackText(
+                                    message.copy(content = extendedBody),
+                                    item,
+                                ),
+                                emptyList(),
+                            ),
+                            copyScope,
+                            share = true,
+                        )
+                    },
                 )
             }
         }
@@ -1315,6 +1406,16 @@ private fun MessageBubble(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // «העתק פוסט» at the physical right end of the 👍👎 row: in
+                // RTL the first child lands at the right edge, and the
+                // weighted spacer after it keeps trash/«לאמא»/thumbs at the
+                // physical left exactly as before (1.0.22).
+                if (!perItemFeedback && !momBulletDigest) {
+                    CopyPostButton(
+                        onCopyPost = { copyWholePost(share = false) },
+                        onSharePost = { copyWholePost(share = true) },
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 if (onRequestDelete != null) {
                     IconButton(

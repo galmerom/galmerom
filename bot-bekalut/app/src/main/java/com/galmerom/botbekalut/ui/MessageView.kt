@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +71,7 @@ import com.galmerom.botbekalut.domain.BlockDirection
 import com.galmerom.botbekalut.domain.DecorativeLine
 import com.galmerom.botbekalut.domain.DecorativeLineStyle
 import com.galmerom.botbekalut.domain.FeedbackLayoutKind
+import com.galmerom.botbekalut.domain.DigestFeedbackItem
 import com.galmerom.botbekalut.domain.FeedbackRating
 import com.galmerom.botbekalut.domain.NewsItem
 import com.galmerom.botbekalut.domain.Inline
@@ -155,6 +157,12 @@ fun MarkdownBlocks(
      * segment must then not compute its own article/feedback layout.
      */
     wholeMessageRows: Boolean = false,
+    /** «העתק פוסט» (tap) / share (long press) of a per-article row (1.0.22). */
+    onCopyArticlePost: ((MomArticle) -> Unit)? = null,
+    onShareArticlePost: ((MomArticle) -> Unit)? = null,
+    /** Same, for a per-item feedback row without a «לאמא» article. */
+    onCopyFeedbackPost: ((DigestFeedbackItem) -> Unit)? = null,
+    onShareFeedbackPost: ((DigestFeedbackItem) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val firestore = remember { FirebaseFirestore.getInstance() }
@@ -218,6 +226,8 @@ fun MarkdownBlocks(
             momStatus = momPickStatuses[momPickMapKey(messageId, article.itemKey)],
             onToggleMomPick = onToggleMomPick?.let { toggle -> { toggle(article) } },
             modifier = actionRowModifier(article.itemKey, row.startBlockIndex),
+            onCopyPost = onCopyArticlePost?.let { copy -> { copy(article) } },
+            onSharePost = onShareArticlePost?.let { share -> { share(article) } },
         )
     }
     @Composable
@@ -235,6 +245,16 @@ fun MarkdownBlocks(
                 onToggleMomPick?.let { toggle -> { toggle(article) } }
             },
             modifier = actionRowModifier(row.item.itemKey, row.item.startBlockIndex),
+            onCopyPost = if (momArticle != null) {
+                onCopyArticlePost?.let { copy -> { copy(momArticle) } }
+            } else {
+                onCopyFeedbackPost?.let { copy -> { copy(row.item) } }
+            },
+            onSharePost = if (momArticle != null) {
+                onShareArticlePost?.let { share -> { share(momArticle) } }
+            } else {
+                onShareFeedbackPost?.let { share -> { share(row.item) } }
+            },
         )
     }
     Column(modifier) {
@@ -553,6 +573,12 @@ fun MarkdownBlocks(
                             feedbackItem.itemKey,
                             feedbackItem.startBlockIndex,
                         ),
+                        onCopyPost = onCopyFeedbackPost?.let { copy ->
+                            { copy(feedbackItem) }
+                        },
+                        onSharePost = onShareFeedbackPost?.let { share ->
+                            { share(feedbackItem) }
+                        },
                     )
                 }
             }
@@ -955,6 +981,8 @@ fun ChatImage(
     onSave: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var failed by remember(url) { mutableStateOf(false) }
     if (url.isBlank() || failed) {
         if (alt.isNotBlank()) {
@@ -980,6 +1008,7 @@ fun ChatImage(
             onClick = onClick,
             onSave = onSave,
             modifier = Modifier.fillMaxWidth(),
+            onCopy = { copyImageToClipboard(context, url, scope) },
         ) {
             AsyncImage(
                 model = url,

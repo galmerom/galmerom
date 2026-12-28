@@ -108,8 +108,8 @@ class BotBekalutV1017GlossaryStyleTest {
     @Test
     fun versionIs1018AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 22"))
-        assertTrue(gradle.contains("versionName = \"1.0.21\""))
+        assertTrue(gradle.contains("versionCode = 23"))
+        assertTrue(gradle.contains("versionName = \"1.0.22\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 

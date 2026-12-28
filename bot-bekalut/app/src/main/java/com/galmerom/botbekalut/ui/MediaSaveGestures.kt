@@ -13,18 +13,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 
+/**
+ * Long-press menu over media: «שמור בשמורים» when [onSave] is set and
+ * «העתק תמונה» when [onCopy] is set (images, 1.0.22). The menu opens on long
+ * press when either action exists.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaWithSaveMenu(
     onClick: () -> Unit,
     onSave: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onCopy: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Box(
         modifier = modifier.then(
-            if (onSave != null) {
+            if (onSave != null || onCopy != null) {
                 Modifier.combinedClickable(
                     onClick = onClick,
                     onLongClick = { menuOpen = true },
@@ -41,15 +47,26 @@ fun MediaWithSaveMenu(
         Box {
             content()
         }
-        if (onSave != null) {
+        if (onSave != null || onCopy != null) {
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text("שמור בשמורים") },
-                    onClick = {
-                        menuOpen = false
-                        onSave()
-                    },
-                )
+                if (onSave != null) {
+                    DropdownMenuItem(
+                        text = { Text("שמור בשמורים") },
+                        onClick = {
+                            menuOpen = false
+                            onSave()
+                        },
+                    )
+                }
+                if (onCopy != null) {
+                    DropdownMenuItem(
+                        text = { Text("העתק תמונה") },
+                        onClick = {
+                            menuOpen = false
+                            onCopy()
+                        },
+                    )
+                }
             }
         }
     }

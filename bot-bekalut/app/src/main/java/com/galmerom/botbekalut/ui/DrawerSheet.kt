@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.galmerom.botbekalut.BuildConfig
 import com.galmerom.botbekalut.domain.AppSettings
 import com.galmerom.botbekalut.domain.FontSizeId
 import com.galmerom.botbekalut.domain.ThemeId
@@ -59,9 +61,14 @@ fun SideMenu(
     var pickBotForHistory by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val bots = orderedCatalog(settings)
+    // Outer column fills the drawer height: the menu scrolls in the weighted
+    // inner column and the version line stays pinned at the bottom, below
+    // «יציאה», reachable however long the menu is (1.0.22).
+    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
     Column(
         Modifier
             .fillMaxWidth()
+            .weight(1f)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -186,6 +193,13 @@ fun SideMenu(
         TextButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth()) {
             Text("יציאה", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
         }
+    }
+    Text(
+        text = "גרסה ${BuildConfig.VERSION_NAME}",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+    )
     }
     if (confirmSignOut) {
         AlertDialog(

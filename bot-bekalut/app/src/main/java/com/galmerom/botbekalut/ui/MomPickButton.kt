@@ -2,7 +2,9 @@ package com.galmerom.botbekalut.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -10,8 +12,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,10 +96,45 @@ fun MomPickButton(
 }
 
 /**
+ * «העתק פוסט» icon (1.0.22): flat outline copy icon in the same style and
+ * size as the 👍👎 icons (17dp in a 40dp touch target, muted tint). Tap
+ * copies the whole post of its row; long press shares it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CopyPostButton(
+    onCopyPost: () -> Unit,
+    onSharePost: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .combinedClickable(
+                onClick = onCopyPost,
+                onLongClick = onSharePost,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.ContentCopy,
+            contentDescription = "העתק פוסט",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+            modifier = Modifier.size(17.dp),
+        )
+    }
+}
+
+/**
  * Bottom action row of one article: the flat 👍👎 pair at the physical left
  * (End in RTL) and, when [momStatus] is non-null or [onToggleMomPick] is
  * set, the «לאמא» pill about 56dp to their right. In the RTL row the pill
  * comes first so it lands right of the thumbs.
+ *
+ * The «העתק פוסט» icon sits at the physical right end of the row (1.0.22):
+ * in RTL the first child lands at the right edge, so it comes first, then a
+ * weighted spacer pushes «לאמא» and the thumbs to the physical left, where
+ * they stay exactly as before.
  */
 @Composable
 fun ArticleActionRow(
@@ -102,12 +143,18 @@ fun ArticleActionRow(
     momStatus: String? = null,
     onToggleMomPick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onCopyPost: (() -> Unit)? = null,
+    onSharePost: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.End,
     ) {
+        if (onCopyPost != null) {
+            CopyPostButton(onCopyPost = onCopyPost, onSharePost = onSharePost)
+            Spacer(Modifier.weight(1f))
+        }
         if (onToggleMomPick != null) {
             MomPickButton(status = momStatus, onClick = onToggleMomPick)
             Spacer(Modifier.width(MomPickGap))
@@ -117,4 +164,3 @@ fun ArticleActionRow(
         }
     }
 }
-

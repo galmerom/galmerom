@@ -84,11 +84,22 @@ fun momPickDocId(owner: String, messageId: String, itemKey: String): String =
 fun momPickMapKey(messageId: String, itemKey: String): String =
     feedbackMapKey(messageId, itemKey)
 
+/**
+ * One stored media item of a pick (also reused as the media item of a
+ * copied/shared post). [alt] is the image alt text; the video-only fields
+ * ([thumbUrl], [name], [pageUrl], [driveId]) are stored as `thumb_url`,
+ * `name`, `page_url` and `drive_id` (see [momPickWriteFields]). All fields
+ * after [url] are optional, so existing callers keep compiling.
+ */
 data class MomMedia(
     /** `image` or `video`. */
     val type: String,
     val url: String,
     val alt: String = "",
+    val thumbUrl: String = "",
+    val name: String = "",
+    val pageUrl: String = "",
+    val driveId: String = "",
 )
 
 /**
@@ -479,29 +490,390 @@ private fun mediaInBlocks(blocks: List<Block>): List<MomMedia> = buildList {
 }
 
 /**
- * Media stored with a pick: media inline in the article, plus — for a whole
- * single-article message — the message's attached images and videos.
- * Per-bullet/per-item picks do not repeat message-level media.
+ * Media assignment of a whole message to its articles (1.0.22).
+ *
+ * Until 1.0.21 a per-article pick was stored with `"media": []`: the layout
+ * is built from the marker-stripped content, so the `<!--IMG:n-->` /
+ * `<!--VIDEO:n-->` lines that place an article's media in קורא digests were
+ * gone before segmentation. The assignment below works on the original
+ * [ChatMessage.content] with its marker lines, using the same article
+ * boundaries as [momArticleLayoutForMessage] (the articles' block spans in
+ * the marker-stripped content), so the media stored with a pick is the media
+ * drawn with that article in the feed:
+ *
+ * - a marker inside an article's span (for example between the bullet text
+ *   and its `:::details` expansion, which the feed draws below the image)
+ *   belongs to that article;
+ * - a marker directly after an article (after its text, sub-bullets,
+ *   trailing link line and `:::details` expansion) belongs to that article —
+ *   this is the קורא digest format, one marker after each bullet;
+ * - a marker before the first article, or directly before an article under
+ *   its section/source heading line, belongs to the article that follows it.
+ *
+ * A marker between two articles is both "after" the first and "before" the
+ * second; the digest format puts it after its own article, so the after
+ * rule wins there (the before rule applies where it is unambiguous: before
+ * the first article and under a section heading). The number in `item_key`
+ * is never used: marker numbers are 1-based into [ChatMessage.images] /
+ * [ChatMessage.videos] only.
+ *
+ * A poster image (an `<!--IMG:n-->` just before a `<!--VIDEO:m-->`, merged
+ * by `splitByVideoMarkers`) is not a separate image; it becomes the video's
+ * `thumb_url` when the video has no `thumbUrl`. Inline markdown images keep
+ * belonging to the article whose span holds them. Images and videos with no
+ * marker are drawn after the text, so they belong to the last article (only
+ * when not already assigned elsewhere; nothing is duplicated across
+ * articles). Media is ordered by appearance in the message and deduped by
+ * type+url.
  */
-fun momMediaForArticle(message: ChatMessage, article: MomArticle): List<MomMedia> {
-    val media = article.media.toMutableList()
-    if (article.itemKey == MOM_PICK_ITEM_KEY_MESSAGE) {
-        message.images.forEach { image ->
-            if (image.url.isNotBlank()) {
-                media += MomMedia(type = "image", url = image.url, alt = image.alt)
+
+/** Block span of one article/feedback item, for media assignment. */
+internal data class ArticleMediaSpan(
+    val itemKey: String,
+    val startBlockIndex: Int,
+    val endBlockIndex: Int,
+    val bulletItemIndex: Int? = null,
+    val endBulletItemIndex: Int? = null,
+) {
+    /** (block, sub-position) where the article starts. */
+    val startPos: Pair<Int, Int> get() = startBlockIndex to (bulletItemIndex ?: 0)
+
+    /** (block, sub-position) just after the article's last part. */
+    val endPos: Pair<Int, Int>
+        get() = if (bulletItemIndex != null && endBlockIndex == startBlockIndex + 1) {
+            startBlockIndex to ((endBulletItemIndex ?: bulletItemIndex) + 1)
+        } else {
+            endBlockIndex to 0
+        }
+}
+
+internal fun MomArticle.mediaSpan(): ArticleMediaSpan = ArticleMediaSpan(
+    itemKey = itemKey,
+    startBlockIndex = startBlockIndex,
+    endBlockIndex = endBlockIndex,
+    bulletItemIndex = bulletItemIndex,
+    endBulletItemIndex = endBulletItemIndex,
+)
+
+private data class PositionedMedia(
+    val media: MomMedia,
+    /** (block, sub-position) in the marker-stripped content; MAX = after the text. */
+    val pos: Pair<Int, Int>,
+    val seq: Int,
+)
+
+private fun comparePos(a: Pair<Int, Int>, b: Pair<Int, Int>): Int =
+    if (a.first != b.first) a.first.compareTo(b.first) else a.second.compareTo(b.second)
+
+private val momImageMarker = Regex("""^\s*<!--IMG:(\d+)-->\s*$""")
+private val momVideoMarker = Regex("""^\s*<!--VIDEO:(\d+)-->\s*$""")
+
+private fun imageMomMedia(image: ChatImage): MomMedia? =
+    image.url.takeIf { it.isNotBlank() }?.let {
+        MomMedia(type = "image", url = it, alt = image.alt)
+    }
+
+private fun videoMomMedia(video: ChatVideo, poster: ChatImage? = null): MomMedia? {
+    val url = video.url.ifBlank { video.pageUrl }
+    if (url.isBlank() && video.driveId.isBlank()) return null
+    return MomMedia(
+        type = "video",
+        url = url,
+        thumbUrl = video.thumbUrl.ifBlank { poster?.url.orEmpty() },
+        name = video.name,
+        pageUrl = video.pageUrl,
+        driveId = video.driveId,
+    )
+}
+
+/**
+ * Where a marker line sits in the marker-stripped blocks: the (block,
+ * sub-position) boundary just before it. A marker that splits a paragraph or
+ * a bullet list in two sits inside that block, after the lines/items before
+ * it; any other marker sits between two blocks.
+ */
+private fun markerPosition(
+    linesBefore: List<String>,
+    wholeBlocks: List<Block>,
+): Pair<Int, Int> {
+    val visibleBefore = linesBefore.filterNot {
+        momImageMarker.matches(it) || momVideoMarker.matches(it)
+    }
+    val prefixBlocks = runCatching { parseMarkdown(visibleBefore.joinToString("\n")) }
+        .getOrDefault(emptyList())
+    if (prefixBlocks.isEmpty()) return 0 to 0
+    if (prefixBlocks == wholeBlocks.take(prefixBlocks.size)) {
+        return prefixBlocks.size to 0
+    }
+    val partialIndex = prefixBlocks.size - 1
+    if (partialIndex in wholeBlocks.indices &&
+        prefixBlocks.dropLast(1) == wholeBlocks.take(partialIndex)
+    ) {
+        val sub = when (val partial = prefixBlocks.last()) {
+            is Block.Paragraph -> splitInlineLines(partial.inlines).size
+            is Block.BulletList -> partial.items.size
+            else -> 1
+        }
+        return partialIndex to sub
+    }
+    return prefixBlocks.size.coerceAtMost(wholeBlocks.size) to 0
+}
+
+/** True for a heading line or a bold-only section/source label line. */
+private fun isSectionHeadingLine(line: String): Boolean {
+    val trimmed = line.trim()
+    if (trimmed.startsWith("#")) return true
+    return trimmed.length > 4 && trimmed.startsWith("**") && trimmed.endsWith("**") &&
+        !trimmed.drop(2).dropLast(2).contains("**")
+}
+
+/** True for a line that starts an article: a bullet, a heading, a bold title. */
+private fun isArticleStartLine(line: String): Boolean {
+    val trimmed = line.trimStart()
+    return trimmed.startsWith("•") || trimmed.startsWith("#") ||
+        trimmed.startsWith("**") || trimmed.startsWith("- **")
+}
+
+/**
+ * The article a media item at [pos] belongs to. [prevLine]/[nextLine] are
+ * the nearest non-blank visible lines around a marker (null for inline or
+ * unmarked media, which is assigned by position only).
+ */
+private fun spanForMediaPosition(
+    spans: List<ArticleMediaSpan>,
+    pos: Pair<Int, Int>,
+    prevLine: String?,
+    nextLine: String?,
+): ArticleMediaSpan? {
+    if (spans.isEmpty()) return null
+    if (spans.size == 1) return spans.single()
+    // Directly before an article, under its section/source heading: the
+    // heading already belongs to the following article, so its media does.
+    if (prevLine != null && nextLine != null &&
+        isSectionHeadingLine(prevLine) && isArticleStartLine(nextLine)
+    ) {
+        // The following article can start earlier in the same block than the
+        // marker's sub-position (heading and next bullet share a paragraph),
+        // so pick the first article that has not already ended before it.
+        spans.firstOrNull { comparePos(it.endPos, pos) > 0 }?.let { return it }
+    }
+    // Inside an article's span (bullet text … marker … :::details).
+    // Strictly inside: a marker exactly at an article's start boundary is
+    // directly after the previous article, not inside this one.
+    val inside = spans.filter {
+        comparePos(it.startPos, pos) < 0 && comparePos(pos, it.endPos) < 0
+    }
+    if (inside.isNotEmpty()) {
+        return inside.maxWithOrNull { a, b -> comparePos(a.startPos, b.startPos) }
+    }
+    // Directly after an article: the last article that ended at or before it.
+    val after = spans.filter { comparePos(it.endPos, pos) <= 0 }
+    if (after.isNotEmpty()) {
+        return after.maxWithOrNull { a, b -> comparePos(a.endPos, b.endPos) }
+    }
+    // Before the first article.
+    return spans.first()
+}
+
+/**
+ * Every media item of [message] in appearance order, each with the span it
+ * belongs to (null span only when [spans] is empty). [wholeMessage] assigns
+ * everything to the single span.
+ */
+private fun assignedMedia(
+    message: ChatMessage,
+    spans: List<ArticleMediaSpan>,
+): List<Pair<ArticleMediaSpan?, MomMedia>> {
+    val wholeBlocks = runCatching { parseMarkdown(stripVideoMarkers(message.content)) }
+        .getOrDefault(emptyList())
+    val lines = message.content.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+    val positioned = mutableListOf<Pair<ArticleMediaSpan?, PositionedMedia>>()
+    var seq = 0
+    val usedImageIndexes = mutableSetOf<Int>()
+    val usedVideoIndexes = mutableSetOf<Int>()
+
+    fun add(
+        media: MomMedia?,
+        pos: Pair<Int, Int>,
+        prevLine: String? = null,
+        nextLine: String? = null,
+        forceLast: Boolean = false,
+    ) {
+        if (media == null) return
+        val span = if (forceLast) {
+            spans.lastOrNull()
+        } else {
+            spanForMediaPosition(spans, pos, prevLine, nextLine)
+        }
+        positioned += span to PositionedMedia(media, pos, seq++)
+    }
+
+    fun visibleLineBefore(index: Int): String? =
+        (index - 1 downTo 0).firstNotNullOfOrNull { i ->
+            lines[i].takeIf {
+                it.isNotBlank() && !momImageMarker.matches(it) && !momVideoMarker.matches(it)
             }
         }
-        message.videos.forEach { video ->
-            val url = video.url.ifBlank { video.pageUrl }
-            if (url.isNotBlank()) {
-                media += MomMedia(type = "video", url = url, alt = video.name)
+
+    fun visibleLineAfter(index: Int): String? =
+        (index + 1 until lines.size).firstNotNullOfOrNull { i ->
+            lines[i].takeIf {
+                it.isNotBlank() && !momImageMarker.matches(it) && !momVideoMarker.matches(it)
             }
         }
-        message.videoUrl?.takeIf { it.isNotBlank() }?.let { url ->
-            media += MomMedia(type = "video", url = url)
+
+    // Marker media, in content order. An IMG marker whose next non-blank
+    // line is a VIDEO marker is that video's poster (splitByVideoMarkers
+    // merges the same pair), not a separate image.
+    lines.forEachIndexed { lineIndex, line ->
+        val imageIndex = momImageMarker.matchEntire(line)?.groupValues?.getOrNull(1)
+            ?.toIntOrNull()?.minus(1)
+        val videoIndex = momVideoMarker.matchEntire(line)?.groupValues?.getOrNull(1)
+            ?.toIntOrNull()?.minus(1)
+        when {
+            imageIndex != null && imageIndex in message.images.indices -> {
+                usedImageIndexes += imageIndex
+                val nextMarkerLine = (lineIndex + 1 until lines.size)
+                    .firstOrNull { lines[it].isNotBlank() }
+                val posterForVideo = nextMarkerLine?.let { lines[it] }
+                    ?.let { momVideoMarker.matchEntire(it) }
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull()?.minus(1)
+                    ?.let { it in message.videos.indices } == true
+                if (!posterForVideo) {
+                    add(
+                        imageMomMedia(message.images[imageIndex]),
+                        markerPosition(lines.subList(0, lineIndex), wholeBlocks),
+                        prevLine = visibleLineBefore(lineIndex),
+                        nextLine = visibleLineAfter(lineIndex),
+                    )
+                }
+            }
+            videoIndex != null && videoIndex in message.videos.indices -> {
+                usedVideoIndexes += videoIndex
+                val prevMarkerLine = (lineIndex - 1 downTo 0)
+                    .firstOrNull { lines[it].isNotBlank() }
+                val posterIndex = prevMarkerLine?.let { lines[it] }
+                    ?.let { momImageMarker.matchEntire(it) }
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull()?.minus(1)
+                    ?.takeIf { it in message.images.indices }
+                add(
+                    videoMomMedia(
+                        message.videos[videoIndex],
+                        poster = posterIndex?.let { message.images[it] },
+                    ),
+                    markerPosition(lines.subList(0, lineIndex), wholeBlocks),
+                    prevLine = visibleLineBefore(lineIndex),
+                    nextLine = visibleLineAfter(lineIndex),
+                )
+            }
+            else -> Unit // Out-of-range markers are ignored.
         }
     }
-    return media.distinctBy { it.type to it.url }
+
+    // Inline markdown images, positioned at their block.
+    wholeBlocks.forEachIndexed { blockIndex, block ->
+        when (block) {
+            is Block.Image -> add(
+                if (block.url.isBlank()) {
+                    null
+                } else {
+                    MomMedia(type = "image", url = block.url, alt = block.alt)
+                },
+                blockIndex to 0,
+            )
+            is Block.ImageCarousel -> block.images.forEach { (alt, url) ->
+                add(
+                    if (url.isBlank()) {
+                        null
+                    } else {
+                        MomMedia(type = "image", url = url, alt = alt)
+                    },
+                    blockIndex to 0,
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    // Unmarked media is drawn after the text: it belongs to the last
+    // article, after everything positioned in the content.
+    val afterText = Int.MAX_VALUE to 0
+    message.images.forEachIndexed { index, image ->
+        if (index !in usedImageIndexes) {
+            add(imageMomMedia(image), afterText, forceLast = true)
+        }
+    }
+    message.videos.forEachIndexed { index, video ->
+        if (index !in usedVideoIndexes) {
+            add(videoMomMedia(video), afterText, forceLast = true)
+        }
+    }
+    message.videoUrl?.takeIf { it.isNotBlank() }?.let { url ->
+        add(MomMedia(type = "video", url = url), afterText, forceLast = true)
+    }
+
+    // Appearance order; the first assignment of a type+url wins, so media is
+    // never duplicated across articles.
+    val seen = mutableSetOf<Pair<String, String>>()
+    return positioned
+        .sortedWith { a, b ->
+            val byPos = comparePos(a.second.pos, b.second.pos)
+            if (byPos != 0) byPos else a.second.seq.compareTo(b.second.seq)
+        }
+        .mapNotNull { (span, item) ->
+            if (seen.add(item.media.type to item.media.url)) span to item.media else null
+        }
+}
+
+/** Media of every article of [layout], keyed by `item_key`, in appearance order. */
+fun momMediaByArticleKey(
+    message: ChatMessage,
+    layout: MomArticleLayout = momArticleLayoutForMessage(message),
+): Map<String, List<MomMedia>> {
+    val spans = layout.articles.map { it.mediaSpan() }
+    val byKey = linkedMapOf<String, MutableList<MomMedia>>()
+    assignedMedia(message, spans).forEach { (span, media) ->
+        val key = span?.itemKey ?: return@forEach
+        byKey.getOrPut(key) { mutableListOf() } += media
+    }
+    return layout.articles.associate { it.itemKey to byKey[it.itemKey].orEmpty() }
+}
+
+/** Media assigned to arbitrary article/feedback [spans] of [message]. */
+internal fun mediaForSpans(
+    message: ChatMessage,
+    spans: List<ArticleMediaSpan>,
+): Map<String, List<MomMedia>> {
+    val byKey = linkedMapOf<String, MutableList<MomMedia>>()
+    assignedMedia(message, spans).forEach { (span, media) ->
+        val key = span?.itemKey ?: return@forEach
+        byKey.getOrPut(key) { mutableListOf() } += media
+    }
+    return spans.associate { it.itemKey to byKey[it.itemKey].orEmpty() }
+}
+
+/** All media of a whole message, in appearance order (unmarked media last). */
+fun wholeMessageMedia(message: ChatMessage): List<MomMedia> {
+    val span = ArticleMediaSpan(MOM_PICK_ITEM_KEY_MESSAGE, 0, Int.MAX_VALUE)
+    return assignedMedia(message, listOf(span)).map { it.second }
+}
+
+/**
+ * Media stored with a pick: every image and video that belongs to the
+ * article (see the assignment rules above), in appearance order. A whole
+ * single-article message (`msg`) gets all message media, including videos
+ * without a marker, as before.
+ */
+fun momMediaForArticle(message: ChatMessage, article: MomArticle): List<MomMedia> {
+    if (article.itemKey == MOM_PICK_ITEM_KEY_MESSAGE) {
+        return wholeMessageMedia(message)
+    }
+    val layout = momArticleLayoutForMessage(message)
+    if (layout.articles.none { it.itemKey == article.itemKey }) {
+        // Article of another message/layout: keep its inline media only.
+        return article.media.distinctBy { it.type to it.url }
+    }
+    return momMediaByArticleKey(message, layout)[article.itemKey].orEmpty()
 }
 
 private val articleUrlPattern = Regex("""https?://[^\s<>()\[\]"']+""")
@@ -513,6 +885,25 @@ fun extractArticleLinks(text: String): List<String> =
         .filter { it.isNotBlank() }
         .distinct()
         .toList()
+
+/**
+ * One stored `media` map. Images: `type`/`url`/`alt`; videos:
+ * `type`/`url`/`thumb_url`/`name` plus `page_url`/`drive_id`. Blank
+ * optional keys are omitted. The delivery script reads exactly these names.
+ */
+fun momMediaWriteMap(item: MomMedia): Map<String, String> {
+    val map = linkedMapOf("type" to item.type, "url" to item.url)
+    if (item.type == "video") {
+        if (item.thumbUrl.isNotBlank()) map["thumb_url"] = item.thumbUrl
+        val name = item.name.ifBlank { item.alt }
+        if (name.isNotBlank()) map["name"] = name
+        if (item.pageUrl.isNotBlank()) map["page_url"] = item.pageUrl
+        if (item.driveId.isNotBlank()) map["drive_id"] = item.driveId
+    } else if (item.alt.isNotBlank()) {
+        map["alt"] = item.alt
+    }
+    return map
+}
 
 /**
  * Fields of a `bb_mom_picks` document as written on selection, except
@@ -539,13 +930,7 @@ fun momPickWriteFields(
     "title" to article.title,
     "text" to article.text,
     "links" to article.links,
-    "media" to media.map { item ->
-        if (item.alt.isBlank()) {
-            linkedMapOf("type" to item.type, "url" to item.url)
-        } else {
-            linkedMapOf("type" to item.type, "url" to item.url, "alt" to item.alt)
-        }
-    },
+    "media" to media.map { item -> momMediaWriteMap(item) },
     "source" to article.source,
     "published_at" to publishedAtMillis,
     "status" to MOM_PICK_STATUS_PENDING,

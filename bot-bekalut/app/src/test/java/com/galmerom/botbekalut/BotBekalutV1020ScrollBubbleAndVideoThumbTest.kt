@@ -183,8 +183,8 @@ class BotBekalutV1020ScrollBubbleAndVideoThumbTest {
     @Test
     fun versionIs1021AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 22"))
-        assertTrue(gradle.contains("versionName = \"1.0.21\""))
+        assertTrue(gradle.contains("versionCode = 23"))
+        assertTrue(gradle.contains("versionName = \"1.0.22\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 

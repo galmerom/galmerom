@@ -84,3 +84,27 @@ fun inlineVideoFrameRatio(
     val cap = if (maxHeightToWidth.isFinite() && maxHeightToWidth > 0f) maxHeightToWidth else 1.4f
     return maxOf(ratio, 1f / cap)
 }
+
+/** Embed URL of a YouTube video id, autoplaying inline (1.0.22). */
+fun youtubeEmbedUrlForId(videoId: String): String =
+    "https://www.youtube.com/embed/$videoId?autoplay=1&playsinline=1&rel=0"
+
+/** Embed URL for a YouTube link, or null when [url] is not a YouTube link. */
+fun youtubeEmbedUrl(url: String): String? =
+    youtubeVideoId(url)?.let { youtubeEmbedUrlForId(it) }
+
+/** True when tapping this preview should play inline instead of leaving the app. */
+fun shouldPlayYoutubeInline(url: String): Boolean = youtubeVideoId(url) != null
+
+/**
+ * Minimal page hosting the embed iframe. Loaded with a `https://www.youtube.com`
+ * base URL so the embed gets a YouTube referrer and is not rejected.
+ */
+fun youtubeEmbedHtml(videoId: String): String =
+    "<!DOCTYPE html><html><head><meta name=\"viewport\" " +
+        "content=\"width=device-width, initial-scale=1\"></head>" +
+        "<body style=\"margin:0;background:#000\">" +
+        "<iframe src=\"" + youtubeEmbedUrlForId(videoId) + "\" " +
+        "style=\"width:100%;height:100%;border:0;position:absolute;inset:0\" " +
+        "allow=\"autoplay; encrypted-media; picture-in-picture; fullscreen\" " +
+        "allowfullscreen></iframe></body></html>"

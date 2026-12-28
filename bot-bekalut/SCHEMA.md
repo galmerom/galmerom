@@ -118,7 +118,7 @@ Fields:
 - `title` (string): article title (bold lead / heading), empty string if none
 - `text` (string): full article text as plain text, including its `:::details` expansion and link URLs
 - `links` (array of strings): URLs found in the article (markdown links and bare URLs), in order, no duplicates
-- `media` (array of maps): images/videos attached to the article or message when available: `{ "type": "image" | "video", "url": string, "alt"?: string }`; empty array if none
+- `media` (array of maps): images/videos that belong to the article (assigned by their `<!--IMG:n-->` / `<!--VIDEO:n-->` marker position, 1.0.22) or to the whole message, in appearance order: image `{ "type": "image", "url": string, "alt"?: string }`, video `{ "type": "video", "url": string, "thumb_url"?: string, "name"?: string, "page_url"?: string, "drive_id"?: string }` (blank optional keys omitted; a poster image before a video becomes its `thumb_url`); empty array if none
 - `source` (string): source label of the section (the bold source line, plain text), empty string if none
 - `published_at` (timestamp): the source message's `publishedAt`
 - `status` (string): `pending` when picked; the delivery CLI later sets `sent`
