@@ -902,6 +902,12 @@ private fun SavedVideoRow(
         ) {
             Icon(Icons.Filled.PlayArrow, contentDescription = "ניגון במסך מלא", tint = Color.White, modifier = Modifier.size(36.dp))
         }
+        // Share the saved video (1.1.2).
+        VideoShareButton(
+            url = playUri,
+            overlay = true,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+        )
     }
     videoLauncher.Content()
 }
@@ -919,5 +925,5 @@ private fun SavedVideoFullscreen(uri: String, onDismiss: () -> Unit) {
     DisposableEffect(player) {
         onDispose { player.release() }
     }
-    FullscreenVideo(player = player, onDismiss = onDismiss)
+    FullscreenVideo(player = player, onDismiss = onDismiss, shareUrl = uri)
 }

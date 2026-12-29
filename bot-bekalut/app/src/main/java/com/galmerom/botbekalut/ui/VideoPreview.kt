@@ -2,10 +2,12 @@ package com.galmerom.botbekalut.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -59,9 +61,9 @@ fun VideoPreview(
     val myKey = remember(playbackKey, url) { playbackKey ?: "video:${UUID.randomUUID()}" }
     val videoLauncher = rememberFullscreenVideoLauncher()
     val saveAction = if (canSaveVideoUrlToSaved(url)) onSave else null
-    val shellModifier = modifier
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+    val shellModifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 16.dp, vertical = 14.dp)
         .clip(MaterialTheme.shapes.medium)
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .aspectRatio(16f / 9f)
@@ -106,6 +108,11 @@ fun VideoPreview(
                 )
             }
         }
+    }
+    // Share (1.1.2): a YouTube/Vimeo/X link is shared as text.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        VideoShareButton(url = url)
+    }
     }
     videoLauncher.Content()
 }

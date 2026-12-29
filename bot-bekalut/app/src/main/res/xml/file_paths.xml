@@ -4,4 +4,8 @@
     <cache-path
         name="shared"
         path="shared/" />
+    <!-- Videos prepared for sharing (1.1.2). -->
+    <cache-path
+        name="shared_videos"
+        path="shared_videos/" />
 </paths>

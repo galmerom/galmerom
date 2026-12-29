@@ -31,7 +31,7 @@ import androidx.media3.ui.PlayerView
 import com.galmerom.botbekalut.R
 
 @Composable
-fun FullscreenVideo(player: Player, onDismiss: () -> Unit) {
+fun FullscreenVideo(player: Player, onDismiss: () -> Unit, shareUrl: String? = null) {
     val activity = LocalContext.current.findActivity()
     DisposableEffect(activity) {
         if (activity == null) return@DisposableEffect onDispose {}
@@ -65,6 +65,16 @@ fun FullscreenVideo(player: Player, onDismiss: () -> Unit) {
             )
             TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
                 Text("סגירה", color = Color.White)
+            }
+            // Share the playing video (1.1.2).
+            val urlToShare = shareUrl?.takeIf { it.isNotBlank() }
+                ?: player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+            if (urlToShare.isNotBlank()) {
+                VideoShareButton(
+                    url = urlToShare,
+                    overlay = true,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                )
             }
         }
     }

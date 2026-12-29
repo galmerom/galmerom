@@ -254,6 +254,14 @@ fun FullscreenEmbedVideo(
             ) {
                 Text("סגירה", color = Color.White, style = MaterialTheme.typography.labelMedium)
             }
+            // Share the YouTube/Vimeo link as text (1.1.2), under the fallback button.
+            VideoShareButton(
+                url = url,
+                overlay = true,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 56.dp, end = 8.dp),
+            )
         }
     }
     val shownCustomView = customView

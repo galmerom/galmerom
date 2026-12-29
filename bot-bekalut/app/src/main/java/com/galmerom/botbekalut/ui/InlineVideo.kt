@@ -291,6 +291,8 @@ fun InlineVideo(
             ) {
                 Icon(Icons.Filled.Fullscreen, contentDescription = "מסך מלא")
             }
+            // Share the video file (1.1.2).
+            VideoShareButton(url = video.url)
             IconButton(
                 onClick = {
                     scope.launch {
@@ -298,7 +300,7 @@ fun InlineVideo(
                         val ok = VideoDownloader.download(context, video.url)
                         Toast.makeText(
                             context,
-                            if (ok) "נשמר בהורדות" else "לא ניתן להוריד",
+                            if (ok) "הסרטון נשמר בסרטים › בוט בקלות" else "לא ניתן להוריד את הסרטון",
                             Toast.LENGTH_LONG,
                         ).show()
                     }
