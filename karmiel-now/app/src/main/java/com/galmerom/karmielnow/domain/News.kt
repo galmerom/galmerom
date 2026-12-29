@@ -189,3 +189,26 @@ fun newsLinks(item: NewsItem): List<SourceRef> {
     if (item.source.isBlank() && item.url.isBlank()) return emptyList()
     return listOf(SourceRef(name = item.source, url = item.url))
 }
+
+/**
+ * Fast news search (R3-5, APP_RULES 23), mirroring the events search: one
+ * normalized lowercase string per item over title, summaries and source
+ * names, indexed once when the news data changes. Queries never rebuild it.
+ */
+fun newsSearchText(item: NewsItem): String = normalizeEventSearchText(
+    (listOf(item.title, item.summaryLine.orEmpty(), item.summary.orEmpty(), item.source) +
+        item.sources.map { it.name }).joinToString(" "),
+)
+
+fun buildNewsSearchIndex(items: List<NewsItem>): Map<String, String> =
+    items.associate { it.id to newsSearchText(it) }
+
+/** News matching [query] against a prebuilt [index]; every word must appear. */
+fun filterNewsBySearch(items: List<NewsItem>, index: Map<String, String>, query: String): List<NewsItem> {
+    val words = normalizeEventSearchText(query).split(' ').filter { it.isNotEmpty() }
+    if (words.isEmpty()) return items
+    return items.filter { item ->
+        val haystack = index[item.id] ?: newsSearchText(item)
+        words.all { word -> haystack.contains(word) }
+    }
+}

@@ -272,7 +272,9 @@ fun filterOutings(
         stillCurrent(item.expireAt, now) &&
             (type.isEmpty() || item.type == type || item.typeLabel == type) &&
             (band.isEmpty() || item.band == band) &&
-            (indoor.isEmpty() || item.indoorOutdoor == indoor) &&
+            (indoor.isEmpty() || item.indoorOutdoor == indoor ||
+                (indoor == "indoor" && item.indoorOutdoor == "both") ||
+                (indoor == "outdoor" && item.indoorOutdoor == "both")) &&
             (shabbat != "yes" || item.openSaturday == true) &&
             (shabbat != "no" || item.openSaturday == false) &&
             (needle.isEmpty() || item.name.contains(needle, ignoreCase = true))

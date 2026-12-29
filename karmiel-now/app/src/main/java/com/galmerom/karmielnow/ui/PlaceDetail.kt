@@ -91,8 +91,10 @@ fun PlaceDetail(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        TextButton(onClick = onBack) { Text("חזרה") }
-        Text(place.name, style = MaterialTheme.typography.headlineSmall)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(place.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("חזרה ›", maxLines = 1, softWrap = false) }
+        }
         Text(
             listOf(kindLabel(place.kind), place.cuisine, place.city).filter { it.isNotBlank() }.joinToString(" · "),
             style = MaterialTheme.typography.bodyLarge,
@@ -116,22 +118,31 @@ fun PlaceDetail(
         if (ourReviews.count > 0) {
             OurReviewCard(place.id, ourReviews)
         }
-        if (place.phone.isNotBlank()) {
-            Button(
-                onClick = {
-                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${place.phone}")))
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(place.phone) }
-        }
-        if (place.mapsUrl.isNotBlank()) {
-            TextButton(onClick = { openHttp(context, place.mapsUrl) }, modifier = Modifier.fillMaxWidth()) {
-                Text("מפה")
-            }
-        }
-        if (place.website.isNotBlank()) {
-            TextButton(onClick = { openHttp(context, place.website) }, modifier = Modifier.fillMaxWidth()) {
-                Text("אתר")
+        // Phone, map and website in one row (R1-3); only buttons with data.
+        if (place.phone.isNotBlank() || place.mapsUrl.isNotBlank() || place.website.isNotBlank()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (place.phone.isNotBlank()) {
+                    Button(
+                        onClick = {
+                            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${place.phone}")))
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text(place.phone, maxLines = 1, softWrap = false) }
+                }
+                if (place.mapsUrl.isNotBlank()) {
+                    Button(onClick = { openHttp(context, place.mapsUrl) }, modifier = Modifier.weight(1f)) {
+                        Text("מפה", maxLines = 1, softWrap = false)
+                    }
+                }
+                if (place.website.isNotBlank()) {
+                    Button(onClick = { openHttp(context, place.website) }, modifier = Modifier.weight(1f)) {
+                        Text("אתר", maxLines = 1, softWrap = false)
+                    }
+                }
             }
         }
         if (showDeals && dealsLoaded) {
@@ -279,7 +290,7 @@ fun PlaceMenuSection(
         }
     }
     if (!place.menuUrl.isNullOrBlank()) {
-        TextButton(onClick = { openHttp(context, place.menuUrl) }, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { openHttp(context, place.menuUrl) }, modifier = Modifier.fillMaxWidth()) {
             Text("קישור לתפריט")
         }
     }

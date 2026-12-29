@@ -233,6 +233,48 @@ fun dayInRange(at: Long, from: Long?, to: Long?, zone: java.time.ZoneId = JERUSA
     return true
 }
 
+/**
+ * Quick date filter kinds for the events screen (R2-1): «היום» (today),
+ * «מחר» (tomorrow) and «סוף שבוע» (the coming Friday and Saturday).
+ * Returns the inclusive local-day range as Jerusalem-midnight millis, or
+ * null for an unknown kind. On Saturday the weekend range is that Saturday
+ * alone, since its Friday has already passed.
+ */
+fun quickDateRange(kind: String, now: Long): Pair<Long, Long>? {
+    val today = java.time.Instant.ofEpochMilli(now).atZone(JERUSALEM).toLocalDate()
+    val (from, to) = when (kind) {
+        "today" -> today to today
+        "tomorrow" -> today.plusDays(1) to today.plusDays(1)
+        "weekend" -> when (today.dayOfWeek) {
+            java.time.DayOfWeek.FRIDAY -> today to today.plusDays(1)
+            java.time.DayOfWeek.SATURDAY -> today to today
+            else -> {
+                val friday = today.plusDays((java.time.DayOfWeek.FRIDAY.value - today.dayOfWeek.value).toLong())
+                friday to friday.plusDays(1)
+            }
+        }
+        else -> return null
+    }
+    return millisOnLocalDay(from) to millisOnLocalDay(to)
+}
+
+/**
+ * Whether [item] matches the quick date filter [kind] at [now] (R2-1).
+ * A multi-day event matches when any of its moments falls in the range or
+ * when its start..end span covers a day in the range.
+ */
+fun eventMatchesQuickDate(item: EventItem, kind: String, now: Long): Boolean {
+    val (from, to) = quickDateRange(kind, now) ?: return true
+    if (eventInDateRange(item, from, to)) return true
+    if (item.startAt <= 0L) return false
+    val startDay = java.time.Instant.ofEpochMilli(item.startAt).atZone(JERUSALEM).toLocalDate()
+    val endDay = item.endAt?.takeIf { it > 0L }
+        ?.let { java.time.Instant.ofEpochMilli(it).atZone(JERUSALEM).toLocalDate() } ?: startDay
+    val fromDay = java.time.Instant.ofEpochMilli(from).atZone(JERUSALEM).toLocalDate()
+    val toDay = java.time.Instant.ofEpochMilli(to).atZone(JERUSALEM).toLocalDate()
+    return !startDay.isAfter(toDay) && !endDay.isBefore(fromDay)
+}
+
 fun eventInDateRange(item: EventItem, from: Long?, to: Long?): Boolean {
     if (from == null && to == null) return true
     val moments = eventMoments(item)

@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,6 +78,27 @@ fun FitPoster(url: String?, fallback: Int, contentDescription: String, onClick: 
                 contentScale = ContentScale.Fit,
             )
         }
+    }
+}
+
+/** Full thumbnail on the side of a compact card (R2-2/R3-4/R4-2); tap opens it full screen. */
+@Composable
+fun SideThumbnail(
+    url: String?,
+    fallback: Int,
+    contentDescription: String,
+    onClick: (() -> Unit)?,
+    width: androidx.compose.ui.unit.Dp = 96.dp,
+    height: androidx.compose.ui.unit.Dp = 128.dp,
+) {
+    val modifier = Modifier
+        .width(width)
+        .height(height)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    if (!url.isNullOrBlank()) {
+        AsyncImage(url, contentDescription = contentDescription, modifier = modifier, contentScale = ContentScale.Fit)
+    } else if (fallback != 0) {
+        Image(painterResource(fallback), contentDescription = contentDescription, modifier = modifier, contentScale = ContentScale.Fit)
     }
 }
 

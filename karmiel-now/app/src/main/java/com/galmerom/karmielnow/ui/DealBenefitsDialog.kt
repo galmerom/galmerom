@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import com.galmerom.karmielnow.domain.DealChain
+import com.galmerom.karmielnow.domain.sortedDealBenefits
 
 @Composable
 fun DealBenefitsDialog(chains: List<DealChain>, onDismiss: () -> Unit) {
@@ -33,7 +34,7 @@ fun DealBenefitsDialog(chains: List<DealChain>, onDismiss: () -> Unit) {
                     if (chain.benefits.isEmpty()) {
                         Text("אין הטבות שמורות לרשת הזאת.")
                     }
-                    chain.benefits.forEach { benefit ->
+                    sortedDealBenefits(chain).forEach { benefit ->
                         val club = benefit.clubHe.ifBlank { benefit.club }
                         if (club.isNotBlank()) Text(club, style = MaterialTheme.typography.titleSmall)
                         val bits = listOfNotNull(
@@ -45,7 +46,7 @@ fun DealBenefitsDialog(chains: List<DealChain>, onDismiss: () -> Unit) {
                         )
                         if (bits.isNotEmpty()) Text(bits.joinToString(" · "))
                         benefit.url?.let { url ->
-                            TextButton(onClick = { openHttp(context, url) }) { Text("לפרטים") }
+                            TextButton(onClick = { openHttp(context, url) }) { Text("להטבה") }
                         }
                     }
                 }

@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.galmerom.karmielnow.BuildConfig
 import com.galmerom.karmielnow.domain.AppSettings
 import com.galmerom.karmielnow.domain.FontSizeId
 import com.galmerom.karmielnow.domain.ThemeId
@@ -110,6 +111,12 @@ fun SideMenu(
         TextButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth()) {
             Text("יציאה", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
         }
+        Text(
+            "גרסה ${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
     }
     if (confirmSignOut) {
         AlertDialog(

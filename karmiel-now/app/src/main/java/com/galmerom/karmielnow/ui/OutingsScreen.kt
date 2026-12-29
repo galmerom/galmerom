@@ -3,8 +3,12 @@ package com.galmerom.karmielnow.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,7 +25,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.domain.Outing
@@ -47,8 +53,6 @@ private val BANDS = listOf(
     "40-60" to "40–60 ק״מ",
     "60-70 borderline" to "60–70 ק״מ",
 )
-private val INDOOR = listOf("" to "הכל", "indoor" to "מקורה", "outdoor" to "בשטח", "both" to "גם וגם")
-private val SHABBAT = listOf("" to "הכל", "yes" to "פתוח בשבת", "no" to "סגור בשבת")
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OutingsScreen(
@@ -115,11 +119,17 @@ fun OutingsScreen(
                     .filter { it.first.isNotBlank() }.distinct().sortedBy { it.second }
                 FilterMenu("סוג", type, types) { type = it }
                 if (source.any { it.band.isNotBlank() }) FilterMenu("מרחק", band, BANDS) { band = it }
-                if (kind == "attraction" && source.any { it.indoorOutdoor.isNotBlank() }) {
-                    FilterMenu("מקורה או בשטח", indoor, INDOOR) { indoor = it }
+                // Quick filters (R4-1) in the existing row, for every outing
+                // category that carries the data, not only attractions.
+                if (source.any { it.openSaturday != null }) {
+                    FilterChipToggle("פתוח בשבת", shabbat == "yes") {
+                        shabbat = if (shabbat == "yes") "" else "yes"
+                    }
                 }
-                if (kind == "attraction" && source.any { it.openSaturday != null }) {
-                    FilterMenu("שבת", shabbat, SHABBAT) { shabbat = it }
+                if (source.any { it.indoorOutdoor.isNotBlank() }) {
+                    FilterChipToggle("מקורה", indoor == "indoor") {
+                        indoor = if (indoor == "indoor") "" else "indoor"
+                    }
                 }
             }
             if (kind == "attraction") {
@@ -171,7 +181,7 @@ fun OutingsScreen(
             if (fresh.isNotEmpty()) {
                 item(key = "new-header") { NewSectionHeader() }
                 items(fresh, key = { "new-${it.id}" }) { item ->
-                    OutingCardRow(kind, item, true, expanded, hiddenOnly, galHidden, hearts, feedHidden, { selected = item.id }) {
+                    OutingCardRow(kind, item, true, expanded, hiddenOnly, galHidden, hearts, feedHidden, shabbat == "yes", { selected = item.id }) {
                         expanded = it
                     }
                 }
@@ -183,7 +193,7 @@ fun OutingsScreen(
                 if (farms.isNotEmpty()) {
                     item(key = "hdr-farm") { Text("משקים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 6.dp)) }
                     items(farms, key = { it.id }) { item ->
-                        OutingCardRow(kind, item, false, expanded, hiddenOnly, galHidden, hearts, feedHidden, { selected = item.id }) {
+                        OutingCardRow(kind, item, false, expanded, hiddenOnly, galHidden, hearts, feedHidden, shabbat == "yes", { selected = item.id }) {
                             expanded = it
                         }
                     }
@@ -191,14 +201,14 @@ fun OutingsScreen(
                 if (wineries.isNotEmpty()) {
                     item(key = "hdr-winery") { Text("יקבים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 6.dp)) }
                     items(wineries, key = { "w-${it.id}" }) { item ->
-                        OutingCardRow(kind, item, false, expanded, hiddenOnly, galHidden, hearts, feedHidden, { selected = item.id }) {
+                        OutingCardRow(kind, item, false, expanded, hiddenOnly, galHidden, hearts, feedHidden, shabbat == "yes", { selected = item.id }) {
                             expanded = it
                         }
                     }
                 }
             } else {
                 items(rest, key = { it.id }) { item ->
-                    OutingCardRow(kind, item, false, expanded, hiddenOnly, galHidden, hearts, feedHidden, { selected = item.id }) {
+                    OutingCardRow(kind, item, false, expanded, hiddenOnly, galHidden, hearts, feedHidden, shabbat == "yes", { selected = item.id }) {
                         expanded = it
                     }
                 }
@@ -220,6 +230,7 @@ private fun OutingCardRow(
     galHidden: Set<String>,
     hearts: FeedHearts,
     feedHidden: FeedHidden,
+    shabbatOnly: Boolean,
     onOpen: () -> Unit,
     onExpanded: (Set<String>) -> Unit,
 ) {
@@ -234,6 +245,7 @@ private fun OutingCardRow(
         { hearts.toggle(item.id) },
         { feedHidden.toggle(item.id, !hiddenOnly) },
         onOpen,
+        shabbatOnly,
     ) { onExpanded(toggleExpanded(expanded, item.id)) }
 }
 
@@ -266,59 +278,102 @@ private fun OutingCard(
     onHeart: () -> Unit,
     onHide: () -> Unit,
     onOpen: () -> Unit,
+    shabbatOnly: Boolean = false,
     onExpand: () -> Unit,
 ) {
     val context = LocalContext.current
     FeedCard(false, null) {
-        Column(Modifier.combinedClickable(onClick = onOpen)) {
+        // Compact card (R4-2): full thumbnail on the side (left in RTL, so
+        // composed after the details column); tapping the card opens details.
+        Row(
+            Modifier.fillMaxWidth().combinedClickable(onClick = onOpen),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                if (item.recommendedNow) {
+                    Text(
+                        item.recommendedReason.ifBlank { "מומלץ עכשיו" },
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                if (item.full) Text("האירוע מלא", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                FeedTitleRow(item.name, hearted, onHeart, titleModifier = Modifier.fillMaxWidth())
+                if (item.town.isNotBlank()) {
+                    Text(item.town, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (kind == "tour") {
+                    val whenLabel = tourWhenLabel(item)
+                    if (whenLabel.isNotBlank()) Text(whenLabel, style = MaterialTheme.typography.bodyLarge)
+                    if (item.venue.isNotBlank()) Text(item.venue, style = MaterialTheme.typography.bodyMedium)
+                    if (item.guide.isNotBlank()) Text(item.guide, style = MaterialTheme.typography.bodyMedium)
+                } else if (kind == "nature" && item.category == "trail") {
+                    val facts = listOfNotNull(
+                        item.lengthKm?.let { "אורך $it ק״מ" },
+                        item.difficulty.ifBlank { null }?.let { "קושי $it" },
+                        item.duration.ifBlank { null },
+                    )
+                    if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                }
+                outingDistanceText(item)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                if (kind != "tour") {
+                    // Saturday hours while filtering by Shabbat (R4-2).
+                    val hours = if (shabbatOnly && item.hoursSaturday.isNotBlank()) {
+                        "שבת ${item.hoursSaturday}"
+                    } else {
+                        outingHoursText(item)
+                    }
+                    hours?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
+                if (item.price.isNotBlank()) Text(item.price, style = MaterialTheme.typography.bodyMedium)
+                if (item.description.isNotBlank()) {
+                    Text(
+                        item.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (expanded && item.longDesc.isNotBlank()) {
+                    Text(item.longDesc, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
+                }
+            }
             if (item.imageUrl.isNotBlank()) {
-                FitPoster(item.imageUrl, 0, item.name, onOpen)
+                SideThumbnail(item.imageUrl, 0, item.name, onOpen, width = 110.dp, height = 110.dp)
             }
-            if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-            if (item.recommendedNow) {
-                Text(
-                    item.recommendedReason.ifBlank { "מומלץ עכשיו" },
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-            if (item.full) Text("האירוע מלא", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
-            FeedTitleRow(item.name, hearted, onHeart, titleModifier = Modifier.fillMaxWidth())
-            if (kind == "tour") {
-                val whenLabel = tourWhenLabel(item)
-                if (whenLabel.isNotBlank()) Text(whenLabel, style = MaterialTheme.typography.bodyLarge)
-                if (item.venue.isNotBlank()) Text(item.venue, style = MaterialTheme.typography.bodyMedium)
-                if (item.guide.isNotBlank()) Text(item.guide, style = MaterialTheme.typography.bodyMedium)
-            } else if (kind == "nature" && item.category == "trail") {
-                val facts = listOfNotNull(
-                    item.lengthKm?.let { "אורך $it ק״מ" },
-                    item.difficulty.ifBlank { null }?.let { "קושי $it" },
-                    item.duration.ifBlank { null },
-                )
-                if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
-            }
-            outingDistanceText(item)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            if (kind != "tour") outingHoursText(item)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            if (item.price.isNotBlank()) Text(item.price, style = MaterialTheme.typography.bodyMedium)
-            if (item.description.isNotBlank()) Text(item.description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
         }
-        WazeButton(wazeUrl = item.wazeUrl)
-        val link = if (kind == "tour" || item.category == "trail") item.url else item.website
-        if (link.isNotBlank()) {
-            TextButton(onClick = { openHttp(context, link) }) {
-                Text(if (kind == "tour") "להרשמה" else if (item.category == "trail") "למקור" else "לאתר")
+        // Action row (R4-3): Waze, dialer and website, only with data.
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (item.wazeUrl.isNotBlank()) WazeButton(wazeUrl = item.wazeUrl)
+            if (item.phone.isNotBlank()) {
+                TextButton(onClick = {
+                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${item.phone}")))
+                }) { Text(item.phone, maxLines = 1, softWrap = false) }
+            }
+            val link = if (kind == "tour" || item.category == "trail") item.url else item.website
+            if (link.isNotBlank()) {
+                TextButton(onClick = { openHttp(context, link) }) {
+                    Text(
+                        if (kind == "tour") "להרשמה" else if (item.category == "trail") "למקור" else "לאתר",
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
         CardFeedActions(
             expanded = expanded,
-            canExpand = item.longDesc.isNotBlank(),
-            onExpand = if (item.longDesc.isNotBlank()) onExpand else null,
+            canExpand = item.longDesc.isNotBlank() || item.description.length > 120,
+            onExpand = if (item.longDesc.isNotBlank() || item.description.length > 120) onExpand else null,
             hiddenOnly = hiddenOnly,
             onHide = onHide,
         )
-        if (expanded && item.longDesc.isNotBlank()) {
-            Text(item.longDesc, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
-        }
         if (hiddenOnly && item.id in galHidden) {
             Text("מוסתר ברשימה של גל", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

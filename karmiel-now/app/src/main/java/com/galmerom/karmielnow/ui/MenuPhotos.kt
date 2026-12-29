@@ -97,7 +97,7 @@ fun MenuUploadButton(
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) upload(uris)
     }
-    TextButton(
+    Button(
         onClick = { chooser = true },
         enabled = progress == null,
         modifier = Modifier.fillMaxWidth(),

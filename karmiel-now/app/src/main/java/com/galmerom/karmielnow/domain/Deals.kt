@@ -197,3 +197,36 @@ fun checkCardPassword(typed: String, hashes: List<String>, legacy: String): Bool
     if (list.isEmpty()) return legacy.isNotBlank() && legacy.equals(hex, ignoreCase = true)
     return list.any { it.equals(hex, ignoreCase = true) }
 }
+/** Highest discount percent among a chain's benefits, or null when none is known (R4-4). */
+fun dealChainTopDiscount(chain: DealChain): Double? =
+    chain.benefits.mapNotNull { it.discountPct }.maxOrNull()
+
+/**
+ * Chains for the deals entry list (R4-4): optionally only local-in-Karmiel
+ * chains, one club and/or one category, best discount first (unknown last),
+ * then by Hebrew name. A blank club/category means no filter on it.
+ */
+fun filterDealChains(
+    chains: List<DealChain>,
+    localOnly: Boolean,
+    club: String,
+    category: String,
+): List<DealChain> = chains
+    .filter { chain ->
+        (!localOnly || chain.localKarmiel) &&
+            (category.isBlank() || chain.category == category) &&
+            (club.isBlank() || chain.benefits.any { it.clubHe.ifBlank { it.club } == club })
+    }
+    .sortedWith(
+        compareByDescending<DealChain> { dealChainTopDiscount(it) ?: Double.NEGATIVE_INFINITY }
+            .thenBy { it.nameHe },
+    )
+
+/**
+ * A chain's benefits for display (R4-5): highest discount first, benefits
+ * without a known percent last, optionally only one club.
+ */
+fun sortedDealBenefits(chain: DealChain, club: String = ""): List<DealBenefit> =
+    chain.benefits
+        .filter { club.isBlank() || it.clubHe.ifBlank { it.club } == club }
+        .sortedWith(compareByDescending { it.discountPct ?: Double.NEGATIVE_INFINITY })

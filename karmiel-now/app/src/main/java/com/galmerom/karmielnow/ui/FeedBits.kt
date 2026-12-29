@@ -1,6 +1,7 @@
 package com.galmerom.karmielnow.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
@@ -128,14 +129,27 @@ fun FilterMenu(label: String, selected: String, options: List<Pair<String, Strin
 
 @Composable
 fun FilterChipToggle(label: String, on: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick, contentPadding = ChipPadding) {
-        Text(
-            if (on) "$label ✓" else label,
-            maxLines = 1,
-            softWrap = false,
-            style = MaterialTheme.typography.labelLarge,
-        )
-    }
+    // A real chip (R1-2): pill outline in the theme color when inactive,
+    // solid primary fill with a contrasting label and ✓ when active.
+    val shape = RoundedCornerShape(50)
+    Text(
+        if (on) "$label ✓" else label,
+        maxLines = 1,
+        softWrap = false,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .padding(horizontal = 3.dp, vertical = 4.dp)
+            .clip(shape)
+            .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+            .border(
+                width = 1.dp,
+                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary,
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    )
 }
 
 @Composable

@@ -528,21 +528,32 @@ fun PlaceRow(
                 }
             },
         )
-        if (place.town.isNotBlank()) {
-            Text(place.town, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        }
-        MenuSourceMark(place.menuSource, showLabel = true)
         if (processing) {
             Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
+        // One muted info line (R1-4): neighborhood, kind, cuisine, price and
+        // outside city, with the menu-source mark on the same row.
         val outside = place.city.isNotBlank() && place.city != "כרמיאל"
         val bits = listOfNotNull(
+            place.town.ifBlank { null },
             kindLabel(place.kind),
             place.cuisine.ifBlank { null },
             priceLabel(place.priceLevel),
             if (outside) place.city else null,
         )
-        Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                bits.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            MenuSourceMark(place.menuSource, showLabel = true)
+        }
         Text(openStatusText(place, java.time.Instant.ofEpochMilli(now)), style = MaterialTheme.typography.bodyLarge)
         googleStarsLine(place.googleRating, place.googleCount)?.let {
             Text(it, style = MaterialTheme.typography.bodyLarge)
@@ -560,15 +571,20 @@ fun PlaceRow(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        TextButton(onClick = onWrite) { Text("כתיבת ביקורת") }
         menuUpdatedLabel(place.menuCheckedAt, now)?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
         if (!placeHasMenu(place)) MenuUploadButton(place, email, uploadProgress, viewModel)
-        CardFeedActions(
-            expanded = false,
-            canExpand = false,
-            onExpand = null,
-            hiddenOnly = hiddenOnly,
-            onHide = onHide,
-        )
+        // «כתיבת ביקורת» and the hide action on one row (R1-4).
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onWrite) { Text("כתיבת ביקורת", maxLines = 1, softWrap = false) }
+            if (onHide != null) {
+                TextButton(onClick = onHide) {
+                    Text(if (hiddenOnly) "בטל הסתרה" else "הסתר", maxLines = 1, softWrap = false)
+                }
+            }
+        }
     }
 }

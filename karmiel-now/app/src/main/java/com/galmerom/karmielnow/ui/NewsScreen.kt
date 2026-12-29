@@ -22,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +49,12 @@ import com.galmerom.karmielnow.domain.NEWS_CHIP_CATEGORIES
 import com.galmerom.karmielnow.domain.newsSummaryHasControl
 import com.galmerom.karmielnow.domain.newsSummaryMaxLines
 import com.galmerom.karmielnow.domain.NewsItem
+import com.galmerom.karmielnow.domain.buildNewsSearchIndex
+import com.galmerom.karmielnow.domain.filterNewsBySearch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 import com.galmerom.karmielnow.domain.applyHeartsOnly
 import com.galmerom.karmielnow.domain.applyHiddenFeed
 import com.galmerom.karmielnow.domain.applyOnlyNew
@@ -85,7 +94,36 @@ fun NewsScreen(
     var hiddenOnly by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf<String?>(null) }
     var video by remember { mutableStateOf<NewsItem?>(null) }
-    val filtered = applyHiddenFeed(
+    var query by rememberSaveable { mutableStateOf("") }
+    var debouncedQuery by remember { mutableStateOf("") }
+    var searchIndex by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var matchedIds by remember { mutableStateOf<Set<String>?>(null) }
+    // Fast search (R3-5, APP_RULES 23): index built when the news data
+    // changes, 250 ms typing debounce, filtering on Dispatchers.Default.
+    LaunchedEffect(state.news) {
+        searchIndex = withContext(Dispatchers.Default) { buildNewsSearchIndex(state.news) }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { query }.collectLatest { typed ->
+            if (typed.isBlank()) {
+                debouncedQuery = ""
+            } else {
+                delay(250)
+                debouncedQuery = typed
+            }
+        }
+    }
+    LaunchedEffect(searchIndex, debouncedQuery, state.news) {
+        matchedIds = if (debouncedQuery.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                filterNewsBySearch(state.news, searchIndex, debouncedQuery).map { it.id }.toSet()
+            }
+        }
+    }
+    val searchIds = matchedIds
+    val filteredAll = applyHiddenFeed(
         applyHeartsOnly(
             applyOnlyNew(filterNewsCategory(newsForHome(state.news, now), category), onlyNew, { it.firstSeenAt }, dotFloor),
             heartsOnly,
@@ -94,7 +132,16 @@ fun NewsScreen(
         hidden.ids,
         hiddenOnly,
     ) { it.id }
+    val filtered = if (searchIds == null) filteredAll else filteredAll.filter { it.id in searchIds }
     Column(Modifier.fillMaxSize()) {
+        FeedSearchBar(
+            query,
+            { query = it },
+            "חיפוש בחדשות",
+            heartsOnly,
+            { heartsOnly = !heartsOnly },
+            Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        )
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -114,7 +161,6 @@ fun NewsScreen(
             }
             FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
             FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
-            HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
         hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
@@ -123,6 +169,7 @@ fun NewsScreen(
         if (filtered.isEmpty()) {
             EmptyNote(
                 when {
+                    debouncedQuery.isNotBlank() -> "לא נמצאו חדשות בחיפוש"
                     hiddenOnly -> "אין פריטים מוסתרים."
                     heartsOnly -> "אין לבבות בסינון הזה."
                     onlyNew -> "אין ידיעות חדשות."
@@ -193,60 +240,65 @@ private fun NewsCard(
     var summaryOverflows by remember(item.id, item.summary) { mutableStateOf(false) }
     FeedCard(highlighted = false, onClick = { openArticle(context, item) }) {
         if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-        when (item.mediaKind) {
-            "image" -> {
-                val url = item.imageUrl?.takeIf { it.isNotBlank() }
-                if (url != null) NewsStill(url, newsDisplayTitle(item), onImage)
-            }
-            "video" -> {
-                val thumb = item.videoThumbUrl?.takeIf { it.isNotBlank() } ?: item.imageUrl?.takeIf { it.isNotBlank() }
-                if (thumb == null) {
+        // Compact card (R3-4): full thumbnail on the side (left in RTL, so
+        // composed after the text column), title and summary beside it.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                if (item.category == "alerts") {
+                    Text(
+                        "התרעה · ${item.alertKindHe.orEmpty()}",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    item.area?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    item.until?.let { Text("עד ${com.galmerom.karmielnow.domain.formatClock(it)}", style = MaterialTheme.typography.bodyMedium) }
+                }
+                FeedTitleRow(
+                    newsDisplayTitle(item),
+                    hearted,
+                    onHeart,
+                    titleModifier = Modifier.clickable { openArticle(context, item) },
+                )
+                item.summaryLine?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
+                }
+                item.summary?.takeIf { it.isNotBlank() }?.let { summary ->
+                    // Collapsing is by rendered visual lines (item 3), not by '\n':
+                    // a single long paragraph collapses to 5 lines with «קרא עוד».
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = newsSummaryMaxLines(summaryExpanded),
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { layout ->
+                            if (!summaryExpanded) summaryOverflows = layout.hasVisualOverflow
+                        },
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            if (newsSummaryHasControl(summary, summaryOverflows, summaryExpanded)) {
+                                summaryExpanded = !summaryExpanded
+                            }
+                        },
+                    )
+                    if (newsSummaryHasControl(summary, summaryOverflows, summaryExpanded)) {
+                        TextButton(onClick = { summaryExpanded = !summaryExpanded }) {
+                            Text(if (summaryExpanded) "הסתר טקסט" else "קרא עוד")
+                        }
+                    }
+                }
+                if (item.mediaKind == "video" &&
+                    item.videoThumbUrl.isNullOrBlank() && item.imageUrl.isNullOrBlank()
+                ) {
                     TextButton(onClick = onVideo) { Text("▶ סרטון") }
-                } else {
-                    NewsStill(thumb, "סרטון", onVideo, playMark = true)
                 }
             }
-        }
-        if (item.category == "alerts") {
-            Text(
-                "התרעה · ${item.alertKindHe.orEmpty()}",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.labelLarge,
-            )
-            item.area?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            item.until?.let { Text("עד ${com.galmerom.karmielnow.domain.formatClock(it)}", style = MaterialTheme.typography.bodyMedium) }
-        }
-        FeedTitleRow(
-            newsDisplayTitle(item),
-            hearted,
-            onHeart,
-            titleModifier = Modifier.clickable { openArticle(context, item) },
-        )
-        item.summaryLine?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
-        }
-        item.summary?.takeIf { it.isNotBlank() }?.let { summary ->
-            // Collapsing is by rendered visual lines (item 3), not by '\n':
-            // a single long paragraph collapses to 5 lines with «קרא עוד».
-            // The inner clickable/TextButton consume the tap, so expanding
-            // never triggers the card's open-article click.
-            Text(
-                summary,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = newsSummaryMaxLines(summaryExpanded),
-                overflow = TextOverflow.Ellipsis,
-                onTextLayout = { layout ->
-                    if (!summaryExpanded) summaryOverflows = layout.hasVisualOverflow
-                },
-                modifier = Modifier.fillMaxWidth().clickable {
-                    if (newsSummaryHasControl(summary, summaryOverflows, summaryExpanded)) {
-                        summaryExpanded = !summaryExpanded
-                    }
-                },
-            )
-            if (newsSummaryHasControl(summary, summaryOverflows, summaryExpanded)) {
-                TextButton(onClick = { summaryExpanded = !summaryExpanded }) {
-                    Text(if (summaryExpanded) "הסתר טקסט" else "קרא עוד")
+            when (item.mediaKind) {
+                "image" -> {
+                    val url = item.imageUrl?.takeIf { it.isNotBlank() }
+                    if (url != null) NewsThumb(url, newsDisplayTitle(item), onImage)
+                }
+                "video" -> {
+                    val thumb = item.videoThumbUrl?.takeIf { it.isNotBlank() } ?: item.imageUrl?.takeIf { it.isNotBlank() }
+                    if (thumb != null) NewsThumb(thumb, "סרטון", onVideo, playMark = true)
                 }
             }
         }
@@ -286,20 +338,14 @@ private fun NewsCard(
 }
 
 @Composable
-private fun NewsStill(url: String, description: String, onClick: () -> Unit, playMark: Boolean = false) {
+private fun NewsThumb(url: String, description: String, onClick: () -> Unit, playMark: Boolean = false) {
     var failed by remember(url) { mutableStateOf(false) }
     if (failed) {
         if (playMark) TextButton(onClick = onClick) { Text("▶ סרטון") }
         return
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(onClick = onClick)) {
-        AsyncImage(
-            url,
-            contentDescription = description,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Fit,
-            onError = { failed = true },
-        )
+    Box(Modifier.clickable(onClick = onClick)) {
+        SideThumbnail(url, 0, description, null, width = 110.dp, height = 82.dp)
         if (playMark) {
             Text(
                 "▶",

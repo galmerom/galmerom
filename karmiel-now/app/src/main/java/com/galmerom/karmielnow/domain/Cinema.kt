@@ -205,6 +205,8 @@ data class ScreeningTimeChip(
     val start: Long,
     val timeLabel: String,
     val flags: String = "",
+    /** Ticket purchase link of this screening; blank when none is stored. */
+    val url: String = "",
 )
 
 /** All screenings of one cinema on one calendar date (Asia/Jerusalem). */
@@ -250,6 +252,7 @@ fun screeningDayGroups(
                     ScreeningTimeChip(
                         start = screening.start,
                         timeLabel = formatClock(screening.start, zone),
+                        url = screening.url,
                         flags = if (commonFlags.isNotEmpty() || flagSets.size == 1) "" else screeningFlags(screening),
                     )
                 },

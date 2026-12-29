@@ -144,6 +144,7 @@ private fun FilmRow(
     onHeart: () -> Unit = {},
     onPoster: () -> Unit,
 ) {
+    val context = LocalContext.current
     val fresh = state.cinema.any { (it.filmKey ?: it.title) == card.filmKey && (it.firstSeenAt ?: 0L) > dotFloor }
     FeedCard(false, null) {
         if (fresh) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
@@ -160,7 +161,6 @@ private fun FilmRow(
                 }
             }
             Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                val context = LocalContext.current
                 Text(card.title, style = MaterialTheme.typography.titleMedium)
                 card.synopsis?.let {
                     Text(
@@ -184,51 +184,54 @@ private fun FilmRow(
                 if (!card.trailerUrl.isNullOrBlank()) {
                     TextButton(onClick = { openHttp(context, card.trailerUrl) }) { Text("טריילר") }
                 }
-                card.cinemas.forEach { block ->
-                    val where = listOf(cinemaLabel(block.cinema), block.city).filter { it.isNotBlank() }.joinToString(" · ")
-                    Text(where, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                    screeningDayGroups(block.screenings, todayOnly, now).forEach { group ->
-                        if (!todayOnly) {
-                            // Date once per group; uniform flags once beside it.
-                            val header = listOf(group.dateLabel, group.commonFlags)
-                                .filter { it.isNotBlank() }.joinToString(" · ")
-                            Text(
-                                header,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        } else if (group.commonFlags.isNotBlank()) {
-                            // «היום»: no date text at all, but keep uniform flags.
-                            Text(
-                                group.commonFlags,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+            }
+        }
+        // Screening times across the full card width (R2-4), below the poster row.
+        card.cinemas.forEach { block ->
+                val where = listOf(cinemaLabel(block.cinema), block.city).filter { it.isNotBlank() }.joinToString(" · ")
+                Text(where, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                screeningDayGroups(block.screenings, todayOnly, now).forEach { group ->
+                    if (!todayOnly) {
+                        // Date once per group; uniform flags once beside it.
+                        val header = listOf(group.dateLabel, group.commonFlags)
+                            .filter { it.isNotBlank() }.joinToString(" · ")
+                        Text(
+                            header,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(top = 4.dp),
-                        ) {
-                            group.times.forEach { chip ->
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                ) {
-                                    Text(
-                                        listOf(chip.timeLabel, chip.flags)
-                                            .filter { it.isNotBlank() }.joinToString(" · "),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    )
-                                }
+                        )
+                    } else if (group.commonFlags.isNotBlank()) {
+                        // «היום»: no date text at all, but keep uniform flags.
+                        Text(
+                            group.commonFlags,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        group.times.forEach { chip ->
+                            // Every screening time is a ticket button (R2-5) when it has a URL.
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (chip.url.isNotBlank()) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = if (chip.url.isBlank()) Modifier else Modifier.clickable { openHttp(context, chip.url) },
+                            ) {
+                                Text(
+                                    listOf(chip.timeLabel, chip.flags)
+                                        .filter { it.isNotBlank() }.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
                             }
                         }
                     }
                 }
-            }
         }
     }
 }

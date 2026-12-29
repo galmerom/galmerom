@@ -157,7 +157,7 @@ class Kn109Test {
         assertTrue(news.contains("לכתבה המלאה ›"))
         assertTrue(news.contains("בטל הסתרה"))
         assertFalse(news.contains("CardFeedActions("))
-        for (feed in listOf("ui/EventsScreen.kt", "ui/OutingsScreen.kt", "ui/InfoScreen.kt", "ui/FoodScreen.kt")) {
+        for (feed in listOf("ui/OutingsScreen.kt", "ui/InfoScreen.kt")) {
             assertTrue(feed, mainSource(feed).contains("CardFeedActions("))
         }
     }
@@ -312,8 +312,8 @@ class Kn109Test {
     @Test
     fun versionIs109AndSigningBlockStays() {
         val gradle = buildGradle()
-        assertTrue(gradle.contains("versionName = \"1.0.9\""))
-        assertTrue(gradle.contains("versionCode = 10"))
+        assertTrue(gradle.contains("versionName = \"1.1.0\""))
+        assertTrue(gradle.contains("versionCode = 11"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
     }
