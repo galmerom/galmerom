@@ -1,11 +1,8 @@
 package com.galmerom.botbekalut.ui
 
-import android.view.LayoutInflater
-import android.view.ViewOutlineProvider
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,15 +40,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
-import com.galmerom.botbekalut.R
 import com.galmerom.botbekalut.data.VideoDownloader
 import com.galmerom.botbekalut.domain.ChatVideo
 import com.galmerom.botbekalut.domain.inlineVideoFrameRatio
@@ -143,6 +137,21 @@ fun InlineVideo(
     LaunchedEffect(activeKey) {
         if (activeKey != null && activeKey != playbackKey && player != null) player = null
     }
+    // V1-3: closing fullscreen stops/releases playback and returns to the
+    // thumbnail card; the video never continues playing inline.
+    var wasFullscreen by remember(playbackKey) { mutableStateOf(false) }
+    LaunchedEffect(fullscreen) {
+        if (fullscreen) {
+            wasFullscreen = true
+        } else if (wasFullscreen) {
+            wasFullscreen = false
+            player?.release()
+            players.release(playbackKey)
+            player = null
+            firstFrame = false
+            buffering = false
+        }
+    }
     LaunchedEffect(player, startAttempt) {
         val current = player ?: return@LaunchedEffect
         firstFrame = false
@@ -184,6 +193,18 @@ fun InlineVideo(
         current.addListener(listener)
         onDispose { current.removeListener(listener) }
     }
+    val videoLauncher = rememberFullscreenVideoLauncher(
+        onDirectVideo = {
+            onActivate(playbackKey)
+            val created = startPlayer(context, video.url) {
+                failed = true
+            }
+            players.put(playbackKey, created)
+            player = created
+            startAttempt += 1
+            onFullscreen(playbackKey, created)
+        },
+    )
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
         if (failed) {
             Text("לא ניתן להפעיל", style = MaterialTheme.typography.bodyLarge)
@@ -193,7 +214,7 @@ fun InlineVideo(
                 player?.release()
                 players.release(playbackKey)
                 player = null
-                startAttempt++
+                videoLauncher.launch(video.url, knownVideoCard = true)
             }) {
                 Text("נסה שוב")
             }
@@ -202,13 +223,9 @@ fun InlineVideo(
             }
         } else if (player == null) {
             val startPlay: () -> Unit = {
-                onActivate(playbackKey)
-                val created = startPlayer(context, video.url) {
-                    failed = true
-                }
-                players.put(playbackKey, created)
-                player = created
-                startAttempt += 1
+                // V1-1/V1-2: a direct-video tap opens fullscreen at once
+                // through the shared helper decision, never inline.
+                videoLauncher.launch(video.url, knownVideoCard = true)
             }
             MediaWithSaveMenu(
                 onClick = startPlay,
@@ -241,15 +258,10 @@ fun InlineVideo(
                 }
             }
             }
-        } else if (fullscreen) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(Color.Black),
-            )
         } else {
+            // Playing only in fullscreen (V1-1): the card shows a black
+            // placeholder behind the fullscreen dialog, never an inline
+            // player. Closing fullscreen releases the player (above).
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -258,36 +270,24 @@ fun InlineVideo(
                     .clip(MaterialTheme.shapes.medium)
                     .clipToBounds()
                     .background(Color.Black),
+                contentAlignment = Alignment.Center,
             ) {
-                AndroidView(
-                    factory = { viewContext ->
-                        (LayoutInflater.from(viewContext).inflate(R.layout.player_texture, null) as PlayerView).apply {
-                            // Nothing may draw outside the frame, whatever the
-                            // texture size: clip children to the view bounds.
-                            clipChildren = true
-                            clipToPadding = true
-                            outlineProvider = ViewOutlineProvider.BOUNDS
-                            clipToOutline = true
-                        }
-                    },
-                    update = { it.player = player },
-                    onRelease = { it.player = null },
-                    modifier = Modifier.matchParentSize(),
-                )
                 if (buffering && !firstFrame) {
-                    Box(
-                        Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(color = Color.White)
-                    }
+                    CircularProgressIndicator(color = Color.White)
                 }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
-                onClick = { player?.let { onFullscreen(playbackKey, it) } },
-                enabled = player != null && !failed,
+                onClick = {
+                    val current = player
+                    if (current != null) {
+                        onFullscreen(playbackKey, current)
+                    } else if (!failed) {
+                        videoLauncher.launch(video.url, knownVideoCard = true)
+                    }
+                },
+                enabled = !failed,
             ) {
                 Icon(Icons.Filled.Fullscreen, contentDescription = "מסך מלא")
             }
@@ -308,6 +308,7 @@ fun InlineVideo(
             }
         }
     }
+    videoLauncher.Content()
 }
 
 private fun startPlayer(context: android.content.Context, url: String, onError: () -> Unit): ExoPlayer =

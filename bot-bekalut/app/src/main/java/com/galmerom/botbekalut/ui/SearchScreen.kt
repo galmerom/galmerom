@@ -56,6 +56,7 @@ import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.ReadLaterState
 import com.galmerom.botbekalut.domain.SavedSnippet
 import com.galmerom.botbekalut.domain.SearchHit
+import com.galmerom.botbekalut.domain.SEARCH_SOURCE_CHIPS
 import com.galmerom.botbekalut.domain.SearchSource
 import com.galmerom.botbekalut.domain.buildSearchDocuments
 import com.galmerom.botbekalut.domain.fallbackName
@@ -89,7 +90,7 @@ private fun highlightedText(text: String, query: String): AnnotatedString =
  * point lives in the row under the top bar, so the top bar itself does not
  * get crowded at the large font sizes.
  *
- * Filter chips (1.1.0): «הכל» / «שמורים» / «קריאה מאוחרת» restyle the
+ * Filter chips: «הכל» / «פיד» / «שמורים» / «קריאה מאוחרת» (A104-4) restyle the
  * existing source filter (no duplicate scope filter), plus one chip per bot
  * present in the search corpus, passed to the domain search as its bot
  * filter so the result cap applies after filtering.
@@ -174,32 +175,28 @@ fun SearchScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SearchFilterChip(
-                label = "הכל",
-                selected = sourceFilter == null && botFilter == null,
-                onClick = {
-                    sourceFilter = null
-                    botFilter = null
-                },
-            )
-            SearchFilterChip(
-                label = "שמורים",
-                selected = sourceFilter == SearchSource.Saved,
-                onClick = {
-                    sourceFilter = if (sourceFilter == SearchSource.Saved) null else SearchSource.Saved
-                },
-            )
-            SearchFilterChip(
-                label = "קריאה מאוחרת",
-                selected = sourceFilter == SearchSource.ReadLater,
-                onClick = {
-                    sourceFilter = if (sourceFilter == SearchSource.ReadLater) {
-                        null
+            SEARCH_SOURCE_CHIPS.forEach { chip ->
+                SearchFilterChip(
+                    label = chip.label,
+                    selected = if (chip.source == null) {
+                        sourceFilter == null && botFilter == null
                     } else {
-                        SearchSource.ReadLater
-                    }
-                },
-            )
+                        sourceFilter == chip.source
+                    },
+                    onClick = {
+                        if (chip.source == null) {
+                            sourceFilter = null
+                            botFilter = null
+                        } else {
+                            sourceFilter = if (sourceFilter == chip.source) {
+                                null
+                            } else {
+                                chip.source
+                            }
+                        }
+                    },
+                )
+            }
             bots.forEach { (botId, botName) ->
                 SearchFilterChip(
                     label = botName,

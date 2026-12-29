@@ -85,7 +85,7 @@ fun inlineVideoFrameRatio(
     return maxOf(ratio, 1f / cap)
 }
 
-/** Embed URL of a YouTube video id, autoplaying inline (1.0.22). */
+/** Embed URL of a YouTube video id, autoplaying in fullscreen (1.1.1). */
 fun youtubeEmbedUrlForId(videoId: String): String =
     "https://www.youtube.com/embed/$videoId?autoplay=1&playsinline=1&rel=0"
 
@@ -93,8 +93,12 @@ fun youtubeEmbedUrlForId(videoId: String): String =
 fun youtubeEmbedUrl(url: String): String? =
     youtubeVideoId(url)?.let { youtubeEmbedUrlForId(it) }
 
-/** True when tapping this preview should play inline instead of leaving the app. */
-fun shouldPlayYoutubeInline(url: String): Boolean = youtubeVideoId(url) != null
+/**
+ * Kept for source compatibility only: since 1.1.1 (V1-1) no video, YouTube
+ * included, plays inline on tap, so this is always false. Use
+ * [videoLaunchFor] for the launch decision.
+ */
+fun shouldPlayYoutubeInline(url: String): Boolean = false
 
 /**
  * Minimal page hosting the embed iframe. Loaded with a `https://www.youtube.com`
@@ -108,3 +112,92 @@ fun youtubeEmbedHtml(videoId: String): String =
         "style=\"width:100%;height:100%;border:0;position:absolute;inset:0\" " +
         "allow=\"autoplay; encrypted-media; picture-in-picture; fullscreen\" " +
         "allowfullscreen></iframe></body></html>"
+
+/**
+ * How a tapped video opens (1.1.1, V1-1/V1-2). Every video format opens in
+ * fullscreen automatically on tap; there is no inline playback on tap and no
+ * exception for YouTube. [NotVideo] is only for links that are not videos at
+ * all (articles and other external links keep opening as before, V1-4).
+ */
+enum class VideoLaunch {
+    /** Direct MP4/WebM/HLS/MOV file: ExoPlayer in the fullscreen dialog. */
+    FullscreenDirect,
+
+    /** YouTube/Vimeo embed page: WebView in a fullscreen dialog, autoplaying. */
+    FullscreenEmbed,
+
+    /**
+     * A video page with no embeddable player (X/Twitter and any future
+     * format): handed to the external app/browser, which opens it fullscreen.
+     * Still routed through the one shared helper, never played inline.
+     */
+    FullscreenExternal,
+
+    NotVideo,
+}
+
+/** Vimeo video id from `vimeo.com/<id>` / `player.vimeo.com/video/<id>`, or null. */
+fun vimeoVideoId(url: String): String? {
+    val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
+    val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
+    if (host != "vimeo.com" && !host.endsWith(".vimeo.com")) return null
+    val segments = uri.path.orEmpty().trim('/').split('/').filter { it.isNotEmpty() }
+    val id = when {
+        segments.size == 1 -> segments[0]
+        segments.size >= 2 && segments[0] == "video" -> segments[1]
+        else -> null
+    }
+    return id?.takeIf { it.isNotEmpty() && it.all { char -> char.isDigit() } }
+}
+
+/** Autoplaying Vimeo embed URL, or null when [url] is not a Vimeo link. */
+fun vimeoEmbedUrl(url: String): String? =
+    vimeoVideoId(url)?.let { "https://player.vimeo.com/video/$it?autoplay=1" }
+
+/** True for an X/Twitter status page, which carries a video card in the feed. */
+fun isXVideoPage(url: String): Boolean = isXLink(url)
+
+/**
+ * The one launch decision every video tap goes through (V1-2): direct files,
+ * YouTube, Vimeo and X/future video pages all open fullscreen; only a link
+ * that is not a video at all returns [VideoLaunch.NotVideo]. Callers that
+ * already know the tapped card is a video (a preview card) pass
+ * [knownVideoCard] = true, so an unknown future format still opens
+ * fullscreen externally instead of falling back to inline or a plain link.
+ */
+fun videoLaunchFor(url: String, knownVideoCard: Boolean = false): VideoLaunch = when {
+    url.isBlank() -> VideoLaunch.NotVideo
+    isDirectVideo(url) -> VideoLaunch.FullscreenDirect
+    youtubeVideoId(url) != null -> VideoLaunch.FullscreenEmbed
+    vimeoVideoId(url) != null -> VideoLaunch.FullscreenEmbed
+    isXVideoPage(url) -> VideoLaunch.FullscreenExternal
+    knownVideoCard -> VideoLaunch.FullscreenExternal
+    else -> VideoLaunch.NotVideo
+}
+
+/** True when tapping [url] must open a video fullscreen (never inline). */
+fun opensVideoFullscreen(url: String, knownVideoCard: Boolean = false): Boolean =
+    videoLaunchFor(url, knownVideoCard) != VideoLaunch.NotVideo
+
+/** Embed URL for a fullscreen embed launch (YouTube or Vimeo), or null. */
+fun videoEmbedUrl(url: String): String? = youtubeEmbedUrl(url) ?: vimeoEmbedUrl(url)
+
+/**
+ * Minimal page hosting a fullscreen embed iframe (YouTube or Vimeo),
+ * autoplaying. Loaded with the provider origin as base URL so the embed
+ * gets a provider referrer and is not rejected.
+ */
+fun videoEmbedHtml(embedUrl: String): String =
+    "<!DOCTYPE html><html><head><meta name=\"viewport\" " +
+        "content=\"width=device-width, initial-scale=1\"></head>" +
+        "<body style=\"margin:0;background:#000\">" +
+        "<iframe src=\"" + embedUrl + "\" " +
+        "style=\"width:100%;height:100%;border:0;position:absolute;inset:0\" " +
+        "allow=\"autoplay; encrypted-media; picture-in-picture; fullscreen\" " +
+        "allowfullscreen></iframe></body></html>"
+
+/** Base URL (provider origin) for loading [videoEmbedHtml] of [url]. */
+fun videoEmbedBaseUrl(url: String): String = when {
+    vimeoVideoId(url) != null -> "https://vimeo.com/"
+    else -> "https://www.youtube.com/"
+}

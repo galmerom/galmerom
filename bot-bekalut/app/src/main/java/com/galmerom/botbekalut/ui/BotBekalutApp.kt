@@ -49,6 +49,7 @@ import com.galmerom.botbekalut.BotBekalutViewModel
 import com.galmerom.botbekalut.Gate
 import com.galmerom.botbekalut.LaunchArgs
 import com.galmerom.botbekalut.domain.FontSizeId
+import com.galmerom.botbekalut.domain.LineSpacingId
 import com.galmerom.botbekalut.domain.SavedSnippet
 import com.galmerom.botbekalut.domain.SearchSource
 import com.galmerom.botbekalut.domain.ThemeId
@@ -71,8 +72,20 @@ fun BotBekalutApp(launch: LaunchArgs) {
     BotBekalutTheme(
         theme = ThemeId.fromId(state.settings.themeId),
         font = FontSizeId.fromId(state.settings.fontScale),
+        lineSpacing = LineSpacingId.fromId(state.settings.lineSpacing),
     ) {
-      CompositionLocalProvider(LocalUiConfig provides uiConfig) {
+      CompositionLocalProvider(
+        LocalUiConfig provides uiConfig,
+        LocalAnnotations provides LocalAnnotationsUi(
+            state = state.localAnnotations,
+            onSetNote = viewModel::setSavedNote,
+            onCreateTag = viewModel::createTag,
+            onToggleSavedTag = viewModel::toggleSavedTag,
+            onRenameTag = viewModel::renameTag,
+            onDeleteTag = viewModel::deleteTag,
+            onToggleHighlight = viewModel::toggleHighlight,
+        ),
+      ) {
         when (val gate = state.gate) {
             Gate.Loading -> Centered { CircularProgressIndicator() }
             Gate.SignedOut -> SignInPane(
@@ -158,6 +171,7 @@ private fun ReadyPane(
                     notificationsGranted = notificationsGranted,
                     onTheme = viewModel::setTheme,
                     onFont = viewModel::setFont,
+                    onLineSpacing = viewModel::setLineSpacing,
                     onMute = viewModel::setMuted,
                     onMove = viewModel::moveBot,
                     onPages = {

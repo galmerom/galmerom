@@ -30,6 +30,8 @@ sealed interface Inline {
     data class CopyInline(val text: String) : Inline
     /** `[[term|short definition]]`: only the term is shown; tapping it opens the definition. */
     data class Glossary(val term: List<Inline>, val definition: String) : Inline
+    /** `{{term|Original English}}`: only the Hebrew term is shown; tapping it opens the English term. */
+    data class EnglishTerm(val term: List<Inline>, val english: String) : Inline
     data object LineBreak : Inline
 }
 
@@ -155,6 +157,7 @@ internal fun inlinesToPlain(inlines: List<Inline>): String = buildString {
                 is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
                 is Inline.CopyInline -> append(inline.text)
                 is Inline.Glossary -> walk(inline.term)
+                is Inline.EnglishTerm -> walk(inline.term)
             }
         }
     }
@@ -328,6 +331,13 @@ internal fun parseInlines(input: String): List<Inline> {
             }
         }
         if (char == '{') {
+            val englishTerm = parseEnglishTerm(input, index)
+            if (englishTerm != null) {
+                flush()
+                out += englishTerm.first
+                index = englishTerm.second
+                continue
+            }
             val tagged = takeTaggedInline(input, index)
             if (tagged != null) {
                 flush()
@@ -446,7 +456,7 @@ private fun parseGlossary(input: String, start: Int): Pair<Inline.Glossary, Int>
  * inline code stay literal.
  */
 internal fun stripGlossarySyntax(text: String): String {
-    if ("[[" !in text) return text
+    if ("[[" !in text && "{{" !in text) return text
     val out = StringBuilder(text.length)
     var index = 0
     while (index < text.length) {
@@ -472,8 +482,45 @@ internal fun stripGlossarySyntax(text: String): String {
                 continue
             }
         }
+        if (char == '{') {
+            val englishTerm = parseEnglishTerm(text, index)
+            if (englishTerm != null) {
+                out.append(inlinesToPlain(englishTerm.first.term))
+                index = englishTerm.second
+                continue
+            }
+        }
         out.append(char)
         index++
     }
     return out.toString()
+}
+
+/**
+ * `{{term|Original English}}` starting at [start], or null when it is not a
+ * valid English term (no `|`, unclosed, empty Hebrew term or empty English
+ * term), in which case the text stays literal exactly as written. The
+ * English term is everything after the first `|` up to the closing `}}`.
+ * Escaped `\{\{` never reaches here (the backslash escape in [parseInlines]
+ * and [stripGlossarySyntax] consumes it first) and `{{...}}` inside inline
+ * code is consumed as code before this is tried.
+ */
+/** End index (exclusive) of a valid English term at [start], or null. */
+internal fun englishTermEndAt(input: String, start: Int): Int? =
+    parseEnglishTerm(input, start)?.second
+
+internal fun parseEnglishTerm(input: String, start: Int): Pair<Inline.EnglishTerm, Int>? {
+    if (!input.startsWith("{{", start)) return null
+    val close = input.indexOf("}}", start + 2)
+    if (close < 0) return null
+    val inside = input.substring(start + 2, close)
+    if ('\n' in inside) return null
+    val pipe = inside.indexOf('|')
+    if (pipe < 0) return null
+    val termRaw = inside.substring(0, pipe).trim()
+    val english = inside.substring(pipe + 1).trim()
+    if (termRaw.isEmpty() || english.isEmpty()) return null
+    val term = parseInlines(termRaw)
+    if (term.isEmpty()) return null
+    return Inline.EnglishTerm(term, english) to (close + 2)
 }

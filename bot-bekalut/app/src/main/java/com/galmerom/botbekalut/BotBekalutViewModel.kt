@@ -14,6 +14,7 @@ import com.galmerom.botbekalut.data.FirestoreRepository
 import com.galmerom.botbekalut.data.MessageCache
 import com.galmerom.botbekalut.data.MomPickWriteResult
 import com.galmerom.botbekalut.data.RefreshOutcome
+import com.galmerom.botbekalut.data.LocalAnnotationsStore
 import com.galmerom.botbekalut.data.ReadLaterStore
 import com.galmerom.botbekalut.data.SettingsStore
 import com.galmerom.botbekalut.data.UiConfigStore
@@ -26,6 +27,14 @@ import com.galmerom.botbekalut.domain.isAllowedSignInEmail
 import com.galmerom.botbekalut.domain.ownerKeyForEmail
 import com.galmerom.botbekalut.domain.AppSettings
 import com.galmerom.botbekalut.domain.ReadLaterState
+import com.galmerom.botbekalut.domain.LocalAnnotationsState
+import com.galmerom.botbekalut.domain.withCreatedTag
+import com.galmerom.botbekalut.domain.withHighlightToggled
+import com.galmerom.botbekalut.domain.withSavedAnnotationsDeleted
+import com.galmerom.botbekalut.domain.withSavedNote
+import com.galmerom.botbekalut.domain.withSavedTagToggled
+import com.galmerom.botbekalut.domain.withTagDeleted
+import com.galmerom.botbekalut.domain.withTagRenamed
 import com.galmerom.botbekalut.domain.clearReadLater
 import com.galmerom.botbekalut.domain.pruneExpiredReadLater
 import com.galmerom.botbekalut.domain.removeReadLater
@@ -133,6 +142,8 @@ data class UiState(
     val databaseHistorySessionDeletedIds: Set<String> = emptySet(),
     /** Local-only «קריאה מאוחרת» queue; never synced to Firestore. */
     val readLater: ReadLaterState = ReadLaterState(),
+    /** Local-only notes/tags/highlights (1.1.1); never synced to Firestore. */
+    val localAnnotations: LocalAnnotationsState = LocalAnnotationsState(),
     val newsItemSelection: NewsItemSelection? = null,
     /** messageId|itemKey → "up" / "down" */
     val feedbackRatings: Map<String, String> = emptyMap(),
@@ -145,6 +156,8 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
     private val readLaterStore = ReadLaterStore(app)
     private val readLaterMutex = Mutex()
+    private val localAnnotationsStore = LocalAnnotationsStore(app)
+    private val localAnnotationsMutex = Mutex()
     private val cache = MessageCache(app)
     private val repo = FirestoreRepository()
     private val uiConfigStore = UiConfigStore(app)
@@ -227,6 +240,11 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 if (pruned != readLater) {
                     updateReadLater { pruneExpiredReadLater(it, System.currentTimeMillis()) }
                 }
+            }
+        }
+        viewModelScope.launch {
+            localAnnotationsStore.state.collect { annotations ->
+                _state.update { it.copy(localAnnotations = annotations) }
             }
         }
         viewModelScope.launch {
@@ -493,6 +511,10 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val ok = runCatching { repo.deleteSaved(snippet.id) }.isSuccess
             if (ok) {
+                // Deleting a saved item deletes its local note/tags/highlights.
+                updateLocalAnnotations {
+                    withSavedAnnotationsDeleted(it, snippet.id, snippet.messageId)
+                }
                 SavedMediaStorage.deleteLocal(getApplication(), snippet.localFileName)
                 _toasts.emit("נמחק")
                 reloadSaved()
@@ -617,6 +639,38 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     fun setTheme(themeId: String) = updateSettings { it.copy(themeId = themeId) }
 
     fun setFont(fontId: String) = updateSettings { it.copy(fontScale = fontId) }
+
+    /** «ריווח בין השורות» (R5-5): persisted like font size, in AppSettings. */
+    fun setLineSpacing(lineSpacingId: String) =
+        updateSettings { it.copy(lineSpacing = lineSpacingId) }
+
+    // ---- Local annotations (1.1.1): notes, tags, highlights, device only ----
+
+    fun setSavedNote(savedId: String, note: String) =
+        updateLocalAnnotations { withSavedNote(it, savedId, note) }
+
+    fun createTag(tag: String) =
+        updateLocalAnnotations { withCreatedTag(it, tag) }
+
+    fun toggleSavedTag(savedId: String, tag: String) =
+        updateLocalAnnotations { withSavedTagToggled(it, savedId, tag) }
+
+    fun renameTag(oldTag: String, newTag: String) =
+        updateLocalAnnotations { withTagRenamed(it, oldTag, newTag) }
+
+    fun deleteTag(tag: String) =
+        updateLocalAnnotations { withTagDeleted(it, tag) }
+
+    fun toggleHighlight(messageId: String, text: String) =
+        updateLocalAnnotations { withHighlightToggled(it, messageId, text) }
+
+    private fun updateLocalAnnotations(
+        block: (LocalAnnotationsState) -> LocalAnnotationsState,
+    ) {
+        viewModelScope.launch {
+            localAnnotationsMutex.withLock { localAnnotationsStore.update(block) }
+        }
+    }
 
     fun setMuted(botId: String, muted: Boolean) {
         updateSettings { settings ->

@@ -86,7 +86,9 @@ class BotBekalutV1016Test {
         assertTrue(inlineVideo.contains(".clip(MaterialTheme.shapes.medium)"))
         assertTrue(inlineVideo.contains(".clipToBounds()"))
         assertTrue(inlineVideo.contains(".background(Color.Black)"))
-        assertTrue(inlineVideo.contains("clipChildren = true"))
+        // 1.1.1 (V1-1): no inline player view to clip; tap opens fullscreen.
+        assertTrue(inlineVideo.contains("videoLauncher.launch(video.url, knownVideoCard = true)"))
+        assertTrue(inlineVideo.contains("onFullscreen(playbackKey, created)"))
         assertTrue(inlineVideo.contains("onVideoSizeChanged"))
         assertTrue(inlineVideo.contains("inlineVideoFrameRatio"))
     }
@@ -260,8 +262,8 @@ class BotBekalutV1016Test {
     @Test
     fun versionIs1016() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 24"))
-        assertTrue(gradle.contains("versionName = \"1.1.0\""))
+        assertTrue(gradle.contains("versionCode = 25"))
+        assertTrue(gradle.contains("versionName = \"1.1.1\""))
     }
 
     private fun sampleText(name: String): String {

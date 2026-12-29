@@ -5,6 +5,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.galmerom.botbekalut.domain.LineSpacingId
 
 val AppTypography = Typography(
     headlineMedium = TextStyle(
@@ -54,5 +55,20 @@ val AppTypography = Typography(
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
+    ),
+)
+
+/**
+ * App typography with the «ריווח בין השורות» multiplier applied to the body
+ * styles (1.1.1, R5-5), so message body text in the feed, «שמורים»,
+ * «קריאה מאוחרת» and search all follow the setting. [LineSpacingId.Regular]
+ * is exactly the pre-1.1.1 spacing.
+ */
+fun appTypography(lineSpacing: LineSpacingId): Typography = AppTypography.copy(
+    bodyLarge = AppTypography.bodyLarge.copy(
+        lineHeight = lineSpacing.lineHeightSp(30f).sp,
+    ),
+    bodyMedium = AppTypography.bodyMedium.copy(
+        lineHeight = lineSpacing.lineHeightSp(26f).sp,
     ),
 )

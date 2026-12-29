@@ -159,5 +159,6 @@ class MarkdownTest {
         is Inline.RatingInline -> listOf("${inline.score}")
         is Inline.CopyInline -> listOf(inline.text)
         is Inline.Glossary -> inline.term.flatMap { flatten(it) }
+        is Inline.EnglishTerm -> inline.term.flatMap { flatten(it) }
     }
 }

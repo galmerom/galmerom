@@ -272,6 +272,7 @@ private fun inlinesToPlainHeading(inlines: List<Inline>): String = buildString {
             Inline.LineBreak -> append(' ')
             is Inline.Style -> append(inlinesToPlainHeading(inline.children))
             is Inline.Glossary -> append(inlinesToPlainHeading(inline.term))
+            is Inline.EnglishTerm -> append(inlinesToPlainHeading(inline.term))
             is Inline.Link -> append(inline.children.joinToString("") { if (it is Inline.Text) it.value else "" })
             else -> Unit
         }
@@ -453,17 +454,18 @@ private fun isSeparator(line: String): Boolean {
 
 /**
  * Splits a table row on cell-boundary pipes. A `|` inside a valid
- * `[[term|definition]]` glossary term (same validity rules as the inline
- * parser, including further pipes inside the definition) is not a cell
- * boundary, so the cell keeps the whole term. A malformed `[[...]]`, an
- * escaped `\[\[` and a glossary inside inline code keep the old splitting,
- * as do escaped pipes, leading/trailing pipes and empty cells.
+ * `[[term|definition]]` glossary term or `{{term|English}}` English term
+ * (same validity rules as the inline parser, including further pipes inside
+ * the definition) is not a cell boundary, so the cell keeps the whole term.
+ * A malformed term, an escaped opener and a term inside inline code keep
+ * the old splitting, as do escaped pipes, leading/trailing pipes and
+ * empty cells.
  */
 private fun splitRow(line: String): List<String> {
     var value = line.trim()
     if (value.startsWith("|")) value = value.drop(1)
     if (value.endsWith("|")) value = value.dropLast(1)
-    if ("[[" !in value) return value.split('|').map { it.trim() }
+    if ("[[" !in value && "{{" !in value) return value.split('|').map { it.trim() }
     val cells = mutableListOf<String>()
     var cellStart = 0
     var index = 0
@@ -471,12 +473,17 @@ private fun splitRow(line: String): List<String> {
     while (index < value.length) {
         when {
             value.startsWith("\\[\\[", index) -> index += 4
+            value.startsWith("\\{\\{", index) -> index += 4
             value[index] == '`' -> {
                 inCode = !inCode
                 index++
             }
             !inCode && value.startsWith("[[", index) -> {
                 val end = glossaryEndAt(value, index)
+                index = if (end != null) end else index + 2
+            }
+            !inCode && value.startsWith("{{", index) -> {
+                val end = englishTermEndAt(value, index)
                 index = if (end != null) end else index + 2
             }
             value[index] == '|' -> {

@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -126,6 +128,58 @@ fun CopyPostButton(
 }
 
 /**
+ * Visible «שיתוף» icon button (A104-2, 1.1.1): one tap opens the Android
+ * share sheet for the post, right next to the Copy button — no long press
+ * needed. Same flat style/size as [CopyPostButton].
+ */
+@Composable
+fun SharePostButton(
+    onSharePost: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clickable(onClick = onSharePost)
+            .semantics { contentDescription = "שיתוף" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Share,
+            contentDescription = "שיתוף",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+            modifier = Modifier.size(17.dp),
+        )
+    }
+}
+
+/**
+ * Visible «שתף כתמונה» icon button (R7-2, 1.1.1), next to «שיתוף»: renders
+ * the post as an image card and shares it. Same flat style/size as
+ * [CopyPostButton].
+ */
+@Composable
+fun ShareImageButton(
+    onShareImage: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clickable(onClick = onShareImage)
+            .semantics { contentDescription = "שתף כתמונה" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Image,
+            contentDescription = "שתף כתמונה",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+            modifier = Modifier.size(17.dp),
+        )
+    }
+}
+
+/**
  * Bottom action row of one article: the flat 👍👎 pair at the physical left
  * (End in RTL) and, when [momStatus] is non-null or [onToggleMomPick] is
  * set, the «לאמא» pill about 56dp to their right. In the RTL row the pill
@@ -145,6 +199,7 @@ fun ArticleActionRow(
     modifier: Modifier = Modifier,
     onCopyPost: (() -> Unit)? = null,
     onSharePost: (() -> Unit)? = null,
+    onShareImage: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -153,6 +208,14 @@ fun ArticleActionRow(
     ) {
         if (onCopyPost != null) {
             CopyPostButton(onCopyPost = onCopyPost, onSharePost = onSharePost)
+            // Visible «שיתוף» (A104-2) and «שתף כתמונה» (R7-2) right next
+            // to Copy; the long press on Copy still shares too.
+            if (onSharePost != null) {
+                SharePostButton(onSharePost = onSharePost)
+            }
+            if (onShareImage != null) {
+                ShareImageButton(onShareImage = onShareImage)
+            }
             Spacer(Modifier.weight(1f))
         }
         if (onToggleMomPick != null) {

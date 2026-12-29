@@ -106,6 +106,7 @@ private fun collectSnippetInlines(inlines: List<Inline>, into: MutableList<Snipp
             is Inline.RatingInline -> into += SnippetPiece("${inline.score}/${inline.outOf}", null)
             is Inline.CopyInline -> into += SnippetPiece(inline.text, null)
             is Inline.Glossary -> collectSnippetInlines(inline.term, into)
+            is Inline.EnglishTerm -> collectSnippetInlines(inline.term, into)
         }
     }
 }

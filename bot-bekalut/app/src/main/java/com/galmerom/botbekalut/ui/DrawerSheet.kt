@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.galmerom.botbekalut.BuildConfig
 import com.galmerom.botbekalut.domain.AppSettings
 import com.galmerom.botbekalut.domain.FontSizeId
+import com.galmerom.botbekalut.domain.LineSpacingId
 import com.galmerom.botbekalut.domain.ThemeId
 import com.galmerom.botbekalut.domain.orderedCatalog
 import com.galmerom.botbekalut.domain.parseHexColor
@@ -66,6 +67,7 @@ fun SideMenu(
     notificationsGranted: Boolean,
     onTheme: (String) -> Unit,
     onFont: (String) -> Unit,
+    onLineSpacing: (String) -> Unit = {},
     onMute: (String, Boolean) -> Unit,
     onMove: (String, Int) -> Unit,
     onPages: () -> Unit,
@@ -214,6 +216,38 @@ fun SideMenu(
         // (the selected size is the one the app density already applies).
         Text(
             "תצוגה מקדימה",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 12.dp, top = 2.dp, bottom = 4.dp),
+        )
+        // «ריווח בין השורות» (R5-5, 1.1.1), under «גודל גופן»: three options,
+        // «רגיל» is the current spacing and the default, with one short live
+        // sample sentence below in the chosen spacing (bodyLarge carries the
+        // line-spacing multiplier through the theme typography).
+        Text("ריווח בין השורות", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            LineSpacingId.entries.forEach { spacing ->
+                val selected = LineSpacingId.fromId(settings.lineSpacing) == spacing
+                TextButton(onClick = { onLineSpacing(spacing.id) }) {
+                    Text(
+                        if (selected) "✓  ${spacing.label}" else spacing.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+        Text(
+            "זוהי דוגמה קצרה לריווח בין השורות בהודעות, כדי לראות איך הטקסט נראה לפני שבוחרים.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 12.dp, top = 2.dp, bottom = 4.dp),

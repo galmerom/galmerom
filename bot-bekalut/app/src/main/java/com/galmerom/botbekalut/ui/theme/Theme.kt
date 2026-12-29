@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.galmerom.botbekalut.domain.FontSizeId
+import com.galmerom.botbekalut.domain.LineSpacingId
 import com.galmerom.botbekalut.domain.ThemeId
 
 private val AppShapes = Shapes(
@@ -85,6 +86,7 @@ fun themeSwatch(theme: ThemeId): Color = when (theme) {
 fun BotBekalutTheme(
     theme: ThemeId,
     font: FontSizeId,
+    lineSpacing: LineSpacingId = LineSpacingId.Regular,
     content: @Composable () -> Unit,
 ) {
     val colors = colorsFor(theme)
@@ -113,7 +115,7 @@ fun BotBekalutTheme(
     ) {
         MaterialTheme(
             colorScheme = colors,
-            typography = AppTypography,
+            typography = appTypography(lineSpacing),
             shapes = AppShapes,
             content = content,
         )

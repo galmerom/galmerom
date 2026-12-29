@@ -277,7 +277,9 @@ class BotBekalutV1021GlossaryDotsAndUiConfigTest {
         val repo = mainSource("com/galmerom/botbekalut/data/FirestoreRepository.kt")
         assertTrue(repo.contains("db.collection(\"config\").document(\"ui\")"))
         val app = mainSource("com/galmerom/botbekalut/ui/BotBekalutApp.kt")
-        assertTrue(app.contains("CompositionLocalProvider(LocalUiConfig provides uiConfig)"))
+        assertTrue(app.contains("CompositionLocalProvider("))
+        assertTrue(app.contains("LocalUiConfig provides uiConfig,"))
+        assertTrue(app.contains("LocalAnnotations provides LocalAnnotationsUi("))
         assertTrue(app.contains("viewModel.refreshUiConfig()"))
         val store = mainSource("com/galmerom/botbekalut/data/UiConfigStore.kt")
         assertTrue(store.contains("bot_bekalut_ui_config"))
@@ -286,8 +288,8 @@ class BotBekalutV1021GlossaryDotsAndUiConfigTest {
     @Test
     fun versionIs1021AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 24"))
-        assertTrue(gradle.contains("versionName = \"1.1.0\""))
+        assertTrue(gradle.contains("versionCode = 25"))
+        assertTrue(gradle.contains("versionName = \"1.1.1\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 

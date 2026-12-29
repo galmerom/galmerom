@@ -263,3 +263,84 @@ fun Modifier.glossaryDottedUnderline(
         }
     }
 }
+
+/**
+ * English-term marks (`{{term|Original English}}`, 1.1.1): the same dotted
+ * underline drawing as glossary terms, in blue, clearly different from the
+ * green glossary mark. The glossary parameters and the remote `config/ui`
+ * glossary settings are untouched; English terms always use these fixed
+ * colors and the built-in dot geometry.
+ */
+val EnglishTermBlue = Color(0xFF1E5BB8)
+val EnglishTermUnderlineBlue = Color(0xFF7FA8DC)
+
+/** String-annotation tag marking the character range of an English term. */
+const val ENGLISH_TERM_ANNOTATION_TAG = "english-term"
+
+/** Blue, no straight underline: the blue dots below carry the mark. */
+fun englishTermSpanStyle(color: Color = EnglishTermBlue): SpanStyle = SpanStyle(
+    color = color,
+    textDecoration = TextDecoration.None,
+)
+
+/** The clickable annotation for an English term (opens the English popup). */
+fun englishTermLinkAnnotation(
+    color: Color = EnglishTermBlue,
+    onClick: () -> Unit,
+): LinkAnnotation.Clickable =
+    LinkAnnotation.Clickable(
+        tag = "english-term",
+        styles = TextLinkStyles(style = englishTermSpanStyle(color)),
+        linkInteractionListener = { onClick() },
+    )
+
+/**
+ * Marks the English term appended after this call, so its character range
+ * can be read back with [englishTermRanges] for the blue dotted underline.
+ * Pair with `pop(index)` using the returned index.
+ */
+fun AnnotatedString.Builder.pushEnglishTermAnnotation(): Int =
+    pushStringAnnotation(ENGLISH_TERM_ANNOTATION_TAG, "english-term")
+
+/** Character ranges of the English terms marked in this string, in order. */
+fun AnnotatedString.englishTermRanges(): List<IntRange> =
+    getStringAnnotations(ENGLISH_TERM_ANNOTATION_TAG, 0, length)
+        .filter { it.end > it.start }
+        .map { it.start until it.end }
+
+/**
+ * Draws the blue dotted underline under every English term marked in
+ * [annotated], reusing [glossaryLineSpans]/[glossaryDots] with the built-in
+ * geometry. Text without English terms (or before the first layout) is
+ * left untouched.
+ */
+@Composable
+fun Modifier.englishTermDottedUnderline(
+    annotated: AnnotatedString,
+    layout: TextLayoutResult?,
+): Modifier {
+    val ranges = annotated.englishTermRanges()
+    if (ranges.isEmpty() || layout == null) return this
+    return drawBehind {
+        val spans = ranges.flatMap { range ->
+            glossaryLineSpans(
+                layout = layout,
+                text = annotated.text,
+                range = range,
+                baselineOffsetPx = GLOSSARY_DOT_BASELINE_OFFSET_DP.dp.toPx(),
+            )
+        }
+        val dots = glossaryDots(
+            spans = spans,
+            spacingPx = GLOSSARY_DOT_SPACING_DP.dp.toPx(),
+            radiusPx = GLOSSARY_DOT_DIAMETER_DP.dp.toPx() / 2f,
+        )
+        dots.forEach { dot ->
+            drawCircle(
+                color = EnglishTermUnderlineBlue,
+                radius = dot.radius,
+                center = Offset(dot.centerX, dot.centerY),
+            )
+        }
+    }
+}

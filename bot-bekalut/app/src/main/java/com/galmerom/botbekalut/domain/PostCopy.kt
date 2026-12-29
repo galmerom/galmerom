@@ -145,6 +145,7 @@ private fun linkLabelPairs(markdown: String): List<Pair<String, String>> {
                 is Inline.Style -> walkInlines(inline.children)
                 is Inline.Badge -> walkInlines(inline.children)
                 is Inline.Glossary -> walkInlines(inline.term)
+                is Inline.EnglishTerm -> walkInlines(inline.term)
                 else -> Unit
             }
         }
@@ -230,6 +231,7 @@ private fun inlinesCopyText(inlines: List<Inline>): String = buildString {
                 is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
                 is Inline.CopyInline -> append(inline.text)
                 is Inline.Glossary -> walk(inline.term)
+                is Inline.EnglishTerm -> walk(inline.term)
             }
         }
     }

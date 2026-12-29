@@ -71,7 +71,9 @@ fun LinkChipsRow(
     links: List<com.galmerom.botbekalut.domain.Inline.Link>,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    // Video link chips open fullscreen through the shared helper (V1-1);
+    // other links keep opening as before.
+    val videoLauncher = rememberFullscreenVideoLauncher()
     FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -79,7 +81,7 @@ fun LinkChipsRow(
     ) {
         links.forEach { link ->
             AssistChip(
-                onClick = { openChatLink(context, link.url) },
+                onClick = { videoLauncher.launch(link.url) },
                 label = {
                     Text(
                         link.compactLabel ?: link.children.joinToString("") {
@@ -92,6 +94,7 @@ fun LinkChipsRow(
             )
         }
     }
+    videoLauncher.Content()
 }
 
 @Composable

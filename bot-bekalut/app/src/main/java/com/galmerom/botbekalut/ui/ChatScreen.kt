@@ -20,9 +20,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -136,6 +136,11 @@ import com.galmerom.botbekalut.domain.shouldClearSelectionOnMessageTap
 import com.galmerom.botbekalut.domain.shouldApplyPostDeleteScroll
 import com.galmerom.botbekalut.domain.shouldTriggerScrollResync
 import com.galmerom.botbekalut.domain.messagePlainText
+import com.galmerom.botbekalut.domain.formatBroadcastStamp
+import com.galmerom.botbekalut.domain.highlightsFor
+import com.galmerom.botbekalut.domain.isHighlighted
+import com.galmerom.botbekalut.domain.shareCardForMessage
+import com.galmerom.botbekalut.domain.shareCardContent
 import com.galmerom.botbekalut.domain.parseMarkdown
 import com.galmerom.botbekalut.domain.VideoSegment
 import com.galmerom.botbekalut.domain.displayAt
@@ -149,7 +154,6 @@ import com.galmerom.botbekalut.domain.parseHexColor
 import com.galmerom.botbekalut.domain.youtubeVideoId
 import com.galmerom.botbekalut.domain.messagesForBotFeed
 import com.galmerom.botbekalut.domain.visibleMessages
-import com.galmerom.botbekalut.domain.formatBroadcastStamp
 import com.galmerom.botbekalut.share.sendSelectionToGrokBot
 import com.galmerom.botbekalut.ui.theme.rgbColor
 import androidx.lifecycle.Lifecycle
@@ -176,6 +180,7 @@ private fun botIdAtTop(rows: List<ChatRow>, index: Int, fallback: String): Strin
 private data object CopyAllKey
 private data object SaveSnippetKey
 private data object SendToBotKey
+private data object MarkerKey
 
 internal data class PostDeleteScrollRequest(
     val botId: String,
@@ -447,6 +452,9 @@ fun ChatPane(
                                 showUndoSnackbar("ההודעות נוקו") { undo(activeId) }
                             }
                         },
+                        // Compact vertically (A104-1); still grows with font.
+                        modifier = Modifier.heightIn(min = 36.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
                     ) {
                         Text(
                             "נקה",
@@ -455,7 +463,11 @@ fun ChatPane(
                             softWrap = false,
                         )
                     }
-                    TextButton(onClick = onPullAllFromDatabase) {
+                    TextButton(
+                        onClick = onPullAllFromDatabase,
+                        modifier = Modifier.heightIn(min = 36.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                    ) {
                         Text(
                             "משוך הכל",
                             style = MaterialTheme.typography.titleMedium,
@@ -737,11 +749,13 @@ private fun BotTopBar(
     LaunchedEffect(readingBotId) {
         if (readingBotId != null) chipListState.animateScrollToItem(0)
     }
+    // No statusBarsPadding here (A104-1): Scaffold in BotBekalutApp already
+    // applies system-bar padding, so the feed starts higher and content
+    // still sits below the status bar without overlapping it.
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onOpenDrawer) {
@@ -1228,6 +1242,7 @@ private fun MessageBubble(
         }
     }.toSet()
     val selectionState = rememberSelectionState()
+    val annotations = LocalAnnotations.current
     val inlineImages = remember(message.content) {
         parseMarkdown(message.content).filterIsInstance<Block.Image>().map { it.url }.toSet()
     }
@@ -1300,6 +1315,22 @@ private fun MessageBubble(
             ),
             copyScope,
             share,
+        )
+    }
+    fun shareArticleImage(text: String) {
+        shareCardAsImage(
+            context,
+            shareCardContent(
+                botName = message.botName,
+                botColorHex = message.botColor,
+                title = "",
+                bodyText = text,
+                highlights = annotations.state.highlightsFor(message.id)
+                    .map { it.text }
+                    .filter { it in text },
+                dateLabel = formatBroadcastStamp(message.displayAt()),
+            ),
+            copyScope,
         )
     }
     fun copyWholePost(share: Boolean) {
@@ -1480,6 +1511,25 @@ private fun MessageBubble(
                     if (snippet.isNotBlank()) onSaveSnippet(snippet)
                     close()
                 }
+                item(
+                    key = MarkerKey,
+                    label = if (
+                        annotations.state.isHighlighted(
+                            message.id,
+                            selectionState.selectedTexts.joinToString("\n") { it.text }.trim(),
+                        )
+                    ) {
+                        "הסר מרקר"
+                    } else {
+                        "סמן במרקר"
+                    },
+                ) {
+                    val selected = selectionState.selectedTexts.joinToString("\n") { it.text }.trim()
+                    if (selected.isNotBlank()) {
+                        annotations.onToggleHighlight(message.id, selected)
+                    }
+                    close()
+                }
                 item(key = SendToBotKey, label = "שלח לבוט") {
                     val selected = selectionState.selectedTexts.joinToString("\n") { it.text }.trim()
                     if (selected.isNotBlank()) {
@@ -1527,6 +1577,16 @@ private fun MessageBubble(
                                 },
                                 onShareFeedbackPost = { item ->
                                     copyFeedbackPost(item, share = true)
+                                },
+                                onShareArticleImage = { article ->
+                                    shareArticleImage(
+                                        postCopyArticleText(message, article),
+                                    )
+                                },
+                                onShareFeedbackImage = { item ->
+                                    shareArticleImage(
+                                        postCopyFeedbackText(message, item),
+                                    )
                                 },
                                 expansionAccentColor = botColor,
                             )
@@ -1673,6 +1733,14 @@ private fun MessageBubble(
                                 share = true,
                             )
                         },
+                        onShareFeedbackImage = { item ->
+                            shareArticleImage(
+                                postCopyFeedbackText(
+                                    message.copy(content = extendedBody),
+                                    item,
+                                ),
+                            )
+                        },
                         expansionAccentColor = botColor,
                     )
                 }
@@ -1695,6 +1763,25 @@ private fun MessageBubble(
                     CopyPostButton(
                         onCopyPost = { copyWholePost(share = false) },
                         onSharePost = { copyWholePost(share = true) },
+                    )
+                    // Visible «שיתוף» (A104-2) + «שתף כתמונה» (R7-2) next
+                    // to Copy on every post card (feed + read-later share
+                    // this card); long press on Copy still shares too.
+                    SharePostButton(onSharePost = { copyWholePost(share = true) })
+                    ShareImageButton(
+                        onShareImage = {
+                            shareCardAsImage(
+                                context,
+                                shareCardForMessage(
+                                    message = message,
+                                    highlights = annotations.state
+                                        .highlightsFor(message.id)
+                                        .map { it.text },
+                                    dateLabel = formatBroadcastStamp(message.displayAt()),
+                                ),
+                                copyScope,
+                            )
+                        },
                     )
                 }
                 Spacer(Modifier.weight(1f))

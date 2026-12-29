@@ -19,7 +19,9 @@ import com.galmerom.botbekalut.domain.postCopyPlan
 import com.galmerom.botbekalut.domain.postCopyText
 import com.galmerom.botbekalut.domain.postMediaFileExtension
 import com.galmerom.botbekalut.domain.postMediaMimeType
+import com.galmerom.botbekalut.domain.VideoLaunch
 import com.galmerom.botbekalut.domain.shouldPlayYoutubeInline
+import com.galmerom.botbekalut.domain.videoLaunchFor
 import com.galmerom.botbekalut.domain.youtubeEmbedHtml
 import com.galmerom.botbekalut.domain.youtubeEmbedUrl
 import org.junit.Assert.assertEquals
@@ -575,9 +577,15 @@ class BotBekalutV1022MomMediaCopyYoutubeTest {
         assertNull(youtubeEmbedUrl("https://example.com/v.mp4"))
         assertFalse(shouldPlayYoutubeInline("https://x.com/user/status/123"))
         assertFalse(shouldPlayYoutubeInline("https://example.com/v.mp4"))
-        assertTrue(shouldPlayYoutubeInline("https://youtu.be/abc123"))
-        assertTrue(
+        // 1.1.1 (V1-1): YouTube no longer plays inline either; it opens
+        // fullscreen through the shared helper.
+        assertFalse(shouldPlayYoutubeInline("https://youtu.be/abc123"))
+        assertFalse(
             shouldPlayYoutubeInline("https://www.youtube.com/watch?v=abc123"),
+        )
+        assertEquals(
+            VideoLaunch.FullscreenEmbed,
+            videoLaunchFor("https://youtu.be/abc123"),
         )
     }
 
@@ -594,26 +602,29 @@ class BotBekalutV1022MomMediaCopyYoutubeTest {
     }
 
     @Test
-    fun videoPreviewPlaysYoutubeInlineWithFallbackAndFullscreen() {
+    fun videoPreviewOpensYoutubeFullscreenWithFallback() {
+        // 1.1.1 (V1-1/V1-2): the card tap routes through the shared
+        // fullscreen helper; the embed WebView lives in the fullscreen
+        // dialog, never inline in the card.
         val preview = mainSource("com/galmerom/botbekalut/ui/VideoPreview.kt")
-        assertTrue(preview.contains("shouldPlayYoutubeInline(url)"))
-        assertTrue(preview.contains("WebView"))
-        assertTrue(preview.contains("javaScriptEnabled = true"))
-        assertTrue(preview.contains("domStorageEnabled = true"))
-        assertTrue(preview.contains("mediaPlaybackRequiresUserGesture = false"))
-        assertTrue(preview.contains("loadDataWithBaseURL"))
-        assertTrue(preview.contains("https://www.youtube.com/"))
-        assertTrue(preview.contains("onShowCustomView"))
-        assertTrue(preview.contains("onHideCustomView"))
-        assertTrue(preview.contains("BackHandler"))
-        assertTrue(preview.contains("פתח ביוטיוב"))
-        assertTrue(preview.contains("destroy()"))
+        assertTrue(preview.contains("rememberFullscreenVideoLauncher()"))
+        assertTrue(preview.contains("videoLauncher.launch(url, knownVideoCard = true)"))
+        assertFalse(preview.contains("YoutubeInlinePlayer"))
         assertTrue(preview.contains("aspectRatio(16f / 9f)"))
         // Long-press save on the preview card is unchanged.
         assertTrue(preview.contains("canSaveVideoUrlToSaved(url)"))
         assertTrue(preview.contains("MediaWithSaveMenu("))
-        // Non-YouTube links still leave the app.
-        assertTrue(preview.contains("Intent.ACTION_VIEW"))
+        val launch = mainSource("com/galmerom/botbekalut/ui/FullscreenVideoLaunch.kt")
+        assertTrue(launch.contains("WebView"))
+        assertTrue(launch.contains("javaScriptEnabled = true"))
+        assertTrue(launch.contains("domStorageEnabled = true"))
+        assertTrue(launch.contains("mediaPlaybackRequiresUserGesture = false"))
+        assertTrue(launch.contains("loadDataWithBaseURL"))
+        assertTrue(launch.contains("onShowCustomView"))
+        assertTrue(launch.contains("onHideCustomView"))
+        assertTrue(launch.contains("פתח ביוטיוב"))
+        assertTrue(launch.contains("destroy()"))
+        assertTrue(launch.contains("DialogProperties("))
     }
 
     // ---- Version ----
@@ -621,8 +632,8 @@ class BotBekalutV1022MomMediaCopyYoutubeTest {
     @Test
     fun versionIs1022AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 24"))
-        assertTrue(gradle.contains("versionName = \"1.1.0\""))
+        assertTrue(gradle.contains("versionCode = 25"))
+        assertTrue(gradle.contains("versionName = \"1.1.1\""))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("buildConfig = true"))
     }

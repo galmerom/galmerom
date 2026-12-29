@@ -108,6 +108,9 @@ import com.galmerom.botbekalut.domain.newsItemPlainText
 import com.galmerom.botbekalut.domain.shouldClearSelectionOnBlockTap
 import com.galmerom.botbekalut.domain.splitInlineLines
 import com.galmerom.botbekalut.domain.splitNewsItems
+import com.galmerom.botbekalut.domain.highlightRangesIn
+import com.galmerom.botbekalut.domain.highlightsFor
+import com.galmerom.botbekalut.domain.shareCardContent
 import kotlin.math.PI
 import kotlin.math.sin
 import com.google.firebase.firestore.FirebaseFirestore
@@ -171,6 +174,9 @@ fun MarkdownBlocks(
     /** Same, for a per-item feedback row without a «לאמא» article. */
     onCopyFeedbackPost: ((DigestFeedbackItem) -> Unit)? = null,
     onShareFeedbackPost: ((DigestFeedbackItem) -> Unit)? = null,
+    /** «שתף כתמונה» of a per-article / per-item row (R7-2). */
+    onShareArticleImage: ((MomArticle) -> Unit)? = null,
+    onShareFeedbackImage: ((DigestFeedbackItem) -> Unit)? = null,
     /**
      * Bot color for the accent bar of an open «הרחבה» (`:::details`) box
      * (1.1.0). Null keeps the theme primary color.
@@ -241,6 +247,7 @@ fun MarkdownBlocks(
             modifier = actionRowModifier(article.itemKey, row.startBlockIndex),
             onCopyPost = onCopyArticlePost?.let { copy -> { copy(article) } },
             onSharePost = onShareArticlePost?.let { share -> { share(article) } },
+            onShareImage = onShareArticleImage?.let { share -> { share(article) } },
         )
     }
     @Composable
@@ -267,6 +274,11 @@ fun MarkdownBlocks(
                 onShareArticlePost?.let { share -> { share(momArticle) } }
             } else {
                 onShareFeedbackPost?.let { share -> { share(row.item) } }
+            },
+            onShareImage = if (momArticle != null) {
+                onShareArticleImage?.let { share -> { share(momArticle) } }
+            } else {
+                onShareFeedbackImage?.let { share -> { share(row.item) } }
             },
         )
     }
@@ -393,6 +405,7 @@ fun MarkdownBlocks(
                                 linkColor,
                                 context,
                                 mutedColor = muted,
+                                messageId = messageId,
                             )
                             if (strippedSource != null && !nextIsDetails) {
                                 SourceLinkText(strippedSource.second)
@@ -429,6 +442,7 @@ fun MarkdownBlocks(
                                 linkColor,
                                 context,
                                 mutedColor = muted,
+                                messageId = messageId,
                             )
                         }
                         block.decorativeLine?.let { line ->
@@ -458,6 +472,7 @@ fun MarkdownBlocks(
                                     context,
                                     Modifier.weight(1f),
                                     mutedColor = muted,
+                                    messageId = messageId,
                                 )
                             }
                         }
@@ -496,6 +511,7 @@ fun MarkdownBlocks(
                                     context,
                                     Modifier.weight(1f),
                                     mutedColor = muted,
+                                    messageId = messageId,
                                 )
                             }
                         }
@@ -518,7 +534,7 @@ fun MarkdownBlocks(
                     }
                 }
                 is Block.Callout -> CalloutCard(kind = block.kind) {
-                    DirectedLines(block.inlines, MaterialTheme.typography.bodyLarge, linkColor, context, mutedColor = muted)
+                    DirectedLines(block.inlines, MaterialTheme.typography.bodyLarge, linkColor, context, mutedColor = muted, messageId = messageId)
                 }
                 is Block.Details -> {
                     val detailsId = detailsCounter++
@@ -534,6 +550,7 @@ fun MarkdownBlocks(
                         accentColor = expansionAccentColor
                             ?: MaterialTheme.colorScheme.primary,
                         sourceUrl = trailingSourceUrlOf(blocks.getOrNull(index - 1)),
+                        messageId = messageId,
                     )
                 }
                 is Block.Metrics -> MetricsRow(block.cells)
@@ -545,6 +562,7 @@ fun MarkdownBlocks(
                     context,
                     mutedColor = muted,
                     forceSmallMuted = true,
+                    messageId = messageId,
                 )
                 is Block.ImageCarousel -> ImageCarouselRow(
                     images = block.images,
@@ -576,6 +594,7 @@ fun MarkdownBlocks(
                 is Block.Table -> MarkdownTable(
                     table = block,
                     onOpen = { onTable(block) },
+                    messageId = messageId,
                 )
                 is Block.Image -> ChatImage(
                     url = block.url,
@@ -639,6 +658,9 @@ fun MarkdownBlocks(
                         onSharePost = onShareFeedbackPost?.let { share ->
                             { share(feedbackItem) }
                         },
+                        onShareImage = onShareFeedbackImage?.let { share ->
+                            { share(feedbackItem) }
+                        },
                     )
                 }
             }
@@ -663,6 +685,7 @@ private fun NewsItemActionBar(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     Column(
         Modifier
             .fillMaxWidth()
@@ -705,6 +728,25 @@ private fun NewsItemActionBar(
                 },
             ) {
                 Text("שיתוף", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
+            }
+            TextButton(
+                onClick = {
+                    val text = newsItemPlainText(item.blocks, includeLinkUrls = false)
+                    shareCardAsImage(
+                        context,
+                        shareCardContent(
+                            botName = "",
+                            botColorHex = null,
+                            title = "",
+                            bodyText = text,
+                            highlights = emptyList(),
+                            dateLabel = "",
+                        ),
+                        scope,
+                    )
+                },
+            ) {
+                Text("שתף כתמונה", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
             }
             TextButton(onClick = onClose) {
                 Text("ביטול", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
@@ -779,6 +821,7 @@ private fun DirectedLines(
     context: Context,
     mutedColor: Color,
     forceSmallMuted: Boolean = false,
+    messageId: String = "",
 ) {
     val lines = remember(inlines) { splitInlineLines(inlines) }
     val effectiveStyle = if (forceSmallMuted) {
@@ -799,6 +842,7 @@ private fun DirectedLines(
                     context,
                     Modifier.fillMaxWidth(),
                     mutedColor = mutedColor,
+                    messageId = messageId,
                 )
             }
         }
@@ -827,17 +871,26 @@ private fun InlineText(
     context: Context,
     modifier: Modifier = Modifier,
     mutedColor: Color = Color.Unspecified,
+    messageId: String = "",
 ) {
     val textDirection = LocalTextDirection.current
     val isolateEmbeddedLtr = textDirection == TextDirection.Rtl
     var glossary by remember(inlines) { mutableStateOf<Inline.Glossary?>(null) }
+    var englishTerm by remember(inlines) { mutableStateOf<Inline.EnglishTerm?>(null) }
+    // Yellow marker highlights of this message (1.1.1), local-only.
+    val highlights = LocalAnnotations.current.state.highlightsFor(messageId)
+    // Every link tap routes through the shared fullscreen video helper:
+    // video links open fullscreen, other links open as before (V1-1/V1-4).
+    val videoLauncher = rememberFullscreenVideoLauncher()
     val glossaryTextColor = uiConfigColor(
         LocalUiConfig.current.glossaryTextColorHex,
         GlossaryGreen,
     )
-    val annotated = remember(inlines, linkColor, isolateEmbeddedLtr, mutedColor, glossaryTextColor) {
+    val annotated = remember(
+        inlines, linkColor, isolateEmbeddedLtr, mutedColor, glossaryTextColor, highlights,
+    ) {
         runCatching {
-            buildAnnotatedString {
+            val base = buildAnnotatedString {
                 appendInlines(
                     inlines,
                     linkColor,
@@ -845,9 +898,27 @@ private fun InlineText(
                     mutedColor,
                     context,
                     glossaryTextColor = glossaryTextColor,
-                    open = { url -> openChatLink(context, url) },
+                    open = { url -> videoLauncher.launch(url) },
                     onGlossary = { glossary = it },
+                    onEnglishTerm = { englishTerm = it },
                 )
+            }
+            // Soft yellow marker background; applied as span styles over the
+            // finished string so glossary/English-term/link annotations and
+            // search highlighting are untouched.
+            val ranges = highlightRangesIn(base.text, highlights)
+            if (ranges.isEmpty()) {
+                base
+            } else {
+                AnnotatedString.Builder(base).apply {
+                    ranges.forEach { range ->
+                        addStyle(
+                            SpanStyle(background = Color(0xFFFFF59D)),
+                            range.first,
+                            range.last + 1,
+                        )
+                    }
+                }.toAnnotatedString()
             }
         }.getOrElse { AnnotatedString(inlinesToPlain(inlines)) }
     }
@@ -857,7 +928,9 @@ private fun InlineText(
     Text(
         annotated,
         style = style.copy(textDirection = textDirection, textAlign = TextAlign.Start),
-        modifier = modifier.glossaryDottedUnderline(annotated, textLayout),
+        modifier = modifier
+            .glossaryDottedUnderline(annotated, textLayout)
+            .englishTermDottedUnderline(annotated, textLayout),
         onTextLayout = { textLayout = it },
     )
     glossary?.let { term ->
@@ -867,6 +940,13 @@ private fun InlineText(
             onDismiss = { glossary = null },
         )
     }
+    englishTerm?.let { term ->
+        EnglishTermDialog(
+            english = term.english,
+            onDismiss = { englishTerm = null },
+        )
+    }
+    videoLauncher.Content()
 }
 
 private fun inlinesToPlainBadge(inlines: List<Inline>): String = buildString {
@@ -876,6 +956,7 @@ private fun inlinesToPlainBadge(inlines: List<Inline>): String = buildString {
             is Inline.Code -> append(child.value)
             is Inline.Style -> append(inlinesToPlainBadge(child.children))
             is Inline.Glossary -> append(inlinesToPlainBadge(child.term))
+            is Inline.EnglishTerm -> append(inlinesToPlainBadge(child.term))
             else -> Unit
         }
     }
@@ -890,6 +971,7 @@ private fun AnnotatedString.Builder.appendInlines(
     open: (String) -> Unit,
     onGlossary: (Inline.Glossary) -> Unit = {},
     glossaryTextColor: Color = GlossaryGreen,
+    onEnglishTerm: (Inline.EnglishTerm) -> Unit = {},
 ) {
     inlines.forEach { inline ->
         when (inline) {
@@ -923,7 +1005,7 @@ private fun AnnotatedString.Builder.appendInlines(
                         background = if (inline.highlight) Color(0xFFFFF59D) else Color.Unspecified,
                     ),
                 )
-                appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor)
+                appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor, onEnglishTerm)
                 pop()
             }
             is Inline.Badge -> {
@@ -954,7 +1036,18 @@ private fun AnnotatedString.Builder.appendInlines(
                 // marks the term range for the dots.
                 withLink(glossaryLinkAnnotation(color = glossaryTextColor) { onGlossary(inline) }) {
                     val mark = pushGlossaryTermAnnotation()
-                    appendInlines(inline.term, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor)
+                    appendInlines(inline.term, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor, onEnglishTerm)
+                    pop(mark)
+                }
+            }
+            is Inline.EnglishTerm -> {
+                // Only the Hebrew term is shown, in blue with a blue dotted
+                // underline (ui/GlossaryUnderline.kt), clearly different
+                // from the green glossary mark; tapping opens the original
+                // English term popup.
+                withLink(englishTermLinkAnnotation { onEnglishTerm(inline) }) {
+                    val mark = pushEnglishTermAnnotation()
+                    appendInlines(inline.term, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor, onEnglishTerm)
                     pop(mark)
                 }
             }
@@ -990,7 +1083,7 @@ private fun AnnotatedString.Builder.appendInlines(
                         append("מקור הכתבה ↗")
                     } else {
                         append(BIDI_LRI)
-                        appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor)
+                        appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor, onEnglishTerm)
                         append(BIDI_PDI)
                     }
                 }
@@ -1007,6 +1100,9 @@ private val sourceLinkLabels = setOf(
     "מקור הכתבה",
     "קישור לכתבה",
     "לכתבה המלאה",
+    // BOT_PUBLISHING_GUIDE.md wordings (A104-3, 1.1.1).
+    "לפוסט",
+    "לקריאת הכתבה",
 )
 
 internal fun isSourceLinkLabel(link: Inline.Link): Boolean =
@@ -1064,15 +1160,27 @@ private fun isFullyBoldTitle(inlines: List<Inline>): Boolean {
 }
 
 /**
- * Subtle grey source link «מקור הכתבה ↗», at the physical right (Start in
- * RTL): inside an opened expansion at its bottom, or below the text when
- * there is no expansion. Never a button or a colored link (1.1.0).
+ * Subtle grey source link «מקור הכתבה ↗». With no expansion button it sits
+ * consistently in the physical left corner (the End side in RTL, A104-3);
+ * inside an opened expansion it keeps its existing placement at the bottom
+ * of the box. Never a button or a colored link (1.1.0).
  */
 @Composable
-internal fun SourceLinkText(url: String, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
+internal fun SourceLinkText(
+    url: String,
+    modifier: Modifier = Modifier,
+    insideExpansion: Boolean = false,
+) {
+    val videoLauncher = rememberFullscreenVideoLauncher()
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+        Row(
+            modifier.fillMaxWidth(),
+            horizontalArrangement = if (insideExpansion) {
+                Arrangement.Start
+            } else {
+                Arrangement.End
+            },
+        ) {
             Text(
                 "מקור הכתבה ↗",
                 style = MaterialTheme.typography.labelLarge,
@@ -1080,11 +1188,12 @@ internal fun SourceLinkText(url: String, modifier: Modifier = Modifier) {
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier
-                    .clickable { openChatLink(context, url) }
+                    .clickable { videoLauncher.launch(url) }
                     .padding(horizontal = 4.dp, vertical = 6.dp),
             )
         }
     }
+    videoLauncher.Content()
 }
 
 /** Centered light-blue «⌄ הצג הרחבה» / «⌃ הסתר הרחבה» pill (v2 card). */
@@ -1170,6 +1279,7 @@ private fun DetailsSection(
     onSaveImage: ((String, String) -> Unit)?,
     accentColor: Color,
     sourceUrl: String? = null,
+    messageId: String = "",
 ) {
     var open by remember(id) { mutableStateOf(false) }
     val context = LocalContext.current
@@ -1201,6 +1311,7 @@ private fun DetailsSection(
                     context,
                     Modifier.padding(start = 6.dp),
                     mutedColor = mutedColor,
+                    messageId = messageId,
                 )
             }
         }
@@ -1215,9 +1326,10 @@ private fun DetailsSection(
                     onTable = onTable,
                     onSaveImage = onSaveImage,
                     expansionAccentColor = accentColor,
+                    messageId = messageId,
                 )
                 if (sourceUrl != null && !bodyHasTrailingSource) {
-                    SourceLinkText(sourceUrl)
+                    SourceLinkText(sourceUrl, insideExpansion = true)
                 }
             }
         }

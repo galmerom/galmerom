@@ -15,6 +15,21 @@ enum class SearchSource(val label: String) {
     ReadLater("לקריאה מאוחרת"),
 }
 
+/** One source filter chip in search; a null [source] means «הכל» (all). */
+data class SearchSourceChip(val label: String, val source: SearchSource?)
+
+/**
+ * The four source chips, in order (A104-4, 1.1.1): הכל / פיד / שמורים /
+ * קריאה מאוחרת. «הכל» searches all sources; each other chip shows only
+ * matching items from its source.
+ */
+val SEARCH_SOURCE_CHIPS: List<SearchSourceChip> = listOf(
+    SearchSourceChip("הכל", null),
+    SearchSourceChip("פיד", SearchSource.Feed),
+    SearchSourceChip("שמורים", SearchSource.Saved),
+    SearchSourceChip("קריאה מאוחרת", SearchSource.ReadLater),
+)
+
 /** One searchable message/snippet, with its plain-text fields precomputed. */
 data class SearchDocument(
     val source: SearchSource,

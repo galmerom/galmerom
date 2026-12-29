@@ -67,6 +67,8 @@ import com.galmerom.botbekalut.domain.parseInlines
 import com.galmerom.botbekalut.domain.tableColumnNumeric
 import com.galmerom.botbekalut.domain.tableColumnWidth
 import com.galmerom.botbekalut.domain.tableIsRtl
+import com.galmerom.botbekalut.domain.highlightRangesIn
+import com.galmerom.botbekalut.domain.highlightsFor
 
 @Composable
 fun MarkdownTable(
@@ -77,6 +79,7 @@ fun MarkdownTable(
     maxOtherColumn: Dp = 320.dp,
     /** Scroll hint under a too-wide table; off in the fullscreen view. */
     showScrollHint: Boolean = true,
+    messageId: String = "",
 ) {
     val scroll = rememberScrollState()
     val style = MaterialTheme.typography.bodyMedium.copy(
@@ -132,6 +135,7 @@ fun MarkdownTable(
                             numericColumns = numericColumns,
                             scroll = scroll,
                             style = style,
+                            messageId = messageId,
                         )
                     }
                 }
@@ -165,6 +169,7 @@ private fun MeasuredTableRow(
     numericColumns: List<Boolean>,
     scroll: ScrollState,
     style: androidx.compose.ui.text.TextStyle,
+    messageId: String = "",
 ) {
     val background = when {
         header -> MaterialTheme.colorScheme.primaryContainer
@@ -184,6 +189,7 @@ private fun MeasuredTableRow(
                     width = widths.getOrElse(column) { 96.dp },
                     style = style,
                     numeric = numericColumns.getOrElse(column) { false },
+                    messageId = messageId,
                 )
             }
         }.mapIndexed { column, measurable ->
@@ -204,6 +210,7 @@ private fun MeasuredTableRow(
                     modifier = Modifier.fillMaxHeight(),
                     style = style,
                     numeric = numericColumns.getOrElse(0) { false },
+                    messageId = messageId,
                 )
                 Row(
                     Modifier
@@ -219,6 +226,7 @@ private fun MeasuredTableRow(
                             modifier = Modifier.fillMaxHeight(),
                             style = style,
                             numeric = numericColumns.getOrElse(offset + 1) { false },
+                            messageId = messageId,
                         )
                     }
                 }
@@ -245,19 +253,23 @@ private fun TableCell(
     style: androidx.compose.ui.text.TextStyle,
     modifier: Modifier = Modifier,
     numeric: Boolean = false,
+    messageId: String = "",
 ) {
     val context = LocalContext.current
+    val videoLauncher = rememberFullscreenVideoLauncher()
+    val highlights = LocalAnnotations.current.state.highlightsFor(messageId)
     val linkColor = MaterialTheme.colorScheme.primary
     val inlines = remember(text) { parseInlines(text) }
     val direction = blockDirection(inlineDirectionSource(inlines).ifBlank { text })
     val isolateEmbeddedLtr = direction == BlockDirection.Rtl
     var glossary by remember(text) { mutableStateOf<Inline.Glossary?>(null) }
+    var englishTerm by remember(text) { mutableStateOf<Inline.EnglishTerm?>(null) }
     val glossaryTextColor = uiConfigColor(
         LocalUiConfig.current.glossaryTextColorHex,
         GlossaryGreen,
     )
-    val annotated = remember(inlines, linkColor, isolateEmbeddedLtr, glossaryTextColor) {
-        buildAnnotatedString {
+    val annotated = remember(inlines, linkColor, isolateEmbeddedLtr, glossaryTextColor, highlights) {
+        val base = buildAnnotatedString {
             pushStyle(SpanStyle(fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal))
             appendInlinesForTable(
                 inlines,
@@ -265,8 +277,25 @@ private fun TableCell(
                 context,
                 isolateEmbeddedLtr,
                 glossaryTextColor = glossaryTextColor,
-            ) { glossary = it }
+                onGlossary = { glossary = it },
+                onEnglishTerm = { englishTerm = it },
+                openLink = { url -> videoLauncher.launch(url) },
+            )
             pop()
+        }
+        val ranges = highlightRangesIn(base.text, highlights)
+        if (ranges.isEmpty()) {
+            base
+        } else {
+            AnnotatedString.Builder(base).apply {
+                ranges.forEach { range ->
+                    addStyle(
+                        SpanStyle(background = Color(0xFFFFF59D)),
+                        range.first,
+                        range.last + 1,
+                    )
+                }
+            }.toAnnotatedString()
         }
     }
     val layout = if (direction == BlockDirection.Ltr) LayoutDirection.Ltr else LayoutDirection.Rtl
@@ -284,7 +313,9 @@ private fun TableCell(
             }
             Text(
                 annotated,
-                modifier = Modifier.fillMaxWidth().glossaryDottedUnderline(annotated, textLayout),
+                modifier = Modifier.fillMaxWidth()
+                    .glossaryDottedUnderline(annotated, textLayout)
+                    .englishTermDottedUnderline(annotated, textLayout),
                 onTextLayout = { textLayout = it },
                 style = style.copy(
                     textDirection = textDirection,
@@ -303,6 +334,13 @@ private fun TableCell(
             onDismiss = { glossary = null },
         )
     }
+    englishTerm?.let { term ->
+        EnglishTermDialog(
+            english = term.english,
+            onDismiss = { englishTerm = null },
+        )
+    }
+    videoLauncher.Content()
 }
 
 private fun AnnotatedString.Builder.appendInlinesForTable(
@@ -312,6 +350,8 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
     isolateEmbeddedLtr: Boolean,
     glossaryTextColor: Color = GlossaryGreen,
     onGlossary: (Inline.Glossary) -> Unit = {},
+    onEnglishTerm: (Inline.EnglishTerm) -> Unit = {},
+    openLink: (String) -> Unit = { url -> openChatLink(context, url) },
 ) {
     inlines.forEach { inline ->
         when (inline) {
@@ -326,7 +366,7 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
                         color = inline.color?.let { Color(it.argb) } ?: Color.Unspecified,
                     ),
                 )
-                appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary)
+                appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary, onEnglishTerm, openLink)
                 pop()
             }
             is Inline.Link -> {
@@ -339,22 +379,31 @@ private fun AnnotatedString.Builder.appendInlinesForTable(
                                 textDecoration = TextDecoration.Underline,
                             ),
                         ),
-                        linkInteractionListener = { openChatLink(context, inline.url) },
+                        linkInteractionListener = { openLink(inline.url) },
                     ),
                 ) {
                     append(BIDI_LRI)
-                    appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary)
+                    appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary, onEnglishTerm, openLink)
                     append(BIDI_PDI)
                 }
             }
-            is Inline.Badge -> appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary)
+            is Inline.Badge -> appendInlinesForTable(inline.children, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary, onEnglishTerm, openLink)
             is Inline.Glossary -> {
                 // Deep green with a light green round dotted underline
                 // (ui/GlossaryUnderline.kt), like in messages; tapping
                 // still opens the definition popup.
                 withLink(glossaryLinkAnnotation(color = glossaryTextColor) { onGlossary(inline) }) {
                     val mark = pushGlossaryTermAnnotation()
-                    appendInlinesForTable(inline.term, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary)
+                    appendInlinesForTable(inline.term, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary, onEnglishTerm, openLink)
+                    pop(mark)
+                }
+            }
+            is Inline.EnglishTerm -> {
+                // Blue with a blue dotted underline, like in messages;
+                // tapping opens the original English term popup.
+                withLink(englishTermLinkAnnotation { onEnglishTerm(inline) }) {
+                    val mark = pushEnglishTermAnnotation()
+                    appendInlinesForTable(inline.term, linkColor, context, isolateEmbeddedLtr, glossaryTextColor, onGlossary, onEnglishTerm, openLink)
                     pop(mark)
                 }
             }

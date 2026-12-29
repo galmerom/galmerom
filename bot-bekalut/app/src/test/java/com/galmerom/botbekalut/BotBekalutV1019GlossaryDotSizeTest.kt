@@ -185,8 +185,8 @@ class BotBekalutV1019GlossaryDotSizeTest {
     @Test
     fun versionIs1021AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 24"))
-        assertTrue(gradle.contains("versionName = \"1.1.0\""))
+        assertTrue(gradle.contains("versionCode = 25"))
+        assertTrue(gradle.contains("versionName = \"1.1.1\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 

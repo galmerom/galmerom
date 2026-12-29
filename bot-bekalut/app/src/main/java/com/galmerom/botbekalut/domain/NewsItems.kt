@@ -155,6 +155,7 @@ private fun inlinesPlainText(inlines: List<Inline>, includeLinkUrls: Boolean): S
                 is Inline.RatingInline -> append("${inline.score}/${inline.outOf}")
                 is Inline.CopyInline -> append(inline.text)
                 is Inline.Glossary -> append(inlinesPlainText(inline.term, includeLinkUrls))
+                is Inline.EnglishTerm -> append(inlinesPlainText(inline.term, includeLinkUrls))
             }
         }
     }

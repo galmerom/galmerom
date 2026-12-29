@@ -19,6 +19,7 @@ data class KnownBot(
 data class AppSettings(
     val themeId: String = ThemeId.Blue.id,
     val fontScale: String = FontSizeId.Large.id,
+    val lineSpacing: String = LineSpacingId.Regular.id,
     val botOrder: List<String> = DEFAULT_BOT_ORDER,
     val lastBotId: String = "",
     val mutedBotIds: List<String> = emptyList(),
@@ -36,6 +37,7 @@ data class AppSettings(
     fun sanitized(): AppSettings = copy(
         themeId = ThemeId.fromId(themeId).id,
         fontScale = FontSizeId.fromId(fontScale).id,
+        lineSpacing = LineSpacingId.fromId(lineSpacing).id,
         botOrder = botOrder.map { it.trim() }.filter { it.isNotEmpty() }.distinct().ifEmpty { DEFAULT_BOT_ORDER },
         mutedBotIds = mutedBotIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
         knownBots = knownBots.filter { it.id.isNotBlank() }.distinctBy { it.id },
@@ -90,5 +92,21 @@ enum class FontSizeId(val id: String, val label: String, val multiplier: Float) 
             "small" -> Medium
             else -> entries.firstOrNull { it.id == id } ?: Large
         }
+    }
+}
+
+/** «ריווח בין השורות» (1.1.1): Regular is the pre-1.1.1 spacing and the default. */
+enum class LineSpacingId(val id: String, val label: String, val multiplier: Float) {
+    Compact("compact", "צפוף", 0.85f),
+    Regular("regular", "רגיל", 1f),
+    Spacious("spacious", "מרווח", 1.25f),
+    ;
+
+    /** Line height for a body style whose regular line height is [baseSp]. */
+    fun lineHeightSp(baseSp: Float): Float = baseSp * multiplier
+
+    companion object {
+        fun fromId(id: String): LineSpacingId =
+            entries.firstOrNull { it.id == id } ?: Regular
     }
 }
