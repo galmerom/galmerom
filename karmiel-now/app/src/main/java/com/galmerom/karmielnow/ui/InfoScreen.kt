@@ -1,7 +1,9 @@
 package com.galmerom.karmielnow.ui
 
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.provider.CalendarContract
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -13,12 +15,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LocalPharmacy
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +35,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -64,9 +70,19 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.SpanStyle
 import com.galmerom.karmielnow.domain.isOpenNow
 import com.galmerom.karmielnow.domain.openStatusText
+import com.galmerom.karmielnow.domain.dayKey
+import com.galmerom.karmielnow.domain.filterShabbatServices
+import com.galmerom.karmielnow.domain.findStreet
+import com.galmerom.karmielnow.domain.hebrewDay
 import com.galmerom.karmielnow.domain.motzashServices
+import com.galmerom.karmielnow.domain.nextYardPutOut
+import com.galmerom.karmielnow.domain.serviceLocality
+import com.galmerom.karmielnow.domain.serviceShabbatHoursText
+import com.galmerom.karmielnow.domain.serviceTypeLabel
 import com.galmerom.karmielnow.domain.shabbatServices
-import com.galmerom.karmielnow.domain.shabbatUntilLabel
+import com.galmerom.karmielnow.domain.yardHoursMinutes
+import com.galmerom.karmielnow.domain.yardPickupDate
+import com.galmerom.karmielnow.domain.yardWeeklyRrule
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -74,6 +90,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 data class InfoState(
     val yard: YardWaste? = null,
@@ -180,6 +197,7 @@ fun ShabbatMenu(onPick: (String) -> Unit) {
 @Composable
 fun YardWastePage(model: InfoViewModel = viewModel()) {
     val state by model.state.collectAsState()
+    val context = LocalContext.current
     LaunchedEffect(Unit) { model.load() }
     val yard = state.yard
     val selectedName = state.neighborhood.ifBlank { yard?.defaultNeighborhood.orEmpty() }
@@ -188,28 +206,173 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
         if (state.neighborhood.isBlank() && fallback.isNotBlank()) model.saveNeighborhood(fallback)
     }
     val area = yard?.neighborhoods?.firstOrNull { it.name == selectedName }
+    var streetQuery by rememberSaveable { mutableStateOf("") }
+    var neighborhoodOpen by remember { mutableStateOf(false) }
+    var rulesOpen by rememberSaveable { mutableStateOf(false) }
+    val streetHit = if (yard != null && streetQuery.isNotBlank()) findStreet(yard, streetQuery) else null
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp)) {
         Text("פינוי גזם", style = MaterialTheme.typography.titleLarge)
-        area?.let {
-            Text(
-                "שכונת ${it.name} · יום הוצאה: ${it.dayHe} ${it.hours} · האיסוף למחרת",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-        }
-        yard?.neighborhoods?.forEach { item ->
-            TextButton(onClick = { model.saveNeighborhood(item.name) }) {
-                Text(if (item.name == selectedName) "✓ ${item.name}" else item.name)
+        // R7-1: street search selects its neighborhood; one dropdown picks a neighborhood.
+        OutlinedTextField(
+            streetQuery,
+            { query ->
+                streetQuery = query
+                if (yard != null) {
+                    findStreet(yard, query)?.let { hit ->
+                        if (hit.neighborhood.name != selectedName) model.saveNeighborhood(hit.neighborhood.name)
+                        model.saveStreet(query.trim())
+                    }
+                }
+            },
+            label = { Text("חיפוש לפי רחוב") },
+            placeholder = { Text("שם הרחוב") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+        if (streetQuery.isNotBlank()) {
+            val hit = streetHit
+            if (hit != null) {
+                Text(
+                    "✓ רחוב ${streetQuery.trim()} נמצא בשכונת ${hit.neighborhood.name}",
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                hit.note?.takeIf { it.isNotBlank() }?.let { Text(it) }
+            } else if (streetQuery.trim().length >= 2) {
+                Text(
+                    "לא נמצא רחוב בשם הזה. אפשר לבחור שכונה מהרשימה.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
         }
-        yard?.rules?.forEach { Text("• $it", style = MaterialTheme.typography.bodyLarge) }
-        yard?.site?.let { site ->
-            Text(site.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            Text(site.address)
-            Text(site.hoursHe)
-            if (yard.phone.isNotBlank()) DialButton(yard.phone)
+        Box(Modifier.padding(top = 8.dp)) {
+            TextButton(onClick = { neighborhoodOpen = true }) {
+                Text(
+                    "שכונה: ${selectedName.ifBlank { "בחירת שכונה" }} ⌄",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            DropdownMenu(expanded = neighborhoodOpen, onDismissRequest = { neighborhoodOpen = false }) {
+                yard?.neighborhoods?.forEach { item ->
+                    DropdownMenuItem(
+                        text = { Text(if (item.name == selectedName) "✓ ${item.name}" else item.name) },
+                        onClick = {
+                            model.saveNeighborhood(item.name)
+                            neighborhoodOpen = false
+                        },
+                    )
+                }
+            }
+        }
+        // R7-2: separate put-out and pickup dates, plus a weekly calendar reminder.
+        area?.let { selected ->
+            val today = LocalDate.now(JERUSALEM)
+            val putOut = nextYardPutOut(selected.dayHe, today)
+            FeedCard(false, null) {
+                Text("שכונת ${selected.name}", style = MaterialTheme.typography.titleMedium)
+                if (putOut != null) {
+                    val pickup = yardPickupDate(putOut)
+                    val dateFormat = DateTimeFormatter.ofPattern("dd.MM")
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(10.dp),
+                        ) {
+                            Text("הוצאת הגזם", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                "יום ${hebrewDay(dayKey(putOut.dayOfWeek))} · ${putOut.format(dateFormat)}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (selected.hours.isNotBlank()) Text(selected.hours)
+                            if (putOut == today) {
+                                Text("היום מוציאים גזם", color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(10.dp),
+                        ) {
+                            Text("איסוף הגזם", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                "יום ${hebrewDay(dayKey(pickup.dayOfWeek))} · ${pickup.format(dateFormat)}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text("למחרת")
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            val minutes = yardHoursMinutes(selected.hours)
+                            val startMinute = minutes?.first ?: 6 * 60
+                            val endMinute = minutes?.second ?: 24 * 60
+                            val begin = putOut.atStartOfDay(JERUSALEM).plusMinutes(startMinute.toLong())
+                            val end = putOut.atStartOfDay(JERUSALEM).plusMinutes(endMinute.toLong())
+                            val intent = Intent(Intent.ACTION_INSERT)
+                                .setData(CalendarContract.Events.CONTENT_URI)
+                                .putExtra(CalendarContract.Events.TITLE, "הוצאת גזם — שכונת ${selected.name}")
+                                .putExtra(
+                                    CalendarContract.Events.DESCRIPTION,
+                                    "הוצאת גזם בשכונת ${selected.name} ${selected.hours}. האיסוף למחרת.",
+                                )
+                                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin.toInstant().toEpochMilli())
+                                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end.toInstant().toEpochMilli())
+                                .putExtra(CalendarContract.Events.RRULE, yardWeeklyRrule(selected.dayHe).orEmpty())
+                            try {
+                                context.startActivity(intent)
+                            } catch (_: ActivityNotFoundException) {
+                                // No calendar app installed.
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) { Text("הוספת תזכורת שבועית ליומן") }
+                } else {
+                    Text(
+                        "יום הוצאה: ${selected.dayHe} ${selected.hours} · האיסוף למחרת",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        // R7-3: the seven rules in a collapsed card that toggles on tap.
+        if (!yard?.rules.isNullOrEmpty()) {
+            FeedCard(false, onClick = { rulesOpen = !rulesOpen }) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "הנחיות פינוי גזם",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        if (rulesOpen) "הסתרת ההנחיות ⌃" else "הצגת כל ההנחיות ⌄",
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                if (rulesOpen) {
+                    yard?.rules?.forEach { Text("• $it", style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
         }
     }
     FeedScrollbar(scroll)
@@ -285,48 +448,59 @@ fun ShabbatServicePage(kind: String, now: Long, model: InfoViewModel = viewModel
     val state by model.state.collectAsState()
     val hearts = rememberFeedHearts("shabbat-$kind")
     var heartsOnly by remember { mutableStateOf(false) }
+    var motzashTab by rememberSaveable { mutableStateOf(false) }
+    var typeFilter by rememberSaveable { mutableStateOf("") }
+    var localityFilter by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) { model.load() }
     var zoom by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    val rows = com.galmerom.karmielnow.domain.applyHeartsOnly(shabbatServices(state.services, kind), heartsOnly, hearts.ids) { it.id }
-    val drinks = com.galmerom.karmielnow.domain.applyHeartsOnly(
-        if (kind == "supermarket") shabbatServices(state.services, "drinks") else emptyList(),
-        heartsOnly,
-        hearts.ids,
-    ) { it.id }
-    val motzash = com.galmerom.karmielnow.domain.applyHeartsOnly(motzashServices(state.services, kind), heartsOnly, hearts.ids) { it.id }
-    val motzashDrinks = com.galmerom.karmielnow.domain.applyHeartsOnly(
-        if (kind == "supermarket") motzashServices(state.services, "drinks") else emptyList(),
-        heartsOnly,
-        hearts.ids,
-    ) { it.id }
-    Column(Modifier.fillMaxSize()) {
+    // R6-1: each tab shows only its own items; drinks shops stay with supermarkets.
+    val tabKinds = if (kind == "supermarket") listOf("supermarket", "drinks") else listOf(kind)
+    val tabBase = tabKinds.flatMap { itemKind ->
+        val items = if (motzashTab) motzashServices(state.services, itemKind) else shabbatServices(state.services, itemKind)
+        com.galmerom.karmielnow.domain.applyHeartsOnly(items, heartsOnly, hearts.ids) { it.id }
+    }
+    // R6-2: type options adapt to the kinds on this page; locality from the tab items.
+    val typeOptions = listOf("" to "הכל") +
+        tabKinds.filter { itemKind -> tabBase.any { it.kind == itemKind } }
+            .map { itemKind -> itemKind to serviceTypeLabel(itemKind) }
+    val localities = tabBase.map(::serviceLocality).filter { it.isNotBlank() }.distinct()
+        .sortedWith(compareBy<String> { if (it == "כרמיאל") 0 else 1 }.thenBy { it })
+    val effectiveLocality = if (localityFilter.isBlank() || localityFilter in localities) localityFilter else ""
+    val effectiveType = if (typeFilter.isBlank() || typeOptions.any { it.first == typeFilter }) typeFilter else ""
+    val shown = filterShabbatServices(tabBase, effectiveType, effectiveLocality)
+    val mainRows = shown.filter { it.kind == kind }
+    val drinkRows = shown.filter { it.kind == "drinks" }
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        ShabbatTabs(motzashTab) { motzashTab = it }
         FilterBar {
             HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
+            FilterMenu("סוג", effectiveType, typeOptions) { typeFilter = it }
+            FilterMenu(
+                "יישוב",
+                effectiveLocality,
+                listOf("" to "הכל") + localities.map { it to it },
+            ) { localityFilter = it }
         }
-        hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-        ScrollableFeed(Modifier.weight(1f), Modifier.padding(12.dp)) {
-            if (rows.isEmpty() && drinks.isEmpty() && motzash.isEmpty() && motzashDrinks.isEmpty()) {
-                item { EmptyNote(if (heartsOnly) "אין לבבות בסינון הזה." else "אין מקומות עם שעות ידועות.") }
-            }
-            items(rows, key = { it.id }) {
-                ServiceCard(it, now, shabbat = true, hearted = it.id in hearts.ids, onHeart = { hearts.toggle(it.id) }) { zoom = it }
-            }
-            if (drinks.isNotEmpty()) {
-                item { Text("חנויות משקאות", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
-                items(drinks, key = { "d:${it.id}" }) {
-                    ServiceCard(it, now, shabbat = true, hearted = it.id in hearts.ids, onHeart = { hearts.toggle(it.id) }) { zoom = it }
+        hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        ScrollableFeed(Modifier.weight(1f)) {
+            if (shown.isEmpty()) {
+                item {
+                    EmptyNote(
+                        when {
+                            heartsOnly -> "אין לבבות בסינון הזה."
+                            effectiveType.isNotBlank() || effectiveLocality.isNotBlank() -> "אין מקומות בסינון הזה."
+                            else -> "אין מקומות עם שעות ידועות."
+                        },
+                    )
                 }
             }
-            if (motzash.isNotEmpty() || motzashDrinks.isNotEmpty()) {
-                item { Text("במוצאי שבת", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
+            items(mainRows, key = { it.id }) {
+                ServiceCard(it, now, shabbat = true, motzash = motzashTab, hearted = it.id in hearts.ids, onHeart = { hearts.toggle(it.id) }) { zoom = it }
             }
-            items(motzash, key = { "m:${it.id}" }) {
-                ServiceCard(it, now, shabbat = true, hearted = it.id in hearts.ids, onHeart = { hearts.toggle(it.id) }) { zoom = it }
-            }
-            if (motzashDrinks.isNotEmpty()) {
-                item { Text("חנויות משקאות", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-                items(motzashDrinks, key = { "md:${it.id}" }) {
-                    ServiceCard(it, now, shabbat = true, hearted = it.id in hearts.ids, onHeart = { hearts.toggle(it.id) }) { zoom = it }
+            if (drinkRows.isNotEmpty()) {
+                item { Text("חנויות משקאות", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
+                items(drinkRows, key = { "d:${it.id}" }) {
+                    ServiceCard(it, now, shabbat = true, motzash = motzashTab, hearted = it.id in hearts.ids, onHeart = { hearts.toggle(it.id) }) { zoom = it }
                 }
             }
         }
@@ -339,6 +513,7 @@ private fun ServiceCard(
     service: CityService,
     now: Long,
     shabbat: Boolean,
+    motzash: Boolean = false,
     homeLat: Double? = null,
     homeLng: Double? = null,
     hearted: Boolean = false,
@@ -363,7 +538,11 @@ private fun ServiceCard(
         }
         if (service.address.isNotBlank()) Text(service.address)
         if (shabbat) {
-            shabbatUntilLabel(service.shabbatHours, service.open24h, service.hoursKnown)?.let { Text(it) }
+            Text(
+                serviceShabbatHoursText(service, motzash),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
         } else {
             val open = service.hoursKnown && isOpenNow(service.asPlace(), now)
             Text(if (open) "פתוח עכשיו" else if (service.hoursKnown) "סגור" else "שעות לא ידועות", color = MaterialTheme.colorScheme.primary)
@@ -386,8 +565,20 @@ private fun ServiceCard(
             }
             if (service.openShabbat) Text("פתוח בשבת", color = MaterialTheme.colorScheme.primary)
         }
-        if (service.phone.isNotBlank()) DialButton(service.phone)
-        if (service.mapsUrl.isNotBlank()) TextButton(onClick = { openHttp(context, service.mapsUrl) }) { Text("מפה") }
+        if (shabbat) {
+            ShabbatActionRow(
+                name = service.name,
+                address = listOf(service.address, service.city).filter { it.isNotBlank() }.joinToString(", "),
+                phone = service.phone,
+                lat = service.lat,
+                lng = service.lng,
+                mapsUrl = service.mapsUrl,
+                hoursText = serviceShabbatHoursText(service, motzash),
+            )
+        } else {
+            if (service.phone.isNotBlank()) DialButton(service.phone)
+            if (service.mapsUrl.isNotBlank()) TextButton(onClick = { openHttp(context, service.mapsUrl) }) { Text("מפה") }
+        }
         if (onHide != null) {
             CardFeedActions(false, false, null, hiddenOnly, onHide)
         }
@@ -676,6 +867,17 @@ fun ServiceFeedCard(
     homeLng: Double? = null,
     onPhoto: (String) -> Unit = {},
 ) {
-    ServiceCard(service, now, shabbat, homeLat, homeLng, hearted, onHeart, hiddenOnly, onHide, onPhoto)
+    ServiceCard(
+        service = service,
+        now = now,
+        shabbat = shabbat,
+        homeLat = homeLat,
+        homeLng = homeLng,
+        hearted = hearted,
+        onHeart = onHeart,
+        hiddenOnly = hiddenOnly,
+        onHide = onHide,
+        onPhoto = onPhoto,
+    )
 }
 

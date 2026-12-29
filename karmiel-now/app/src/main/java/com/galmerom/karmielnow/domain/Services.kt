@@ -134,3 +134,43 @@ fun leisureServicesAll(
     val km = serviceDistanceKm(service, homeLat, homeLng)
     if (km < Double.MAX_VALUE) service.copy(distanceKm = km) else service
 }.sortedWith(compareBy<CityService> { it.distanceKm ?: Double.MAX_VALUE }.thenBy { it.name })
+
+/** Locality of a city service for the R6-2 filter: town first, then city. */
+fun serviceLocality(service: CityService): String = service.town.ifBlank { service.city }.trim()
+
+/** Hebrew label for a service kind, used by the R6-2 type dropdown on service pages. */
+fun serviceTypeLabel(kind: String): String = when (kind) {
+    "supermarket" -> "סופרמרקטים"
+    "drinks" -> "חנויות משקאות"
+    "pharmacy" -> "בתי מרקחת"
+    else -> kind
+}
+
+/** R6-2 for service pages: filter by kind and locality; "" means «הכל». */
+fun filterShabbatServices(items: List<CityService>, type: String, locality: String): List<CityService> =
+    items.filter { service ->
+        (type.isBlank() || service.kind == type) &&
+            (locality.isBlank() || serviceLocality(service) == locality.trim())
+    }
+
+private fun serviceRangesText(ranges: List<TimeRange>): String =
+    ranges.joinToString(", ") { "${it.open}–${it.close}" }
+
+/**
+ * R6-3: Shabbat (or מוצאי שבת) hours text for a service, shown even midweek.
+ * Shabbat uses the stored [CityService.shabbatHours] (or the Saturday weekly
+ * hours); מוצאי שבת prefers Saturday ranges starting in the late afternoon.
+ */
+fun serviceShabbatHoursText(service: CityService, motzash: Boolean): String {
+    val saturday = service.hours["sat"].orEmpty()
+    if (!motzash) {
+        if (service.open24h) return "שעות בשבת: 24 שעות"
+        val ranges = service.shabbatHours.ifEmpty { saturday }
+        return if (ranges.isEmpty()) "פתוח בשבת" else "שעות בשבת: ${serviceRangesText(ranges)}"
+    }
+    val evening = saturday.filter { range ->
+        (range.open.substringBefore(':').toIntOrNull() ?: 0) >= 16
+    }
+    val shown = evening.ifEmpty { service.shabbatHours }
+    return if (shown.isEmpty()) "פתוח במוצאי שבת" else "שעות במוצאי שבת: ${serviceRangesText(shown)}"
+}

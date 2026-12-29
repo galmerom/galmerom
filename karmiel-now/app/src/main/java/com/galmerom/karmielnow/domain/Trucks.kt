@@ -203,3 +203,34 @@ fun truckWazeUrl(truck: Truck): String {
     val lng = truck.lng ?: return ""
     return "https://waze.com/ul?ll=$lat,$lng&navigate=yes"
 }
+
+/** Today's opening hours as «היום 08:00–17:00», «היום סגור», or null when hours are unknown (R5-4). */
+fun truckTodayHoursText(truck: Truck, now: Long): String? {
+    val hours = truck.hours ?: return null
+    val day = Instant.ofEpochMilli(now).atZone(JERUSALEM).dayOfWeek
+    val ranges = hours[dayKey(day)].orEmpty()
+    if (ranges.isEmpty()) return "היום סגור"
+    return "היום " + ranges.joinToString(", ") { "${it.open}–${it.close}" }
+}
+
+/**
+ * Hebrew share text for a truck card (R5-5): name, address, opening hours
+ * and a navigation link (Waze when known, otherwise the maps link).
+ */
+fun truckShareText(truck: Truck, now: Long = System.currentTimeMillis()): String {
+    val lines = mutableListOf(truck.name)
+    if (truck.foodType.isNotBlank()) lines += truck.foodType
+    val address = truck.address.ifBlank { listOf(truck.city, truck.settlement).firstOrNull { it.isNotBlank() }.orEmpty() }
+    if (address.isNotBlank()) lines += address
+    if (truck.openShabbat) lines += "פתוח בשבת"
+    if (truck.hours == null) {
+        lines += "שעות לא ידועות"
+    } else {
+        truckTodayHoursText(truck, now)?.let { lines += it }
+        lines += hoursLines(truck.asPlace())
+    }
+    val nav = truckWazeUrl(truck).ifBlank { truck.mapsUrl }
+    if (nav.isNotBlank()) lines += "ניווט: $nav"
+    if (truck.phone.isNotBlank()) lines += "טלפון: ${truck.phone}"
+    return lines.joinToString("\n")
+}

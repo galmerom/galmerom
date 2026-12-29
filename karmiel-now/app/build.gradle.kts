@@ -23,8 +23,14 @@ android {
         applicationId = "com.galmerom.karmielnow"
         minSdk = 26
         targetSdk = 37
-        versionCode = 11
+        versionCode = 12
         versionName = "1.1.0"
+        // R7-5: Places key for the Google Static Maps image in the 106
+        // report, injected by CI through the environment; empty when absent
+        // (the app then falls back to an OpenStreetMap static map).
+        val placesApiKey = (System.getenv("KN_PLACES_API_KEY") ?: "")
+            .replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "PLACES_API_KEY", "\"$placesApiKey\"")
     }
 
     signingConfigs {

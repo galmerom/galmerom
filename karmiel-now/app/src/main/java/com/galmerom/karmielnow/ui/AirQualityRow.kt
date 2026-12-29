@@ -1,6 +1,8 @@
 package com.galmerom.karmielnow.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -8,8 +10,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.galmerom.karmielnow.data.AirReading
 import com.galmerom.karmielnow.domain.freshnessLabel
@@ -27,6 +31,7 @@ fun airColor(level: String): Color = when (level) {
     else -> Color(0xFF5C6B7A)
 }
 
+/** R5-3: short air-quality card shown at the bottom, below the 5-day forecast. */
 @Composable
 fun AirQualityRow(air: AirReading?, now: Long, modifier: Modifier = Modifier) {
     val level = air?.colorLevel.orEmpty()
@@ -37,33 +42,50 @@ fun AirQualityRow(air: AirReading?, now: Long, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(16.dp),
         color = if (warn) tone.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Text("איכות אוויר", style = MaterialTheme.typography.titleMedium, color = tone)
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             if (air == null || (air.aqi == null && air.category.isBlank())) {
-                Text("אין נתון אוויר.", style = MaterialTheme.typography.bodyLarge)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("איכות אוויר", style = MaterialTheme.typography.titleMedium, color = tone, modifier = Modifier.weight(1f))
+                    Text("אין נתון אוויר.", style = MaterialTheme.typography.bodyLarge)
+                }
             } else {
                 val aqi = air.aqi?.toString() ?: "—"
                 val category = air.category.ifBlank { level.ifBlank { "" } }
-                Text(
-                    "מדד $aqi${if (category.isBlank()) "" else " · $category"}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (warn) tone else MaterialTheme.colorScheme.onSurface,
-                )
-                if (air.dominant.isNotBlank()) {
-                    Text("מזהם עיקרי ${air.dominant}", style = MaterialTheme.typography.bodyMedium)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("איכות אוויר", style = MaterialTheme.typography.titleMedium, color = tone, modifier = Modifier.weight(1f))
+                    Text(
+                        "מדד $aqi${if (category.isBlank()) "" else " · $category"}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (warn) tone else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                val details = listOfNotNull(
+                    air.dominant.takeIf { it.isNotBlank() }?.let { "מזהם עיקרי $it" },
+                    freshnessLabel(air.updatedAt, now).takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
+                if (details.isNotBlank()) {
+                    Text(
+                        details,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (air.healthRec.isNotBlank()) {
                     Text(
                         air.healthRec,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = if (warn) tone else MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                Text(
-                    freshnessLabel(air.updatedAt, now),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }

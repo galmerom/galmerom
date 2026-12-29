@@ -79,3 +79,32 @@ fun parseDocResult(map: Map<*, *>): DocResult? {
         link = asString(map["link"]).orEmpty(),
     )
 }
+
+/**
+ * R6-4: one-line summary of the search that produced the results
+ * (specialty or doctor name, distance, date window, appointment type as
+ * searched). [distance] and [pref] are the ids from [DISTANCES] / [PREFS];
+ * [until] is an ISO date; [windowLabel] is the chosen window wording.
+ */
+fun doctorSearchSummary(
+    specialty: String,
+    doctor: String,
+    distance: String,
+    windowLabel: String,
+    until: String,
+    pref: String,
+): String {
+    val who = listOf(specialty.trim(), doctor.trim()).filter { it.isNotEmpty() }.joinToString(" · ")
+    val distanceLabel = DISTANCES.firstOrNull { it.first == distance }?.second ?: distance
+    val prefLabel = PREFS.firstOrNull { it.first == pref }?.second ?: pref
+    val window = listOf(windowLabel.trim(), until.takeIf { it.isNotBlank() }?.let { "עד ${formatWatchUntil(it)}" }.orEmpty())
+        .filter { it.isNotEmpty() }
+        .joinToString(" · ")
+    return listOf(who, distanceLabel, window, prefLabel)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+}
+
+/** R6-5: the nearest appointment slot of a doctor (earliest ISO date; undated slots last). */
+fun nearestDocSlot(result: DocResult): DocSlot? =
+    result.slots.minWithOrNull(compareBy<DocSlot> { it.date.ifBlank { "9999-12-31" } })

@@ -11,11 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,7 +26,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -38,13 +43,17 @@ import com.galmerom.karmielnow.domain.hoursLines
 import com.galmerom.karmielnow.domain.truckKindLabel
 import com.galmerom.karmielnow.domain.truckStatusLabel
 import com.galmerom.karmielnow.domain.truckPlaceLine
+import com.galmerom.karmielnow.domain.truckShareText
 import com.galmerom.karmielnow.domain.truckStatusLine
+import com.galmerom.karmielnow.domain.truckTodayHoursText
 import com.galmerom.karmielnow.domain.truckWideFallback
 import com.galmerom.karmielnow.domain.truckWazeUrl
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URL
 
+/** R5-4/R5-5: compact card with a side thumbnail, details and a uniform Waze / dial / share row. */
 @Composable
 fun TruckCard(
     truck: Truck,
@@ -60,30 +69,95 @@ fun TruckCard(
 ) {
     val context = LocalContext.current
     FeedCard(highlighted = false, onClick = onClick) {
-        HeartToggle(hearted, onHeart)
-        WidePicture(truck.photoUrl, truckWideFallback(truck.kind), truck.name)
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(truck.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            if (isNew) {
-                Text("חדש", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            TruckThumbnail(truck)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(truck.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (isNew) {
+                        Text("חדש", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                    HeartToggle(hearted, onHeart)
+                }
+                val foodLine = listOfNotNull(
+                    truck.foodType.ifBlank { null },
+                    truckKindLabel(truck.kind).ifBlank { null },
+                ).joinToString(" · ")
+                if (foodLine.isNotBlank()) {
+                    Text(foodLine, style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(truckStatusLine(truck, now), style = MaterialTheme.typography.bodyMedium)
+                truckTodayHoursText(truck, now)?.let { todayHours ->
+                    Text(todayHours, style = MaterialTheme.typography.bodyMedium)
+                }
+                val where = truckPlaceLine(truck)
+                if (where.isNotBlank()) Text(where, style = MaterialTheme.typography.bodyMedium)
+                val ratingLine = listOfNotNull(
+                    truck.googleRating?.let { rating ->
+                        val count = truck.googleCount?.let { " ($it)" }.orEmpty()
+                        "★ Google $rating$count"
+                    },
+                    if (truck.openShabbat) "פתוח בשבת" else null,
+                ).joinToString(" · ")
+                if (ratingLine.isNotBlank()) {
+                    Text(
+                        ratingLine,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (processing) {
+                    Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
-        Text(truckStatusLine(truck, now), style = MaterialTheme.typography.bodyMedium)
-        val where = truckPlaceLine(truck)
-        if (where.isNotBlank()) Text(where, style = MaterialTheme.typography.bodyMedium)
-        if (processing) {
-            Text("התפריט בעיבוד", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WazeButton(wazeUrl = truckWazeUrl(truck))
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WazeButton(wazeUrl = truckWazeUrl(truck), modifier = Modifier.weight(1f))
             if (truck.phone.isNotBlank()) {
-                Button(onClick = {
-                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${truck.phone}")))
-                }) { Text(if (truck.hours == null) "התקשר" else "חיוג") }
-            } else if (truck.mapsUrl.isNotBlank()) {
-                TextButton(onClick = { openHttp(context, truck.mapsUrl) }) { Text("מפה") }
+                Button(
+                    onClick = {
+                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${truck.phone}")))
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("חיוג") }
             }
+            OutlinedButton(
+                onClick = { shareText(context, truckShareText(truck, now)) },
+                modifier = Modifier.weight(1f),
+            ) { Text("שיתוף") }
         }
+    }
+}
+
+@Composable
+private fun TruckThumbnail(truck: Truck) {
+    val modifier = Modifier.size(88.dp).clip(RoundedCornerShape(12.dp))
+    if (!truck.photoUrl.isNullOrBlank()) {
+        AsyncImage(
+            truck.photoUrl,
+            contentDescription = truck.name,
+            modifier = modifier,
+            contentScale = ContentScale.Crop,
+        )
+    } else {
+        Image(
+            painterResource(truckWideFallback(truck.kind)),
+            contentDescription = truck.name,
+            modifier = modifier,
+            contentScale = ContentScale.Crop,
+        )
     }
 }
 

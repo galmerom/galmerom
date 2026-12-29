@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Serializable
 data class WeatherGlyph(val emoji: String, val label: String)
@@ -258,4 +259,49 @@ private fun asItemList(value: Any?): List<*> = when (value) {
         .sortedBy { it.key.toString().toIntOrNull() ?: Int.MAX_VALUE }
         .map { it.value }
     else -> emptyList<Any?>()
+}
+
+/**
+ * Start/end fractions (0f..1f) of one day's temperature range inside the
+ * overall range across the forecast days, for the 5-day range bar (R5-3).
+ * Missing values or a zero-width overall range give the full bar.
+ */
+fun tempRangeFractions(
+    dayMin: Double?,
+    dayMax: Double?,
+    overallMin: Double?,
+    overallMax: Double?,
+): Pair<Float, Float> {
+    if (dayMin == null || dayMax == null || overallMin == null || overallMax == null) return 0f to 1f
+    val span = overallMax - overallMin
+    if (span <= 0.0) return 0f to 1f
+    val low = minOf(dayMin, dayMax)
+    val high = maxOf(dayMin, dayMax)
+    val start = ((low - overallMin) / span).toFloat().coerceIn(0f, 1f)
+    val end = ((high - overallMin) / span).toFloat().coerceIn(0f, 1f)
+    return start to maxOf(start, end)
+}
+
+private fun shareTemp(value: Double?): String = value?.let { "${it.roundToInt()}°" } ?: "—"
+
+/**
+ * Hebrew forecast summary for sharing (R5-1): current conditions, today's
+ * range, today/tomorrow rain hours and the coming days.
+ */
+fun weatherShareText(card: WeatherCard, nowMillis: Long = System.currentTimeMillis()): String {
+    val today = Instant.ofEpochMilli(nowMillis).atZone(JERUSALEM).toLocalDate()
+    val lines = mutableListOf<String>()
+    lines += if (card.place.isBlank()) "מזג האוויר" else "מזג האוויר ב${card.place}"
+    val glyph = weatherGlyph(card.now.code)
+    lines += "עכשיו: ${glyph.label} ${shareTemp(card.now.temp)}, מרגיש כמו ${shareTemp(card.now.feels)}"
+    lines += "לחות ${card.now.humidity?.let { "$it%" } ?: "—"} · רוח ${card.now.windKmh?.roundToInt() ?: "—"} קמ\"ש"
+    val rainToday = card.day.rainPct?.let { " · גשם $it%" }.orEmpty()
+    lines += "היום: ${shareTemp(card.day.max)} / ${shareTemp(card.day.min)}$rainToday"
+    lines += rainHourRangeLines(card, nowMillis)
+    card.days.take(5).forEach { day ->
+        val label = forecastDayLabel(day.date, today) ?: return@forEach
+        val rain = day.rainPct?.let { " · גשם $it%" }.orEmpty()
+        lines += "$label: ${weatherGlyph(day.code).label} ${shareTemp(day.max)} / ${shareTemp(day.min)}$rain"
+    }
+    return lines.joinToString("\n")
 }

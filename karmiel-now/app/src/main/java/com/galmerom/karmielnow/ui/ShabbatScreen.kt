@@ -1,33 +1,134 @@
 package com.galmerom.karmielnow.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.galmerom.karmielnow.domain.SHABBAT_TYPE_OPTIONS
 import com.galmerom.karmielnow.domain.asPlace
 import com.galmerom.karmielnow.domain.averagesOf
+import com.galmerom.karmielnow.domain.filterShabbatPlaces
+import com.galmerom.karmielnow.domain.filterShabbatTrucks
 import com.galmerom.karmielnow.domain.menuIsProcessing
-import com.galmerom.karmielnow.domain.ratingsFor
 import com.galmerom.karmielnow.domain.motzashPlaces
+import com.galmerom.karmielnow.domain.ratingsFor
+import com.galmerom.karmielnow.domain.shabbatHoursText
+import com.galmerom.karmielnow.domain.shabbatLocalities
 import com.galmerom.karmielnow.domain.shabbatPlaces
+import com.galmerom.karmielnow.domain.shabbatShareText
 import com.galmerom.karmielnow.domain.sortTrucks
 import com.galmerom.karmielnow.domain.truckIsNew
 import com.galmerom.karmielnow.domain.truckVisible
+
+/**
+ * R6-1 tabs «בשבת» / «במוצאי שבת», shared by the food list and the
+ * supermarket/pharmacy service pages. [motzash] is the selected tab.
+ */
+@Composable
+fun ShabbatTabs(motzash: Boolean, onSelect: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ShabbatTab("בשבת", selected = !motzash, modifier = Modifier.weight(1f)) { onSelect(false) }
+        ShabbatTab("במוצאי שבת", selected = motzash, modifier = Modifier.weight(1f)) { onSelect(true) }
+    }
+}
+
+@Composable
+private fun ShabbatTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Text(
+        label,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        softWrap = false,
+        color = if (selected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+    )
+}
+
+/**
+ * R6-3 uniform action row for open-on-Shabbat cards: Waze, call (only when a
+ * phone exists) and share of the place with its Shabbat hours.
+ */
+@Composable
+fun ShabbatActionRow(
+    name: String,
+    address: String,
+    phone: String,
+    lat: Double?,
+    lng: Double?,
+    mapsUrl: String,
+    hoursText: String,
+) {
+    val context = LocalContext.current
+    val wazeUrl = when {
+        lat != null && lng != null -> ""
+        mapsUrl.contains("waze", ignoreCase = true) -> mapsUrl
+        address.isNotBlank() ->
+            "https://waze.com/ul?q=${Uri.encode(listOf(name, address).filter { it.isNotBlank() }.joinToString(" "))}&navigate=yes"
+        else -> ""
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WazeButton(lat = lat, lng = lng, wazeUrl = wazeUrl)
+        if (phone.isNotBlank()) {
+            TextButton(
+                onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) },
+            ) { Text("חיוג", maxLines = 1, softWrap = false) }
+        }
+        TextButton(
+            onClick = { shareText(context, shabbatShareText(name, address, hoursText, lat, lng, mapsUrl)) },
+        ) { Text("שיתוף", maxLines = 1, softWrap = false) }
+    }
+}
 
 @Composable
 fun ShabbatScreen(
@@ -48,6 +149,9 @@ fun ShabbatScreen(
     var heartsOnly by rememberSaveable { mutableStateOf(false) }
     var sheetFor by rememberSaveable { mutableStateOf("") }
     var dealPlace by rememberSaveable { mutableStateOf("") }
+    var motzashTab by rememberSaveable { mutableStateOf(false) }
+    var typeFilter by rememberSaveable { mutableStateOf("") }
+    var localityFilter by rememberSaveable { mutableStateOf("") }
     val hearts = rememberFeedHearts("shabbat-food")
     LaunchedEffect(refreshTick) {
         if (!refreshTick) {
@@ -56,8 +160,8 @@ fun ShabbatScreen(
         }
     }
     val averages = averagesOf(state.ratings)
-    val shown = com.galmerom.karmielnow.domain.applyHeartsOnly(shabbatPlaces(state.places, averages, now), heartsOnly, hearts.ids) { "place:${it.id}" }
-    val motzash = com.galmerom.karmielnow.domain.applyHeartsOnly(motzashPlaces(state.places, averages, now), heartsOnly, hearts.ids) { "place:${it.id}" }
+    val shabbatList = com.galmerom.karmielnow.domain.applyHeartsOnly(shabbatPlaces(state.places, averages, now), heartsOnly, hearts.ids) { "place:${it.id}" }
+    val motzashList = com.galmerom.karmielnow.domain.applyHeartsOnly(motzashPlaces(state.places, averages, now), heartsOnly, hearts.ids) { "place:${it.id}" }
     val shabbatTrucks = com.galmerom.karmielnow.domain.applyHeartsOnly(
         sortTrucks(trucksState.trucks.filter { it.openShabbat && truckVisible(it, now) }),
         heartsOnly,
@@ -68,6 +172,14 @@ fun ShabbatScreen(
         heartsOnly,
         hearts.ids,
     ) { "truck:${it.id}" }
+    // R6-1/R6-2: the selected tab decides the base lists; type and locality
+    // filters then apply on top of the tab and the favorites filter.
+    val tabPlaces = if (motzashTab) motzashList else shabbatList
+    val tabTrucks = if (motzashTab) motzashTrucks else shabbatTrucks
+    val localities = shabbatLocalities(tabPlaces, tabTrucks)
+    val effectiveLocality = if (localityFilter.isBlank() || localityFilter in localities) localityFilter else ""
+    val shown = filterShabbatPlaces(tabPlaces, typeFilter, effectiveLocality)
+    val shownTrucks = filterShabbatTrucks(tabTrucks, typeFilter, effectiveLocality)
     val truck = trucksState.trucks.firstOrNull { it.id == selectedTruck && selectedTruck.isNotEmpty() }
     val place = state.places.firstOrNull { it.id == selected && selected.isNotEmpty() }
     if (truck != null) {
@@ -106,8 +218,15 @@ fun ShabbatScreen(
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("פתוח בשבת", style = MaterialTheme.typography.titleLarge)
+            ShabbatTabs(motzashTab) { motzashTab = it }
             FilterBar {
                 HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
+                FilterMenu("סוג", typeFilter, SHABBAT_TYPE_OPTIONS) { typeFilter = it }
+                FilterMenu(
+                    "יישוב",
+                    effectiveLocality,
+                    listOf("" to "הכל") + localities.map { it to it },
+                ) { localityFilter = it }
             }
             hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Text(
@@ -117,80 +236,73 @@ fun ShabbatScreen(
             )
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             trucksState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (!state.loading && !trucksState.loading && shown.isEmpty() && shabbatTrucks.isEmpty()) {
-                EmptyNote(if (heartsOnly) "אין לבבות בסינון הזה." else "אין מקומות שמסומנים כפתוחים בשבת.")
+            if (!state.loading && !trucksState.loading && shown.isEmpty() && shownTrucks.isEmpty()) {
+                EmptyNote(
+                    when {
+                        heartsOnly -> "אין לבבות בסינון הזה."
+                        typeFilter.isNotBlank() || effectiveLocality.isNotBlank() -> "אין מקומות בסינון הזה."
+                        motzashTab -> "אין מקומות שמסומנים כפתוחים במוצאי שבת."
+                        else -> "אין מקומות שמסומנים כפתוחים בשבת."
+                    },
+                )
             }
             ScrollableFeed(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(shown, key = { "place:${it.id}" }) { item ->
-                    PlaceRow(
-                        item,
-                        averages[item.id],
-                        now,
-                        menuIsProcessing(item, state.pendingPlaces),
-                        email,
-                        state.uploadLabel,
-                        viewModel,
-                        hearted = "place:${item.id}" in hearts.ids,
-                        onHeart = { hearts.toggle("place:${item.id}") },
-                        dealChains = if (showDeals) com.galmerom.karmielnow.domain.chainsForPlace(item, state.dealIndex) else emptyList(),
-                        onDeals = { if (showDeals) dealPlace = item.id },
-                        showDeals = showDeals,
-                        dealsLoaded = state.dealsLoaded,
-                    ) { selected = item.id }
+                    val hoursText = shabbatHoursText(item, motzashTab)
+                    FeedCard(false, null) {
+                        PlaceRow(
+                            item,
+                            averages[item.id],
+                            now,
+                            menuIsProcessing(item, state.pendingPlaces),
+                            email,
+                            state.uploadLabel,
+                            viewModel,
+                            hearted = "place:${item.id}" in hearts.ids,
+                            onHeart = { hearts.toggle("place:${item.id}") },
+                            dealChains = if (showDeals) com.galmerom.karmielnow.domain.chainsForPlace(item, state.dealIndex) else emptyList(),
+                            onDeals = { if (showDeals) dealPlace = item.id },
+                            showDeals = showDeals,
+                            dealsLoaded = state.dealsLoaded,
+                        ) { selected = item.id }
+                        Text(hoursText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+                        ShabbatActionRow(
+                            name = item.name,
+                            address = listOf(item.address, item.city).filter { it.isNotBlank() }.joinToString(", "),
+                            phone = item.phone,
+                            lat = item.lat,
+                            lng = item.lng,
+                            mapsUrl = item.mapsUrl,
+                            hoursText = hoursText,
+                        )
+                    }
                 }
-                if (shabbatTrucks.isNotEmpty()) {
+                if (shownTrucks.isNotEmpty() && typeFilter != "truck") {
                     item(key = "trucks-header") {
                         Text("פודטראקים", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
                     }
                 }
-                items(shabbatTrucks, key = { "truck:${it.id}" }) { item ->
-                    TruckCard(
-                        truck = item,
-                        now = now,
-                        isNew = trucksState.openedBaseline?.let { truckIsNew(item.firstSeen, it) } == true,
-                        processing = menuIsProcessing(item.asPlace(), trucksState.pendingPlaces),
-                        email = email,
-                        uploadProgress = trucksState.uploadLabel,
-                        photos = trucksModel,
-                        hearted = "truck:${item.id}" in hearts.ids,
-                        onHeart = { hearts.toggle("truck:${item.id}") },
-                        onClick = { selectedTruck = item.id },
-                    )
-                }
-                if (motzash.isNotEmpty() || motzashTrucks.isNotEmpty()) {
-                    item(key = "motzash-header") {
-                        Text("פתוח במוצאי שבת", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                items(shownTrucks, key = { "truck:${it.id}" }) { item ->
+                    Column {
+                        TruckCard(
+                            truck = item,
+                            now = now,
+                            isNew = trucksState.openedBaseline?.let { truckIsNew(item.firstSeen, it) } == true,
+                            processing = menuIsProcessing(item.asPlace(), trucksState.pendingPlaces),
+                            email = email,
+                            uploadProgress = trucksState.uploadLabel,
+                            photos = trucksModel,
+                            hearted = "truck:${item.id}" in hearts.ids,
+                            onHeart = { hearts.toggle("truck:${item.id}") },
+                            onClick = { selectedTruck = item.id },
+                        )
+                        Text(
+                            shabbatHoursText(item, motzashTab),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 14.dp, bottom = 4.dp),
+                        )
                     }
-                }
-                items(motzash, key = { "motzash:${it.id}" }) { item ->
-                    PlaceRow(
-                        item,
-                        averages[item.id],
-                        now,
-                        menuIsProcessing(item, state.pendingPlaces),
-                        email,
-                        state.uploadLabel,
-                        viewModel,
-                        hearted = "place:${item.id}" in hearts.ids,
-                        onHeart = { hearts.toggle("place:${item.id}") },
-                        dealChains = if (showDeals) com.galmerom.karmielnow.domain.chainsForPlace(item, state.dealIndex) else emptyList(),
-                        onDeals = { if (showDeals) dealPlace = item.id },
-                        showDeals = showDeals,
-                        dealsLoaded = state.dealsLoaded,
-                    ) { selected = item.id }
-                }
-                items(motzashTrucks, key = { "motzash-truck:${it.id}" }) { item ->
-                    TruckCard(
-                        item,
-                        now,
-                        trucksState.openedBaseline?.let { truckIsNew(item.firstSeen, it) } == true,
-                        menuIsProcessing(item.asPlace(), trucksState.pendingPlaces),
-                        email,
-                        trucksState.uploadLabel,
-                        trucksModel,
-                        hearted = "truck:${item.id}" in hearts.ids,
-                        onHeart = { hearts.toggle("truck:${item.id}") },
-                    ) { selectedTruck = item.id }
                 }
             }
         }

@@ -313,7 +313,7 @@ class Kn109Test {
     fun versionIs109AndSigningBlockStays() {
         val gradle = buildGradle()
         assertTrue(gradle.contains("versionName = \"1.1.0\""))
-        assertTrue(gradle.contains("versionCode = 11"))
+        assertTrue(gradle.contains("versionCode = 12"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
     }

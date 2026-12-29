@@ -346,3 +346,82 @@ fun mergedHoursLines(place: Place): List<String> {
 }
 
 fun hoursLines(place: Place): List<String> = mergedHoursLines(place)
+
+/** R6-2 place-type dropdown options: id to Hebrew label. "" means «הכל». */
+val SHABBAT_TYPE_OPTIONS: List<Pair<String, String>> = listOf(
+    "" to "הכל",
+    "restaurant" to "מסעדות",
+    "cafe" to "בתי קפה",
+    "bar" to "ברים",
+    "truck" to "פודטראקים",
+)
+
+/** Locality of a place for the R6-2 filter: city first, then town. Blank stays blank. */
+fun placeLocality(place: Place): String = place.city.ifBlank { place.town }.trim()
+
+/** Locality of a food truck for the R6-2 filter. */
+fun truckLocality(truck: Truck): String = truck.settlement.ifBlank { truck.city }.trim()
+
+/** R6-2: filter places by type id (see [SHABBAT_TYPE_OPTIONS]) and locality; "" means «הכל». */
+fun filterShabbatPlaces(places: List<Place>, type: String, locality: String): List<Place> =
+    places.filter { place ->
+        (type.isBlank() || place.kind == type) &&
+            (locality.isBlank() || placeLocality(place) == locality.trim())
+    }
+
+/** R6-2: trucks match only the «הכל» and «פודטראקים» types, plus the locality filter. */
+fun filterShabbatTrucks(trucks: List<Truck>, type: String, locality: String): List<Truck> =
+    trucks.filter { truck ->
+        (type.isBlank() || type == "truck") &&
+            (locality.isBlank() || truckLocality(truck) == locality.trim())
+    }
+
+/** R6-2 locality dropdown values from the current tab, «כרמיאל» first, then alphabetical. */
+fun shabbatLocalities(places: List<Place>, trucks: List<Truck>): List<String> =
+    (places.map(::placeLocality) + trucks.map(::truckLocality))
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sortedWith(compareBy<String> { if (it == "כרמיאל") 0 else 1 }.thenBy { it })
+
+private fun rangesText(ranges: List<TimeRange>): String =
+    ranges.joinToString(", ") { "${it.open}–${it.close}" }
+
+/**
+ * R6-3: Shabbat (or מוצאי שבת) opening-hours text from stored weekly hours,
+ * produced the same on a weekday as on Shabbat itself. In the מוצאי שבת tab
+ * the Saturday ranges that start in the late afternoon/evening are shown
+ * when such ranges exist; otherwise all Saturday ranges are shown.
+ */
+fun shabbatHoursText(hours: Map<String, List<TimeRange>>, motzash: Boolean): String {
+    val saturday = hours["sat"].orEmpty()
+    if (!motzash) {
+        return if (saturday.isEmpty()) "פתוח בשבת" else "שעות בשבת: ${rangesText(saturday)}"
+    }
+    val evening = saturday.filter { range -> (minutes(range.open) ?: 0) >= 16 * 60 }
+    val shown = evening.ifEmpty { saturday }
+    return if (shown.isEmpty()) "פתוח במוצאי שבת" else "שעות במוצאי שבת: ${rangesText(shown)}"
+}
+
+fun shabbatHoursText(place: Place, motzash: Boolean): String = shabbatHoursText(place.hours, motzash)
+
+fun shabbatHoursText(truck: Truck, motzash: Boolean): String =
+    shabbatHoursText(truck.hours ?: emptyMap(), motzash)
+
+/** R6-3 share text: name, address, Shabbat hours and a navigation link when known. */
+fun shabbatShareText(
+    name: String,
+    address: String,
+    hoursText: String,
+    lat: Double? = null,
+    lng: Double? = null,
+    mapsUrl: String = "",
+): String {
+    val navigation = when {
+        lat != null && lng != null -> "https://waze.com/ul?ll=$lat,$lng&navigate=yes"
+        mapsUrl.isNotBlank() -> mapsUrl
+        else -> ""
+    }
+    return listOf(name, address, hoursText, navigation)
+        .filter { it.isNotBlank() }
+        .joinToString("\n")
+}

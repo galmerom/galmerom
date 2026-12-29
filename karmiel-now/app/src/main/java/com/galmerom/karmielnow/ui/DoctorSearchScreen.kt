@@ -2,6 +2,8 @@ package com.galmerom.karmielnow.ui
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -38,7 +41,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -61,7 +66,9 @@ import com.galmerom.karmielnow.domain.DocResult
 import com.galmerom.karmielnow.domain.DoctorField
 import com.galmerom.karmielnow.domain.JERUSALEM
 import com.galmerom.karmielnow.domain.PREFS
+import com.galmerom.karmielnow.domain.doctorSearchSummary
 import com.galmerom.karmielnow.domain.filterFields
+import com.galmerom.karmielnow.domain.nearestDocSlot
 import com.galmerom.karmielnow.domain.untilFor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -279,6 +286,7 @@ fun DoctorSearchScreen(
     var showIntervalPicker by remember { mutableStateOf(false) }
     var endedExpanded by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    var searchedSummary by remember { mutableStateOf("") }
     var scrollTargetY by remember { mutableStateOf(0) }
     val highlightWatchId by model.highlightWatchId.collectAsState()
     val scroll = rememberScrollState()
@@ -327,7 +335,33 @@ fun DoctorSearchScreen(
             )
         }
         if (showResults) {
-            TextButton(onClick = { editing = true }) { Text("חיפוש חדש") }
+            val summaryText = searchedSummary.ifBlank {
+                doctorSearchSummary(
+                    specialty = specialty.ifBlank { snap.specialtyUsed },
+                    doctor = doctor,
+                    distance = distance,
+                    windowLabel = when (window) {
+                        "days2" -> "יומיים"
+                        "week" -> "שבוע"
+                        "month" -> "חודש"
+                        else -> ""
+                    },
+                    until = until,
+                    pref = pref,
+                )
+            }
+            FeedCard(false, null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        summaryText.ifBlank { "חיפוש רופא" },
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { editing = true }) {
+                        Text("שינוי החיפוש", maxLines = 1, softWrap = false)
+                    }
+                }
+            }
             if (statusText.isNotBlank()) {
                 Text(
                     statusText,
@@ -413,6 +447,19 @@ fun DoctorSearchScreen(
             Button(
                 onClick = {
                     editing = false
+                    searchedSummary = doctorSearchSummary(
+                        specialty = specialty,
+                        doctor = doctor,
+                        distance = distance,
+                        windowLabel = when (window) {
+                            "days2" -> "יומיים"
+                            "week" -> "שבוע"
+                            "month" -> "חודש"
+                            else -> ""
+                        },
+                        until = until,
+                        pref = pref,
+                    )
                     model.search(
                         specialty,
                         code,
@@ -549,15 +596,44 @@ private fun AlertDialogLikeInterval(onDismiss: () -> Unit, onPick: (Int) -> Unit
 
 @Composable
 private fun DocResultCard(result: DocResult, open: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    FeedCard(false, null) {
         Text(result.name, style = MaterialTheme.typography.titleMedium)
         val where = listOf(result.city, result.address).filter { it.isNotBlank() }.joinToString(" · ")
         if (where.isNotBlank()) Text(where)
         if (result.tierHe.isNotBlank()) Text(result.tierHe, color = MaterialTheme.colorScheme.primary)
+        val nearest = nearestDocSlot(result)
         result.slots.forEach { slot ->
             val kind = slot.typeHe.ifBlank { if (slot.type == "phone") "טלפון" else "מרפאה" }
-            Text("$kind: ${slot.text}")
+            if (slot == nearest) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                ) {
+                    Text("התור הקרוב", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text("$kind: ${slot.text}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
+                }
+            } else {
+                Text("$kind: ${slot.text}")
+            }
         }
-        if (result.link.isNotBlank()) TextButton(onClick = { open(result.link) }) { Text("לכרטיס הרופא במכבי") }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (result.link.isNotBlank()) {
+                TextButton(onClick = { open(result.link) }) {
+                    Text("לכרטיס הרופא במכבי", maxLines = 1, softWrap = false)
+                }
+            }
+            if (result.address.isNotBlank()) {
+                WazeButton(
+                    wazeUrl = "https://waze.com/ul?q=${Uri.encode(listOf(result.address, result.city).filter { it.isNotBlank() }.joinToString(" "))}&navigate=yes",
+                )
+            }
+        }
     }
 }

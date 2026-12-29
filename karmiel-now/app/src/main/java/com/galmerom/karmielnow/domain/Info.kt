@@ -1,5 +1,8 @@
 package com.galmerom.karmielnow.domain
 
+import java.time.DayOfWeek
+import java.time.LocalDate
+
 data class YardNeighborhood(
     val name: String,
     val dayHe: String,
@@ -382,4 +385,60 @@ private fun streetWords(street: String, query: String): Boolean {
     val needle = yardKey(query).split(" ").filter { it.isNotEmpty() }
     if (needle.isEmpty() || words.size < needle.size) return false
     return words.take(needle.size) == needle
+}
+
+/**
+ * R7-2: put-out weekday from a neighborhood's Hebrew day text
+ * («יום ג׳», «ג׳», «יום שלישי» …). Null when the text is not recognized.
+ */
+fun yardPutOutDay(dayHe: String): DayOfWeek? {
+    val text = dayHe.trim().removePrefix("יום").trim().trim('׳', '\'', '״', '"', ' ')
+    return when (text) {
+        "א", "ראשון" -> DayOfWeek.SUNDAY
+        "ב", "שני" -> DayOfWeek.MONDAY
+        "ג", "שלישי" -> DayOfWeek.TUESDAY
+        "ד", "רביעי" -> DayOfWeek.WEDNESDAY
+        "ה", "חמישי" -> DayOfWeek.THURSDAY
+        "ו", "שישי" -> DayOfWeek.FRIDAY
+        "ש", "שבת" -> DayOfWeek.SATURDAY
+        else -> null
+    }
+}
+
+/** R7-2: next put-out date for [dayHe] on or after [today] (today itself when it matches). */
+fun nextYardPutOut(dayHe: String, today: LocalDate): LocalDate? {
+    val day = yardPutOutDay(dayHe) ?: return null
+    val delta = (day.value - today.dayOfWeek.value + 7) % 7
+    return today.plusDays(delta.toLong())
+}
+
+/** R7-2: pickup is the day after put-out. */
+fun yardPickupDate(putOut: LocalDate): LocalDate = putOut.plusDays(1)
+
+/**
+ * R7-2: put-out hours («06:00–24:00») as minutes from midnight; the end may
+ * be 1440 for 24:00. Null when no clock range is found.
+ */
+fun yardHoursMinutes(hours: String): Pair<Int, Int>? {
+    val clocks = Regex("""(\d{1,2}):(\d{2})""").findAll(hours).map { match ->
+        val hour = match.groupValues[1].toIntOrNull() ?: return@map null
+        val minute = match.groupValues[2].toIntOrNull() ?: return@map null
+        if (hour !in 0..24 || minute !in 0..59) null else hour * 60 + minute
+    }.filterNotNull().toList()
+    if (clocks.size < 2) return null
+    return clocks[0] to clocks[1]
+}
+
+/** R7-2: weekly calendar recurrence rule for the put-out day, e.g. «FREQ=WEEKLY;BYDAY=TU». */
+fun yardWeeklyRrule(dayHe: String): String? {
+    val code = when (yardPutOutDay(dayHe) ?: return null) {
+        DayOfWeek.MONDAY -> "MO"
+        DayOfWeek.TUESDAY -> "TU"
+        DayOfWeek.WEDNESDAY -> "WE"
+        DayOfWeek.THURSDAY -> "TH"
+        DayOfWeek.FRIDAY -> "FR"
+        DayOfWeek.SATURDAY -> "SA"
+        DayOfWeek.SUNDAY -> "SU"
+    }
+    return "FREQ=WEEKLY;BYDAY=$code"
 }

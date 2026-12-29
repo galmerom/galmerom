@@ -62,6 +62,8 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Unit tests and debug APK
+        env:
+          KN_PLACES_API_KEY: ${{ secrets.KN_PLACES_API_KEY }}
         run: ./gradlew testDebugUnitTest assembleDebug --stacktrace --no-daemon
 
       - name: Verify APK signing certificate
