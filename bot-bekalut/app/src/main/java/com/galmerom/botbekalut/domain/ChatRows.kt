@@ -12,6 +12,7 @@ fun buildChatRows(
     messages: List<ChatMessage>,
     zone: ZoneId = ZoneId.systemDefault(),
     includeRoutineHeaders: Boolean = true,
+    now: Long = System.currentTimeMillis(),
 ): List<ChatRow> {
     val rows = mutableListOf<ChatRow>()
     var lastDay: String? = null
@@ -19,7 +20,8 @@ fun buildChatRows(
     messages.forEach { message ->
         val day = localDayKey(message.publishedAt, zone)
         if (day != lastDay) {
-            rows += ChatRow.Day(day, formatDay(message.publishedAt, zone))
+            // The divider label is the pill text («היום · 28.12»); grouping is unchanged.
+            rows += ChatRow.Day(day, dayDividerLabel(message.publishedAt, now, zone))
             lastDay = day
             lastRoutine = null
         }

@@ -81,6 +81,92 @@ fun readLaterMessages(state: ReadLaterState): List<ChatMessage> =
         )
         .map { it.first }
 
+/** How long a «קריאה מאוחרת» entry lives after it was marked: 7 days. */
+const val READ_LATER_EXPIRY_MS = 7L * 24 * 60 * 60 * 1000
+
+private const val READ_LATER_DAY_MS = 24L * 60 * 60 * 1000
+
+/**
+ * True when an entry marked at [markedAt] has reached the 7-day expiry at [now]
+ * (at or after exactly 7 days). Legacy entries with `markedAt <= 0` (written before
+ * `markedAt` existed) never expire: there is no trustworthy mark time to count from,
+ * so they stay until the user removes them. A future [markedAt] (clock skew) is not
+ * expired either.
+ */
+fun isReadLaterExpired(markedAt: Long, now: Long): Boolean =
+    markedAt > 0L && now - markedAt >= READ_LATER_EXPIRY_MS
+
+fun isReadLaterExpired(entry: ReadLaterEntry, now: Long): Boolean =
+    isReadLaterExpired(entry.markedAt, now)
+
+/**
+ * Drops entries that reached the 7-day expiry at [now]. Call this when the queue is
+ * loaded (app start) before showing «קריאה מאוחרת» or hiding marked messages from
+ * the main feed, so an expired message is neither listed nor hidden any more.
+ * Legacy `markedAt <= 0` entries are kept (see [isReadLaterExpired]). The saved
+ * anchor is cleared when the anchored entry expires, like [removeReadLater].
+ */
+fun pruneExpiredReadLater(state: ReadLaterState, now: Long): ReadLaterState {
+    val kept = state.entries.filterNot { isReadLaterExpired(it, now) }
+    if (kept.size == state.entries.size) return state
+    val anchorGone = kept.none { it.message.id == state.anchorMessageId }
+    return state.copy(
+        entries = kept,
+        anchorMessageId = if (anchorGone) "" else state.anchorMessageId,
+        anchorOffset = if (anchorGone) 0 else state.anchorOffset,
+    )
+}
+
+/**
+ * Whole days left before the 7-day expiry, rounded up: a fresh entry has 7, an
+ * entry in its last 24 hours has 1, and an expired entry has 0. Legacy
+ * `markedAt <= 0` entries never expire, so they report the full 7; a future
+ * [markedAt] is clamped to 7 as well.
+ */
+fun readLaterRemainingDays(markedAt: Long, now: Long): Int {
+    if (markedAt <= 0L) return 7
+    val remainingMs = markedAt + READ_LATER_EXPIRY_MS - now
+    if (remainingMs <= 0L) return 0
+    val days = (remainingMs + READ_LATER_DAY_MS - 1) / READ_LATER_DAY_MS
+    return days.coerceIn(1L, 7L).toInt()
+}
+
+fun readLaterRemainingDays(entry: ReadLaterEntry, now: Long): Int =
+    readLaterRemainingDays(entry.markedAt, now)
+
+/** True on the entry's last day (the remaining-days tag is shown in red then). */
+fun isReadLaterLastDay(markedAt: Long, now: Long): Boolean =
+    readLaterRemainingDays(markedAt, now) == 1
+
+fun isReadLaterLastDay(entry: ReadLaterEntry, now: Long): Boolean =
+    isReadLaterLastDay(entry.markedAt, now)
+
+/**
+ * Remaining-days tag for «קריאה מאוחרת»: «נותרו N ימים», «נותר יום אחד» on the
+ * last day, and «נותרו 0 ימים» once expired (before [pruneExpiredReadLater] ran).
+ */
+fun readLaterRemainingLabel(markedAt: Long, now: Long): String =
+    when (val days = readLaterRemainingDays(markedAt, now)) {
+        1 -> "נותר יום אחד"
+        else -> "נותרו $days ימים"
+    }
+
+fun readLaterRemainingLabel(entry: ReadLaterEntry, now: Long): String =
+    readLaterRemainingLabel(entry.markedAt, now)
+
+/**
+ * The main bot feed without the messages marked for «קריאה מאוחרת»: marking a
+ * message hides its whole card from the feed immediately. Pure: order and the
+ * messages themselves are untouched, and messages with a blank id are never
+ * hidden. Prune expired entries first ([pruneExpiredReadLater]) so an expired
+ * entry stops hiding its message.
+ */
+fun hideReadLaterFromFeed(messages: List<ChatMessage>, state: ReadLaterState): List<ChatMessage> {
+    val markedIds = state.entries.map { it.message.id }.filter { it.isNotBlank() }.toSet()
+    if (markedIds.isEmpty()) return messages
+    return messages.filterNot { it.id.isNotBlank() && it.id in markedIds }
+}
+
 private val readLaterJson = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true

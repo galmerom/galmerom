@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,7 +42,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.galmerom.botbekalut.ui.theme.GlossaryGreen
@@ -64,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import coil.compose.AsyncImage
 import com.galmerom.botbekalut.data.CrashReporter
 import com.galmerom.botbekalut.domain.Block
@@ -163,6 +171,11 @@ fun MarkdownBlocks(
     /** Same, for a per-item feedback row without a «לאמא» article. */
     onCopyFeedbackPost: ((DigestFeedbackItem) -> Unit)? = null,
     onShareFeedbackPost: ((DigestFeedbackItem) -> Unit)? = null,
+    /**
+     * Bot color for the accent bar of an open «הרחבה» (`:::details`) box
+     * (1.1.0). Null keeps the theme primary color.
+     */
+    expansionAccentColor: Color? = null,
 ) {
     val context = LocalContext.current
     val firestore = remember { FirebaseFirestore.getInstance() }
@@ -257,7 +270,8 @@ fun MarkdownBlocks(
             },
         )
     }
-    Column(modifier) {
+    // Generous spacing between title, body, media and action rows (v2 card).
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (toc.size >= 4) {
             MessageTableOfContents(toc, headingRequesters)
         }
@@ -329,8 +343,22 @@ fun MarkdownBlocks(
             ) {
             when (block) {
                 is Block.Paragraph -> {
+                    // A trailing source link («לכתבה» / «מקור») is not shown
+                    // inline: with a following «הרחבה» it moves inside the
+                    // opened expansion, otherwise it sits subtly below the
+                    // text as «מקור הכתבה ↗» (1.1.0, approved option 1).
+                    val nextIsDetails = blocks.getOrNull(index + 1) is Block.Details
+                    val strippedSource = stripTrailingSourceLink(block.inlines)
+                    val linkOnly = isLinkOnlyParagraph(block.inlines)
+                    val singleLink = linksFromParagraph(block.inlines).singleOrNull()
                     when {
-                        isLinkOnlyParagraph(block.inlines) ->
+                        linkOnly && singleLink != null &&
+                            (isSourceLinkLabel(singleLink) || index == blocks.lastIndex) -> {
+                            if (!nextIsDetails) {
+                                SourceLinkText(singleLink.url)
+                            }
+                        }
+                        linkOnly ->
                             LinkChipsRow(linksFromParagraph(block.inlines))
                         block.inlines.singleOrNull() is Inline.ProgressInline -> {
                             val bar = block.inlines.single() as Inline.ProgressInline
@@ -347,13 +375,29 @@ fun MarkdownBlocks(
                                 CopyCodeButton(copy.text)
                             }
                         }
-                        else -> DirectedLines(
-                            block.inlines,
-                            MaterialTheme.typography.bodyLarge,
-                            linkColor,
-                            context,
-                            mutedColor = muted,
-                        )
+                        else -> Column(Modifier.fillMaxWidth()) {
+                            // A fully bold first paragraph is the card title:
+                            // bold, on its own line, slightly larger (v2).
+                            val isTitle = index == 0 && isFullyBoldTitle(
+                                strippedSource?.first ?: block.inlines,
+                            )
+                            DirectedLines(
+                                strippedSource?.first ?: block.inlines,
+                                if (isTitle) {
+                                    MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                } else {
+                                    MaterialTheme.typography.bodyLarge
+                                },
+                                linkColor,
+                                context,
+                                mutedColor = muted,
+                            )
+                            if (strippedSource != null && !nextIsDetails) {
+                                SourceLinkText(strippedSource.second)
+                            }
+                        }
                     }
                 }
                 is Block.Heading -> {
@@ -381,7 +425,7 @@ fun MarkdownBlocks(
                                     1 -> MaterialTheme.typography.headlineSmall
                                     2 -> MaterialTheme.typography.titleLarge
                                     else -> MaterialTheme.typography.titleMedium
-                                },
+                                }.copy(fontWeight = FontWeight.Bold),
                                 linkColor,
                                 context,
                                 mutedColor = muted,
@@ -421,6 +465,13 @@ fun MarkdownBlocks(
                 }
                 is Block.BulletList -> Column {
                     block.items.forEachIndexed { itemIndex, item ->
+                        // Trailing «לכתבה» source link moves below the item,
+                        // or inside the following «הרחבה» when this is the
+                        // last item before it (1.1.0).
+                        val itemSource = stripTrailingSourceLink(item.inlines)
+                        val sourceIntoDetails = itemSource != null &&
+                            itemIndex == block.items.lastIndex &&
+                            blocks.getOrNull(index + 1) is Block.Details
                         DirectedRow(blockDirection(inlineDirectionSource(item.inlines))) {
                             Row(
                                 Modifier
@@ -439,7 +490,7 @@ fun MarkdownBlocks(
                                     modifier = Modifier.padding(end = 8.dp),
                                 )
                                 InlineText(
-                                    item.inlines,
+                                    itemSource?.first ?: item.inlines,
                                     MaterialTheme.typography.bodyLarge,
                                     linkColor,
                                     context,
@@ -447,6 +498,12 @@ fun MarkdownBlocks(
                                     mutedColor = muted,
                                 )
                             }
+                        }
+                        if (itemSource != null && !sourceIntoDetails) {
+                            SourceLinkText(
+                                itemSource.second,
+                                modifier = Modifier.padding(start = (item.level * 14).dp),
+                            )
                         }
                         // Anchor at the article's last list item (its last
                         // sub-bullet), never right after its opening line.
@@ -474,6 +531,9 @@ fun MarkdownBlocks(
                         onImage = onImage,
                         onTable = onTable,
                         onSaveImage = onSaveImage,
+                        accentColor = expansionAccentColor
+                            ?: MaterialTheme.colorScheme.primary,
+                        sourceUrl = trailingSourceUrlOf(blocks.getOrNull(index - 1)),
                     )
                 }
                 is Block.Metrics -> MetricsRow(block.cells)
@@ -623,7 +683,7 @@ private fun NewsItemActionBar(
                     onClose()
                 },
             ) {
-                Text("שמור", style = MaterialTheme.typography.titleMedium)
+                Text("שמור", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
             }
             TextButton(
                 onClick = {
@@ -632,7 +692,7 @@ private fun NewsItemActionBar(
                     onClose()
                 },
             ) {
-                Text("העתק", style = MaterialTheme.typography.titleMedium)
+                Text("העתק", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
             }
             TextButton(
                 onClick = {
@@ -644,10 +704,10 @@ private fun NewsItemActionBar(
                     context.startActivity(Intent.createChooser(intent, "שיתוף"))
                 },
             ) {
-                Text("שיתוף", style = MaterialTheme.typography.titleMedium)
+                Text("שיתוף", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
             }
             TextButton(onClick = onClose) {
-                Text("ביטול", style = MaterialTheme.typography.titleMedium)
+                Text("ביטול", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -899,23 +959,201 @@ private fun AnnotatedString.Builder.appendInlines(
                 }
             }
             is Inline.Link -> {
+                // A source link that stays inline (not moved below the text
+                // or into an expansion) is still subtle grey, never a
+                // prominent colored link (1.1.0).
+                val sourceLink = isSourceLinkLabel(inline)
                 withLink(
                     LinkAnnotation.Clickable(
                         tag = inline.url,
                         styles = TextLinkStyles(
-                            style = SpanStyle(
-                                color = linkColor,
-                                textDecoration = TextDecoration.Underline,
-                            ),
+                            style = if (sourceLink) {
+                                SpanStyle(
+                                    color = if (mutedColor == Color.Unspecified) {
+                                        Color.Gray
+                                    } else {
+                                        mutedColor
+                                    },
+                                    fontSize = 0.9.em,
+                                )
+                            } else {
+                                SpanStyle(
+                                    color = linkColor,
+                                    textDecoration = TextDecoration.Underline,
+                                )
+                            },
                         ),
                         linkInteractionListener = { open(inline.url) },
                     ),
                 ) {
-                    append(BIDI_LRI)
-                    appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor)
-                    append(BIDI_PDI)
+                    if (sourceLink) {
+                        append("מקור הכתבה ↗")
+                    } else {
+                        append(BIDI_LRI)
+                        appendInlines(inline.children, linkColor, isolateEmbeddedLtr, mutedColor, context, open, onGlossary, glossaryTextColor)
+                        append(BIDI_PDI)
+                    }
                 }
             }
+        }
+    }
+}
+
+/** Labels bots use for an article source link, e.g. `[לכתבה](url)`. */
+private val sourceLinkLabels = setOf(
+    "לכתבה",
+    "מקור",
+    "למקור",
+    "מקור הכתבה",
+    "קישור לכתבה",
+    "לכתבה המלאה",
+)
+
+internal fun isSourceLinkLabel(link: Inline.Link): Boolean =
+    inlinesToPlainBadge(link.children).trim() in sourceLinkLabels
+
+/**
+ * If [inlines] end with a source link, returns the inlines without it (and
+ * without the blank text before it) plus the link URL; otherwise null.
+ */
+internal fun stripTrailingSourceLink(inlines: List<Inline>): Pair<List<Inline>, String>? {
+    var end = inlines.size
+    while (end > 0) {
+        val last = inlines[end - 1]
+        if (last is Inline.LineBreak ||
+            (last is Inline.Text && last.value.isBlank())
+        ) {
+            end--
+        } else {
+            break
+        }
+    }
+    val link = inlines.getOrNull(end - 1) as? Inline.Link ?: return null
+    if (!isSourceLinkLabel(link) || link.url.isBlank()) return null
+    var keptEnd = end - 1
+    while (keptEnd > 0) {
+        val last = inlines[keptEnd - 1]
+        if (last is Inline.Text && last.value.isBlank()) keptEnd-- else break
+    }
+    if (keptEnd == 0) return null
+    return inlines.subList(0, keptEnd) to link.url
+}
+
+/** Source URL a block hands to a following «הרחבה», if it ends with one. */
+private fun trailingSourceUrlOf(block: Block?): String? = when (block) {
+    is Block.Paragraph -> {
+        val single = linksFromParagraph(block.inlines).singleOrNull()
+        when {
+            single != null && isLinkOnlyParagraph(block.inlines) &&
+                isSourceLinkLabel(single) -> single.url
+            else -> stripTrailingSourceLink(block.inlines)?.second
+        }
+    }
+    is Block.BulletList -> block.items.lastOrNull()
+        ?.let { stripTrailingSourceLink(it.inlines)?.second }
+    else -> null
+}
+
+/** True when every meaningful inline is bold, e.g. a `**title**` paragraph. */
+private fun isFullyBoldTitle(inlines: List<Inline>): Boolean {
+    val meaningful = inlines.filter {
+        it !is Inline.LineBreak && !(it is Inline.Text && it.value.isBlank())
+    }
+    return meaningful.isNotEmpty() &&
+        meaningful.all { it is Inline.Style && it.bold }
+}
+
+/**
+ * Subtle grey source link «מקור הכתבה ↗», at the physical right (Start in
+ * RTL): inside an opened expansion at its bottom, or below the text when
+ * there is no expansion. Never a button or a colored link (1.1.0).
+ */
+@Composable
+internal fun SourceLinkText(url: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+            Text(
+                "מקור הכתבה ↗",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .clickable { openChatLink(context, url) }
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+/** Centered light-blue «⌄ הצג הרחבה» / «⌃ הסתר הרחבה» pill (v2 card). */
+@Composable
+internal fun ExpansionPill(open: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Button(
+            onClick = onClick,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFE3F0FB),
+                contentColor = Color(0xFF1565C0),
+            ),
+            shape = RoundedCornerShape(50),
+            contentPadding = PaddingValues(
+                horizontal = 22.dp,
+                vertical = 8.dp,
+            ),
+        ) {
+            Text(
+                if (open) "⌃ הסתר הרחבה" else "⌄ הצג הרחבה",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/**
+ * Open «הרחבה» content: a lightly tinted rounded box with a vertical accent
+ * bar on its right (Start in RTL) in the bot's color.
+ */
+@Composable
+internal fun ExpansionBox(
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    // Box, not a Row with IntrinsicSize: a table inside the expansion is a
+    // SubcomposeLayout, which does not support intrinsic measurements.
+    Box(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(accentColor.copy(alpha = 0.07f))
+            .drawBehind {
+                val barWidth = 4.dp.toPx()
+                val barX = if (layoutDirection == LayoutDirection.Rtl) {
+                    size.width - barWidth
+                } else {
+                    0f
+                }
+                drawRect(
+                    color = accentColor,
+                    topLeft = Offset(barX, 0f),
+                    size = Size(barWidth, size.height),
+                )
+            },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        ) {
+            content()
         }
     }
 }
@@ -930,35 +1168,61 @@ private fun DetailsSection(
     onImage: (String, String) -> Unit,
     onTable: (Block.Table) -> Unit,
     onSaveImage: ((String, String) -> Unit)?,
+    accentColor: Color,
+    sourceUrl: String? = null,
 ) {
     var open by remember(id) { mutableStateOf(false) }
     val context = LocalContext.current
+    // A plain «הרחבה» title becomes the centered v2 pill; a custom title
+    // keeps its own row. Either way the open body is the tinted box.
+    val plainExpansion = inlinesToPlainBadge(title).trim() == "הרחבה"
+    // If the body itself ends with a link-only paragraph, MarkdownBlocks
+    // already renders it as the subtle source link at the bottom of the box.
+    val bodyHasTrailingSource = remember(body.bodyMarkdown) {
+        val last = runCatching { parseMarkdown(body.bodyMarkdown) }
+            .getOrNull()?.lastOrNull() as? Block.Paragraph
+        last != null && isLinkOnlyParagraph(last.inlines) &&
+            linksFromParagraph(last.inlines).size == 1
+    }
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { open = !open }
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(if (open) "▾" else "▸", style = MaterialTheme.typography.titleMedium)
-            InlineText(
-                title,
-                MaterialTheme.typography.titleMedium,
-                linkColor,
-                context,
-                Modifier.padding(start = 6.dp),
-                mutedColor = mutedColor,
-            )
+        if (!plainExpansion) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { open = !open }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (open) "▾" else "▸", style = MaterialTheme.typography.titleMedium)
+                InlineText(
+                    title,
+                    MaterialTheme.typography.titleMedium,
+                    linkColor,
+                    context,
+                    Modifier.padding(start = 6.dp),
+                    mutedColor = mutedColor,
+                )
+            }
         }
         if (open && body.bodyMarkdown.isNotBlank()) {
-            MarkdownBlocks(
-                markdown = body.bodyMarkdown,
-                onImage = onImage,
-                onTable = onTable,
-                onSaveImage = onSaveImage,
-                modifier = Modifier.padding(start = 12.dp, top = 4.dp),
-            )
+            ExpansionBox(
+                accentColor = accentColor,
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                MarkdownBlocks(
+                    markdown = body.bodyMarkdown,
+                    onImage = onImage,
+                    onTable = onTable,
+                    onSaveImage = onSaveImage,
+                    expansionAccentColor = accentColor,
+                )
+                if (sourceUrl != null && !bodyHasTrailingSource) {
+                    SourceLinkText(sourceUrl)
+                }
+            }
+        }
+        if (plainExpansion) {
+            ExpansionPill(open = open, onClick = { open = !open })
         }
     }
 }

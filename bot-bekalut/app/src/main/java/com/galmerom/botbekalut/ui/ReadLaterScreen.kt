@@ -1,19 +1,24 @@
 package com.galmerom.botbekalut.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -25,8 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
 import com.galmerom.botbekalut.ScrollCommand
@@ -39,14 +46,21 @@ import com.galmerom.botbekalut.domain.ScrollResyncTrigger
 import com.galmerom.botbekalut.domain.nextScrollResyncNonce
 import com.galmerom.botbekalut.domain.readLaterIds
 import com.galmerom.botbekalut.domain.readLaterMessages
+import com.galmerom.botbekalut.domain.fallbackColor
+import com.galmerom.botbekalut.domain.fallbackName
+import com.galmerom.botbekalut.domain.parseHexColor
+import com.galmerom.botbekalut.domain.readLaterRemainingDays
+import com.galmerom.botbekalut.domain.readLaterRemainingLabel
 import com.galmerom.botbekalut.domain.shouldTriggerScrollResync
+import com.galmerom.botbekalut.ui.theme.rgbColor
 
 /** Pseudo bot id for the combined feed; not a real bot, never shown. */
 internal const val READ_LATER_FEED_ID = "read-later"
 
 /**
- * Combined «קריאה מאוחרת» feed: marked messages from all bots, without bot names
- * or routine headers, with the same reading/scrolling behavior as a bot feed
+ * Combined «קריאה מאוחרת» feed: marked messages from all bots, each headed
+ * by [ReadLaterEntryHeader] (bot label + remaining-days tag, 1.1.0) and
+ * without routine headers, with the same reading/scrolling behavior as a bot feed
  * (saved local anchor, post-delete scroll reset, scrollbar). Deleting here only
  * removes the read-later entry; the message stays in its bot feed. Separate from
  * the permanent «שמורים» screen.
@@ -161,7 +175,7 @@ fun ReadLaterScreen(
         if (messages.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    "אין הודעות בקריאה מאוחרת.\nסמן הודעה עם אייקון השעון בתחילתה.",
+                    "אין הודעות בקריאה מאוחרת.\nלחצו על «אחר כך» בראש הודעה כדי לשמור אותה כאן.",
                     style = MaterialTheme.typography.titleLarge,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(24.dp),
@@ -197,6 +211,7 @@ fun ReadLaterScreen(
                     fullscreenSession = key to player
                 },
                 onReadingBot = null,
+                readLaterMarkedAt = readLater.entries.associate { it.message.id to it.markedAt },
                 onRequestDeleteMessage = { message ->
                     if (shouldTriggerScrollResync(ScrollResyncTrigger.TrashTap)) {
                         scrollResyncNonce = nextScrollResyncNonce(scrollResyncNonce)
@@ -265,5 +280,71 @@ fun ReadLaterScreen(
             },
             onDismiss = { confirmClear = false },
         )
+    }
+}
+
+/**
+ * Head of one «קריאה מאוחרת» entry (1.1.0): the bot name in the bot color
+ * with a dot, and the remaining-days tag (red on the last day). Rendered
+ * above the message card by the message list; [markedAt] comes from the
+ * entry in [ReadLaterState], so no extra screen parameter is needed.
+ */
+@Composable
+fun ReadLaterEntryHeader(
+    botId: String,
+    name: String,
+    colorHex: String?,
+    markedAt: Long,
+    modifier: Modifier = Modifier,
+    now: Long = System.currentTimeMillis(),
+) {
+    val botColor = parseHexColor(colorHex)?.let { rgbColor(it) }
+        ?: rgbColor(fallbackColor(botId))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Box(
+            Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(botColor),
+        )
+        Text(
+            name.ifBlank { fallbackName(botId) },
+            style = MaterialTheme.typography.titleMedium,
+            color = botColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 8.dp),
+        )
+        // Legacy entries without a mark time show no tag.
+        val days = if (markedAt > 0L) readLaterRemainingDays(markedAt, now) else null
+        if (days != null) {
+            val lastDay = days <= 1
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (lastDay) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                contentColor = if (lastDay) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(start = 8.dp),
+            ) {
+                Text(
+                    readLaterRemainingLabel(markedAt, now),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
+        }
     }
 }

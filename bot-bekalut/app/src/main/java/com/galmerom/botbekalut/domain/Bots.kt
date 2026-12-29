@@ -39,7 +39,17 @@ data class BotButton(
     val name: String,
     val colorRgb: Int,
     val hasUnread: Boolean,
+    /** Unread messages shown as the count badge inside the button; 0 = no badge. */
+    val unreadCount: Int = 0,
 )
+
+/**
+ * How many of [messages] are unread against the bot's read [cursor]: the same
+ * definition [BotButton.hasUnread] has always used (`displayAt()` after the
+ * cursor), counted instead of boolean. A message exactly at the cursor is read.
+ */
+fun unreadCountFor(messages: List<ChatMessage>, cursor: Long): Int =
+    messages.count { it.displayAt() > cursor }
 
 fun fallbackName(botId: String): String = fallbackNames[botId] ?: botId
 
@@ -87,11 +97,13 @@ fun chatBotButtons(
     val historyMessages = fullHistoryMessages(allMessages.filter { it.botId == historyId })
     val cursor = readCursors[historyId] ?: 0L
     val color = parseHexColor(sample.botColor) ?: fallbackColor(historyId)
+    val unread = unreadCountFor(historyMessages, cursor)
     return buttons + BotButton(
         id = historyId,
         name = sample.botName.ifBlank { fallbackName(historyId) },
         colorRgb = color,
-        hasUnread = historyMessages.any { it.displayAt() > cursor },
+        hasUnread = unread > 0,
+        unreadCount = unread,
     )
 }
 
@@ -114,11 +126,13 @@ fun visibleBots(
         val latest = items.last()
         val color = items.asReversed().firstNotNullOfOrNull { parseHexColor(it.botColor) } ?: fallbackColor(id)
         val cursor = readCursors[id] ?: 0L
+        val unread = unreadCountFor(items, cursor)
         BotButton(
             id = id,
             name = latest.botName.ifBlank { fallbackName(id) },
             colorRgb = color,
-            hasUnread = items.any { it.displayAt() > cursor },
+            hasUnread = unread > 0,
+            unreadCount = unread,
         )
     }
 }

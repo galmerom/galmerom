@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -28,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +60,7 @@ fun MessageTableOfContents(
                         scope.launch { requester.bringIntoView() }
                     }
                 },
-                label = { Text(text, maxLines = 1) },
+                label = { Text(text, maxLines = 1, softWrap = false) },
             )
         }
     }
@@ -88,6 +86,7 @@ fun LinkChipsRow(
                             if (it is com.galmerom.botbekalut.domain.Inline.Text) it.value else ""
                         },
                         maxLines = 1,
+                        softWrap = false,
                     )
                 },
             )
@@ -243,18 +242,32 @@ fun ImageCarouselRow(
 ) {
     if (images.isEmpty()) return
     val pagerState = rememberPagerState(pageCount = { images.size })
-    Column(modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth()) {
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
             val (alt, url) = images[page]
             ChatImage(url = url, alt = alt, onClick = { onImage(alt, url) }, onSave = onSaveImage?.let { { it(url, alt) } })
         }
         if (images.size > 1) {
-            Text(
-                "${pagerState.currentPage + 1}/${images.size}",
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp),
-                style = MaterialTheme.typography.labelSmall,
-                textAlign = TextAlign.Center,
-            )
+            // Readable counter pill on top of the image (1.1.0): dark
+            // translucent background, white bold text, one line.
+            Surface(
+                color = Color.Black.copy(alpha = 0.65f),
+                contentColor = Color.White,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 22.dp, start = 12.dp),
+            ) {
+                Text(
+                    "${pagerState.currentPage + 1}/${images.size}",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }

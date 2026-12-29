@@ -75,6 +75,8 @@ fun MarkdownTable(
     modifier: Modifier = Modifier,
     maxFirstColumn: Dp = 260.dp,
     maxOtherColumn: Dp = 320.dp,
+    /** Scroll hint under a too-wide table; off in the fullscreen view. */
+    showScrollHint: Boolean = true,
 ) {
     val scroll = rememberScrollState()
     val style = MaterialTheme.typography.bodyMedium.copy(
@@ -109,23 +111,41 @@ fun MarkdownTable(
     }
     val layout = if (remember(table) { tableIsRtl(table.rows) }) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalLayoutDirection provides layout) {
-        Column(
-            modifier
-                .fillMaxWidth()
-                .padding(vertical = 6.dp)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                .clickable(onClick = onOpen),
-        ) {
-            table.rows.forEachIndexed { index, row ->
-                MeasuredTableRow(
-                    row = row,
-                    header = index == 0,
-                    zebra = index % 2 == 1,
-                    widths = widths,
-                    numericColumns = numericColumns,
-                    scroll = scroll,
-                    style = style,
-                )
+        BoxWithConstraints(modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            // Wider than the screen: the sticky first column stays and the
+            // rest scrolls, with the next column peeking in from the edge.
+            val scrollable = widths.fold(0f) { sum, width -> sum + width.value } >
+                maxWidth.value + 1f
+            Column(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        .clickable(onClick = onOpen),
+                ) {
+                    table.rows.forEachIndexed { index, row ->
+                        MeasuredTableRow(
+                            row = row,
+                            header = index == 0,
+                            zebra = index % 2 == 1,
+                            widths = widths,
+                            numericColumns = numericColumns,
+                            scroll = scroll,
+                            style = style,
+                        )
+                    }
+                }
+                if (scrollable && showScrollHint) {
+                    Text(
+                        "↔ להחלקה הצידה · לחיצה פותחת במסך מלא",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }
@@ -366,7 +386,13 @@ fun FullscreenTable(table: Block.Table, onDismiss: () -> Unit) {
                         .width(maxWidth)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    MarkdownTable(table = table, onOpen = {}, maxFirstColumn = 360.dp, maxOtherColumn = 480.dp)
+                    MarkdownTable(
+                        table = table,
+                        onOpen = {},
+                        maxFirstColumn = 360.dp,
+                        maxOtherColumn = 480.dp,
+                        showScrollHint = false,
+                    )
                 }
             }
         }

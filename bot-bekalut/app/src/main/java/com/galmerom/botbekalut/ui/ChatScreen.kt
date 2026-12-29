@@ -9,15 +9,17 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,14 +32,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -53,15 +55,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -80,14 +85,15 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.media3.exoplayer.ExoPlayer
 import com.galmerom.botbekalut.data.CrashReporter
 import com.galmerom.botbekalut.ScrollCommand
@@ -138,6 +144,9 @@ import com.galmerom.botbekalut.domain.isReleased
 import com.galmerom.botbekalut.domain.splitByVideoMarkers
 import com.galmerom.botbekalut.domain.stripVideoMarkers
 import com.galmerom.botbekalut.domain.chatBotButtons
+import com.galmerom.botbekalut.domain.fallbackColor
+import com.galmerom.botbekalut.domain.parseHexColor
+import com.galmerom.botbekalut.domain.youtubeVideoId
 import com.galmerom.botbekalut.domain.messagesForBotFeed
 import com.galmerom.botbekalut.domain.visibleMessages
 import com.galmerom.botbekalut.domain.formatBroadcastStamp
@@ -150,6 +159,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+
+/** Feed background behind the white message cards (1.1.0). */
+private val FeedBackground = Color(0xFFF4F6F9)
 
 private fun botIdAtTop(rows: List<ChatRow>, index: Int, fallback: String): String {
     if (rows.isEmpty()) return fallback
@@ -210,7 +222,35 @@ fun ChatPane(
     scrollResyncNonce: Long = 0L,
     onScrollResync: (ScrollResyncTrigger) -> Unit = {},
     onOpenSearch: () -> Unit = {},
+    /**
+     * Pull one bot's messages from the database («משוך הודעות» on an empty
+     * feed). Null falls back to [onPullAllFromDatabase].
+     */
+    onPullBotMessages: ((String) -> Unit)? = null,
+    /**
+     * Undo callbacks for the delete / «נקה» snackbar (1.1.0). While null no
+     * undo snackbar is shown; the ViewModel wiring owns the restore.
+     */
+    onUndoDeleteMessage: ((String) -> Unit)? = null,
+    onUndoClear: ((String) -> Unit)? = null,
 ) {
+    val undoSnackbar = remember { SnackbarHostState() }
+    val undoScope = rememberCoroutineScope()
+    fun showUndoSnackbar(message: String, onUndo: () -> Unit) {
+        undoScope.launch {
+            val dismissJob = launch {
+                delay(3_000)
+                undoSnackbar.currentSnackbarData?.dismiss()
+            }
+            val result = undoSnackbar.showSnackbar(
+                message = message,
+                actionLabel = "ביטול",
+                duration = SnackbarDuration.Short,
+            )
+            dismissJob.cancel()
+            if (result == SnackbarResult.ActionPerformed) onUndo()
+        }
+    }
     val shownMessages = remember(
         state.messages,
         state.settings.clearedBefore,
@@ -248,7 +288,7 @@ fun ChatPane(
         }
     }
     if (bots.isEmpty()) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().background(FeedBackground)) {
             BotTopBar(
                 bots = emptyList(),
                 activeId = null,
@@ -285,12 +325,28 @@ fun ChatPane(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        "אין הודעות ב-24 השעות האחרונות",
-                        style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center,
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(24.dp),
-                    )
+                    ) {
+                        Text(
+                            "אין הודעות ב-24 השעות האחרונות",
+                            style = MaterialTheme.typography.titleLarge,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            onClick = onPullAllFromDatabase,
+                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                        ) {
+                            Text(
+                                "משוך הודעות",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -333,9 +389,11 @@ fun ChatPane(
         val bot = activeId ?: return@LaunchedEffect
         pullReveal = bot to state.settings.pulledBefore
     }
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
+            .background(FeedBackground)
             .then(
                 if (newsItemSelection != null) {
                     Modifier.pointerInput(newsItemSelection) {
@@ -379,20 +437,31 @@ fun ChatPane(
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (databaseHistoryBotId == activeId) {
-                    TextButton(onClick = onExitDatabaseHistory) {
+                if (databaseHistoryBotId != activeId) {
+                    // In full-history mode the orange banner below carries
+                    // the «חזרה לאחרונות» button instead of this row.
+                    TextButton(
+                        onClick = {
+                            onClear(activeId)
+                            onUndoClear?.let { undo ->
+                                showUndoSnackbar("ההודעות נוקו") { undo(activeId) }
+                            }
+                        },
+                    ) {
                         Text(
-                            "חזרה להודעות האחרונות",
+                            "נקה",
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
-                } else {
-                    TextButton(onClick = { onClear(activeId) }) {
-                        Text("נקה", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                    }
                     TextButton(onClick = onPullAllFromDatabase) {
-                        Text("משוך הכל", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        Text(
+                            "משוך הכל",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -404,6 +473,51 @@ fun ChatPane(
                 // Search lives in this row, not the top bar, so the bot chips
                 // keep their room at the large font sizes.
                 SearchIconButton(onOpenSearch)
+            }
+        }
+        if (databaseHistoryBotId != null && databaseHistoryBotId == activeId) {
+            val historyBotName = bots.firstOrNull { it.id == databaseHistoryBotId }?.name
+                ?: databaseHistoryBotId
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFFFFF3E0))
+                    .border(1.dp, Color(0xFFFFB74D), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.History,
+                    contentDescription = null,
+                    tint = Color(0xFFE65100),
+                    modifier = Modifier.size(28.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "כל ההודעות של $historyBotName",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFBF360C),
+                    )
+                    Text(
+                        "כולל הודעות ישנות מ־24 השעות האחרונות",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF6D4C41),
+                    )
+                }
+                TextButton(onClick = onExitDatabaseHistory) {
+                    Text(
+                        "חזרה לאחרונות",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFE65100),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
         PullToRefreshBox(
@@ -428,17 +542,65 @@ fun ChatPane(
                     state.settings,
                     databaseHistoryBotId,
                     databaseHistorySessionDeletedIds,
+                    readLaterIds,
                 ) {
-                    messagesForBotFeed(
+                    val feed = messagesForBotFeed(
                         botId = bot.id,
                         allMessages = state.messages,
                         settings = state.settings,
                         databaseHistoryBotId = databaseHistoryBotId,
                         sessionDeletedIds = databaseHistorySessionDeletedIds,
                     )
+                    // «אחר כך» hides the whole card from the main feed at
+                    // once, so the next card takes its place. Full history
+                    // still shows it, and the bot buttons / unread counts
+                    // (built from shownMessages above) are untouched.
+                    if (databaseHistoryBotId == bot.id) {
+                        feed
+                    } else {
+                        feed.filterNot { it.id in readLaterIds }
+                    }
                 }
                 val pageIsSettled = pagerState.settledPage == page
-                BotMessageList(
+                if (pageMessages.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (databaseHistoryLoading && databaseHistoryBotId == bot.id) {
+                            CircularProgressIndicator()
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(24.dp),
+                            ) {
+                                Text(
+                                    "אין הודעות ב-24 השעות האחרונות",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    textAlign = TextAlign.Center,
+                                )
+                                if (databaseHistoryBotId != bot.id) {
+                                    Spacer(Modifier.height(16.dp))
+                                    Button(
+                                        onClick = {
+                                            val pull = onPullBotMessages
+                                            if (pull != null) pull(bot.id)
+                                            else onPullAllFromDatabase()
+                                        },
+                                        contentPadding = PaddingValues(
+                                            horizontal = 28.dp,
+                                            vertical = 14.dp,
+                                        ),
+                                    ) {
+                                        Text(
+                                            "משוך הודעות",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else BotMessageList(
                     botId = bot.id,
                     messages = pageMessages,
                     listState = listStates.getOrPut(bot.id) { LazyListState() },
@@ -495,6 +657,18 @@ fun ChatPane(
             }
         }
     }
+    SnackbarHost(
+        hostState = undoSnackbar,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(horizontal = 16.dp, vertical = 72.dp),
+    ) { data ->
+        Snackbar(
+            snackbarData = data,
+            shape = RoundedCornerShape(12.dp),
+        )
+    }
+    }
     fullscreenSession?.let { (key, player) ->
         FullscreenVideo(
             player = player,
@@ -526,6 +700,9 @@ fun ChatPane(
                     nonce = System.nanoTime(),
                 )
                 onDeleteMessage(message.id)
+                onUndoDeleteMessage?.let { undo ->
+                    showUndoSnackbar("ההודעה נמחקה") { undo(message.id) }
+                }
                 pendingDelete = null
             },
             onDismiss = { pendingDelete = null },
@@ -682,34 +859,40 @@ private fun BotChip(
         selected -> BorderStroke(2.dp, Color.White)
         else -> null
     }
-    Box(modifier) {
-        Button(
-            onClick = onClick,
-            colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
-            contentPadding = PaddingValues(horizontal = (16 * scale).dp, vertical = (8 * scale).dp),
-            shape = CircleShape,
-            border = border,
-        ) {
-            Text(
-                bot.name,
-                fontWeight = FontWeight.Medium,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = MaterialTheme.typography.titleMedium.fontSize * scale,
-                ),
-            )
-        }
-        if (bot.hasUnread) {
-            Box(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .offset(x = 2.dp, y = 2.dp)
-                    .size(12.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(2.dp)
-                    .clip(CircleShape)
-                    .background(Color.White),
-            )
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
+        contentPadding = PaddingValues(horizontal = (16 * scale).dp, vertical = (8 * scale).dp),
+        shape = CircleShape,
+        border = border,
+        modifier = modifier,
+    ) {
+        Text(
+            bot.name,
+            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = MaterialTheme.typography.titleMedium.fontSize * scale,
+            ),
+            maxLines = 1,
+            softWrap = false,
+        )
+        // Unread count inside the button, e.g. «אילן ③»; no badge at 0.
+        if (bot.unreadCount > 0) {
+            Spacer(Modifier.width(6.dp))
+            Surface(
+                color = Color.White,
+                contentColor = color,
+                shape = CircleShape,
+            ) {
+                Text(
+                    bot.unreadCount.toString(),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }
@@ -751,6 +934,8 @@ internal fun BotMessageList(
     momPickStatuses: Map<String, String> = emptyMap(),
     onToggleMomPick: (ChatMessage, MomArticle) -> Unit = { _, _ -> },
     scrollResyncNonce: Long = 0L,
+    /** «קריאה מאוחרת» markedAt by message id; header shown above those cards (B2). */
+    readLaterMarkedAt: Map<String, Long> = emptyMap(),
 ) {
     val rows = remember(messages, showRoutineHeaders) {
         buildChatRows(messages, includeRoutineHeaders = showRoutineHeaders)
@@ -764,7 +949,7 @@ internal fun BotMessageList(
     var appliedNonce by remember(botId) { mutableLongStateOf(0L) }
     var saveEnabled by remember(botId) { mutableStateOf(false) }
     var highlightId by remember(botId) { mutableStateOf<String?>(null) }
-    var zoom by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var zoom by remember { mutableStateOf<Triple<ChatMessage, String, String>?>(null) }
     var table by remember { mutableStateOf<Block.Table?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(highlightId) {
@@ -875,35 +1060,61 @@ internal fun BotMessageList(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 88.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
         ) {
-            rows.forEach { row ->
+            rows.forEachIndexed { rowIndex, row ->
                 when (row) {
                     is ChatRow.Day -> item(key = "day-${row.key}") {
-                        Text(
-                            row.label,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
+                        // Centered light grey pill, e.g. «היום · 28.12».
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Surface(
+                                color = Color(0xFFE8ECF1),
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                shape = CircleShape,
+                            ) {
+                                Text(
+                                    row.label,
+                                    modifier = Modifier.padding(
+                                        horizontal = 14.dp,
+                                        vertical = 4.dp,
+                                    ),
+                                    textAlign = TextAlign.Center,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
                     is ChatRow.Routine -> stickyHeader(key = row.key) {
                         Text(
                             row.title,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface)
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .background(FeedBackground)
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
                     is ChatRow.Message -> item(key = row.message.id) {
+                      Column {
+                        readLaterMarkedAt[row.message.id]?.let { markedAt ->
+                            ReadLaterEntryHeader(
+                                botId = row.message.botId,
+                                name = row.message.botName,
+                                colorHex = row.message.botColor,
+                                markedAt = markedAt,
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            )
+                        }
                         MessageBubble(
                             message = row.message,
                             highlight = highlightId == row.message.id,
-                            onImage = { alt, url -> zoom = alt to url },
+                            onImage = { alt, url -> zoom = Triple(row.message, alt, url) },
                             onTable = { table = it },
                             onSaveSnippet = { text -> onSaveSnippet(row.message, text) },
                             playingVideo = playingVideo,
@@ -935,6 +1146,7 @@ internal fun BotMessageList(
                                 onToggleMomPick(row.message, article)
                             },
                         )
+                      }
                     }
                 }
             }
@@ -951,8 +1163,13 @@ internal fun BotMessageList(
             }
         }
     }
-    zoom?.let { (alt, url) ->
-        ZoomableImageDialog(url = url, alt = alt, onDismiss = { zoom = null })
+    zoom?.let { (message, alt, url) ->
+        ZoomableImageDialog(
+            url = url,
+            alt = alt,
+            onDismiss = { zoom = null },
+            onSave = { onSaveImage(message, url, alt) },
+        )
     }
     table?.let { FullscreenTable(table = it, onDismiss = { table = null }) }
 }
@@ -988,8 +1205,11 @@ private fun MessageBubble(
     onToggleMomPick: (MomArticle) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val botColor = remember(message.botColor, message.botId) {
+        rgbColor(parseHexColor(message.botColor) ?: fallbackColor(message.botId))
+    }
     val background by animateColorAsState(
-        if (highlight) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+        if (highlight) Color(0xFFDCEBFA) else Color.White,
         animationSpec = tween(400),
         label = "highlight",
     )
@@ -1099,7 +1319,11 @@ private fun MessageBubble(
     Column(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .shadow(1.dp, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(background)
+            .border(1.dp, Color(0xFFE3E8EF), RoundedCornerShape(16.dp))
             .then(
                 // While an item in another message is selected, a tap anywhere
                 // on this message clears that selection. Intercepted on the
@@ -1115,72 +1339,126 @@ private fun MessageBubble(
                 },
             ),
     ) {
-        HorizontalDivider(
-            thickness = 4.dp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-        )
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // Top row: the time alone on the right; on the left the small
+        // «אחר כך» pill next to the bookmark. FlowRow so a huge font wraps
+        // the whole left group instead of clipping a label.
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            IconButton(
-                onClick = onToggleReadLater,
-                modifier = Modifier
-                    .size(48.dp)
-                    .then(
-                        if (readLaterMarked) {
-                            Modifier
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                        } else {
-                            Modifier
-                        },
-                    ),
-            ) {
-                Icon(
-                    imageVector = if (readLaterMarked) {
-                        Icons.Filled.Schedule
-                    } else {
-                        Icons.Outlined.Schedule
-                    },
-                    contentDescription = if (readLaterMarked) {
-                        "הסר מקריאה מאוחרת"
-                    } else {
-                        "קריאה מאוחרת"
-                    },
-                    tint = if (readLaterMarked) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(26.dp),
-                )
-            }
             Text(
                 formatBroadcastStamp(message.displayAt()),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(vertical = 10.dp),
             )
-            val count = message.partCount
-            val index = message.partIndex
-            if (count != null && count > 1 && index != null) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "חלק $index/$count",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    color = if (readLaterMarked) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color(0xFFEEF2F7)
+                    },
+                    contentColor = if (readLaterMarked) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, Color(0xFFDCE3EC)),
+                    modifier = Modifier
+                        .semantics {
+                            contentDescription = if (readLaterMarked) {
+                                "הסר מקריאה מאוחרת"
+                            } else {
+                                "קריאה מאוחרת"
+                            }
+                        }
+                        .clickable(onClick = onToggleReadLater),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (readLaterMarked) {
+                                Icons.Filled.Schedule
+                            } else {
+                                Icons.Outlined.Schedule
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            if (readLaterMarked) "✓ אחר כך" else "אחר כך",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onBookmark,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = if (bookmarked) {
+                            Icons.Filled.Bookmark
+                        } else {
+                            Icons.Outlined.BookmarkBorder
+                        },
+                        contentDescription = if (bookmarked) "שמור בשמורים" else "שמור לשמורים",
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
-            IconButton(
-                onClick = onBookmark,
-                modifier = Modifier.size(40.dp),
+        }
+        val partCount = message.partCount
+        val partIndex = message.partIndex
+        if (partCount != null && partCount > 1 && partIndex != null) {
+            // «חלק 1 מתוך 3» pill with progress dots.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 6.dp),
             ) {
-                Icon(
-                    imageVector = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    contentDescription = if (bookmarked) "שמור בשמורים" else "שמור לשמורים",
-                )
+                Surface(
+                    color = Color(0xFFE8EEF5),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = CircleShape,
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "חלק $partIndex מתוך $partCount",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            repeat(partCount) { dot ->
+                                Box(
+                                    Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (dot == partIndex - 1) {
+                                                botColor
+                                            } else {
+                                                Color(0xFFC4CFDB)
+                                            },
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
         message.weather?.let { weather ->
@@ -1250,6 +1528,7 @@ private fun MessageBubble(
                                 onShareFeedbackPost = { item ->
                                     copyFeedbackPost(item, share = true)
                                 },
+                                expansionAccentColor = botColor,
                             )
                         }
                         is VideoSegment.Video -> {
@@ -1275,7 +1554,9 @@ private fun MessageBubble(
                             } else {
                                 // The poster is shown as a separate image only when it was
                                 // not used as the preview thumbnail inside the video card.
-                                if (poster != null && poster.url.isNotBlank() && clip.thumbUrl.isNotBlank() && poster.url != clip.thumbUrl) {
+                                if (poster != null && poster.url.isNotBlank() && clip.thumbUrl.isNotBlank() && poster.url != clip.thumbUrl &&
+                                    youtubeVideoId(clip.pageUrl.ifBlank { clip.url }) == null
+                                ) {
                                     ChatImage(
                                         url = poster.url,
                                         alt = poster.alt,
@@ -1345,65 +1626,65 @@ private fun MessageBubble(
             )
         }
         if (extendedBody != null) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                IconButton(onClick = { extendedOpen = !extendedOpen }) {
-                    Icon(
-                        if (extendedOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                        contentDescription = if (extendedOpen) "כווץ" else "הרחב",
+            if (extendedOpen) {
+                ExpansionBox(
+                    accentColor = botColor,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
+                ) {
+                    MarkdownBlocks(
+                        markdown = extendedBody,
+                        onImage = onImage,
+                        onTable = onTable,
+                        onSaveImage = { url, alt -> onSaveImage(url, alt) },
+                        onSaveSnippet = onSaveSnippet,
+                        messageId = message.id,
+                        selectedItemStart = selectedItemStart,
+                        selectionActive = selectionActive,
+                        onSelectItem = onSelectItem,
+                        onClearItemSelection = onClearItemSelection,
+                        itemFeedbackEnabled = markdownFeedbackLayoutSafe(extendedBody),
+                        feedbackRatings = feedbackRatings,
+                        onRateItem = onRateFeedback,
+                        onCopyFeedbackPost = { item ->
+                            copyOrSharePost(
+                                context,
+                                postCopyPlan(
+                                    postCopyFeedbackText(
+                                        message.copy(content = extendedBody),
+                                        item,
+                                    ),
+                                    emptyList(),
+                                ),
+                                copyScope,
+                                share = false,
+                            )
+                        },
+                        onShareFeedbackPost = { item ->
+                            copyOrSharePost(
+                                context,
+                                postCopyPlan(
+                                    postCopyFeedbackText(
+                                        message.copy(content = extendedBody),
+                                        item,
+                                    ),
+                                    emptyList(),
+                                ),
+                                copyScope,
+                                share = true,
+                            )
+                        },
+                        expansionAccentColor = botColor,
                     )
                 }
             }
-            if (extendedOpen) {
-                MarkdownBlocks(
-                    markdown = extendedBody,
-                    onImage = onImage,
-                    onTable = onTable,
-                    onSaveImage = { url, alt -> onSaveImage(url, alt) },
-                    onSaveSnippet = onSaveSnippet,
-                    messageId = message.id,
-                    selectedItemStart = selectedItemStart,
-                    selectionActive = selectionActive,
-                    onSelectItem = onSelectItem,
-                    onClearItemSelection = onClearItemSelection,
-                    itemFeedbackEnabled = markdownFeedbackLayoutSafe(extendedBody),
-                    feedbackRatings = feedbackRatings,
-                    onRateItem = onRateFeedback,
-                    onCopyFeedbackPost = { item ->
-                        copyOrSharePost(
-                            context,
-                            postCopyPlan(
-                                postCopyFeedbackText(
-                                    message.copy(content = extendedBody),
-                                    item,
-                                ),
-                                emptyList(),
-                            ),
-                            copyScope,
-                            share = false,
-                        )
-                    },
-                    onShareFeedbackPost = { item ->
-                        copyOrSharePost(
-                            context,
-                            postCopyPlan(
-                                postCopyFeedbackText(
-                                    message.copy(content = extendedBody),
-                                    item,
-                                ),
-                                emptyList(),
-                            ),
-                            copyScope,
-                            share = true,
-                        )
-                    },
-                )
-            }
+            ExpansionPill(open = extendedOpen, onClick = { extendedOpen = !extendedOpen })
         }
         if (onRequestDelete != null || (!perItemFeedback && !momBulletDigest)) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp)
+                    .padding(top = 4.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // «העתק פוסט» at the physical right end of the 👍👎 row: in

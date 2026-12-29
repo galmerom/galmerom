@@ -20,7 +20,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
@@ -119,6 +121,17 @@ private fun ReadyPane(
     }
     LaunchedEffect(Unit) {
         viewModel.toasts.collect { snackbar.showSnackbar(it) }
+    }
+    LaunchedEffect(Unit) {
+        // Undo snackbar after delete / «נקה» (1.1.0), auto-dismisses.
+        viewModel.undoEvents.collect { event ->
+            val result = snackbar.showSnackbar(
+                message = event.message,
+                actionLabel = "ביטול",
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) viewModel.performUndo()
+        }
     }
     BackHandler(enabled = showPages || showSaved || showReadLater || showSearch) {
         if (showSearch) {

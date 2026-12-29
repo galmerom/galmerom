@@ -89,22 +89,46 @@ fun buildSearchDocuments(
 }
 
 /**
+ * Every match of [query] inside [text], as inclusive ranges for highlighting,
+ * left to right and non-overlapping («aa» in «aaa» matches once, at 0..1).
+ * Case-insensitive, like the search itself; the query is trimmed first, so a
+ * blank query (or empty text) matches nothing.
+ */
+fun searchHighlightRanges(text: String, query: String): List<IntRange> {
+    val needle = query.trim()
+    if (needle.isEmpty() || text.isEmpty()) return emptyList()
+    val ranges = mutableListOf<IntRange>()
+    var from = 0
+    while (from <= text.length - needle.length) {
+        val index = text.indexOf(needle, startIndex = from, ignoreCase = true)
+        if (index < 0) break
+        ranges += index until index + needle.length
+        from = index + needle.length
+    }
+    return ranges
+}
+
+/**
  * Case-insensitive substring search. Blank queries match nothing. Results
- * are newest first, optionally restricted to one [sourceFilter], capped at
- * [limit]. The snippet is taken from the first field (body before labels)
- * that contains the query, with the match position kept for highlighting.
+ * are newest first, optionally restricted to one [sourceFilter] and/or one
+ * bot ([botIdFilter]; null or blank means every bot), capped at [limit].
+ * The snippet is taken from the first field (body before labels) that
+ * contains the query, with the match position kept for highlighting.
  */
 fun searchDocuments(
     documents: List<SearchDocument>,
     query: String,
     sourceFilter: SearchSource? = null,
+    botIdFilter: String? = null,
     limit: Int = SEARCH_RESULT_LIMIT,
 ): List<SearchHit> {
     val needle = query.trim()
     if (needle.isEmpty() || limit <= 0) return emptyList()
+    val botFilter = botIdFilter?.trim()?.takeIf { it.isNotEmpty() }
     val hits = mutableListOf<SearchHit>()
     for (document in documents) {
         if (sourceFilter != null && document.source != sourceFilter) continue
+        if (botFilter != null && document.botId != botFilter) continue
         var hit: SearchHit? = null
         for (field in document.fields) {
             val index = field.indexOf(needle, ignoreCase = true)
@@ -144,11 +168,13 @@ fun searchAll(
     readLater: ReadLaterState,
     locallyDeletedIds: Set<String> = emptySet(),
     sourceFilter: SearchSource? = null,
+    botIdFilter: String? = null,
     limit: Int = SEARCH_RESULT_LIMIT,
 ): List<SearchHit> = searchDocuments(
     documents = buildSearchDocuments(feedMessages, saved, readLater, locallyDeletedIds),
     query = query,
     sourceFilter = sourceFilter,
+    botIdFilter = botIdFilter,
     limit = limit,
 )
 

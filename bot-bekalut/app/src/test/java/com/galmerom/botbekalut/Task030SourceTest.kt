@@ -61,10 +61,10 @@ class Task030SourceTest {
     }
 
     @Test
-    fun readLaterFeedHidesBotAndRoutineNamesAndDrawerEntryExists() {
+    fun readLaterFeedShowsBotLabelAndRemainingDaysAndDrawerEntryExists() {
         val screen = mainSource("com/galmerom/botbekalut/ui/ReadLaterScreen.kt")
         assertTrue(screen.contains("showRoutineHeaders = false"))
-        assertFalse(screen.contains("botName"))
+        assertTrue(screen.contains("readLaterMarkedAt"))
         val drawer = mainSource("com/galmerom/botbekalut/ui/DrawerSheet.kt")
         assertTrue(drawer.contains("קריאה מאוחרת"))
         val chat = mainSource("com/galmerom/botbekalut/ui/ChatScreen.kt")

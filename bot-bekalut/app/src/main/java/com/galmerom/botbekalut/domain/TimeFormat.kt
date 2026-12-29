@@ -18,6 +18,28 @@ fun formatDay(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String 
 fun localDayKey(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate().toString()
 
+private val dayMonthFormatter = DateTimeFormatter.ofPattern("dd.MM", hebrew)
+
+/**
+ * Day-divider pill text: «היום · 28.12» for today (same local date as [now] in
+ * [zone]); for any other day the existing [formatDay] label, then « · », then
+ * the date as `dd.MM` (for example «יום ראשון, 27 בדצמבר · 27.12»).
+ */
+fun dayDividerLabel(
+    epochMillis: Long,
+    now: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val moment = Instant.ofEpochMilli(epochMillis).atZone(zone)
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val date = moment.format(dayMonthFormatter)
+    return if (moment.toLocalDate() == today) {
+        "היום · $date"
+    } else {
+        "${formatDay(epochMillis, zone)} · $date"
+    }
+}
+
 private val israelZone: ZoneId = ZoneId.of("Asia/Jerusalem")
 private val shortDateFormatter = DateTimeFormatter.ofPattern("d.M", hebrew)
 

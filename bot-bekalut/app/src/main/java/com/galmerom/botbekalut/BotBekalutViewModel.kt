@@ -27,6 +27,7 @@ import com.galmerom.botbekalut.domain.ownerKeyForEmail
 import com.galmerom.botbekalut.domain.AppSettings
 import com.galmerom.botbekalut.domain.ReadLaterState
 import com.galmerom.botbekalut.domain.clearReadLater
+import com.galmerom.botbekalut.domain.pruneExpiredReadLater
 import com.galmerom.botbekalut.domain.removeReadLater
 import com.galmerom.botbekalut.domain.toggleReadLater
 import com.galmerom.botbekalut.domain.withReadLaterAnchor
@@ -158,6 +159,24 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toasts = _toasts.asSharedFlow()
 
+    /** One-shot undo offers (delete / «נקה», 1.1.0): message + «ביטול» action. */
+    data class UndoEvent(val message: String, val nonce: Long)
+
+    private val _undoEvents = MutableSharedFlow<UndoEvent>(extraBufferCapacity = 4)
+    val undoEvents = _undoEvents.asSharedFlow()
+    private var pendingUndo: (() -> Unit)? = null
+
+    fun performUndo() {
+        val undo = pendingUndo ?: return
+        pendingUndo = null
+        undo()
+    }
+
+    private fun offerUndo(message: String, undo: () -> Unit) {
+        pendingUndo = undo
+        viewModelScope.launch { _undoEvents.emit(UndoEvent(message, System.nanoTime())) }
+    }
+
     private val _scroll = MutableStateFlow<ScrollCommand?>(null)
     val scroll: StateFlow<ScrollCommand?> = _scroll.asStateFlow()
 
@@ -201,7 +220,13 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             readLaterStore.state.collect { readLater ->
-                _state.update { it.copy(readLater = readLater) }
+                // 7-day expiry (1.1.0): expired entries leave «קריאה מאוחרת» on
+                // load and no longer hide their message from the main feed.
+                val pruned = pruneExpiredReadLater(readLater, System.currentTimeMillis())
+                _state.update { it.copy(readLater = pruned) }
+                if (pruned != readLater) {
+                    updateReadLater { pruneExpiredReadLater(it, System.currentTimeMillis()) }
+                }
             }
         }
         viewModelScope.launch {
@@ -554,6 +579,8 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearFeed(botId: String) {
+        val previousCleared = _state.value.settings.clearedBefore[botId]
+        val previousCursor = _state.value.settings.readCursors[botId]
         val now = System.currentTimeMillis()
         val latest = releasedClearCursor(
             _state.value.messages,
@@ -569,6 +596,22 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
         NotificationCenter.clearBot(getApplication(), botId)
         reconcileNotificationsForUnread()
+        offerUndo("ההודעות נוקו — ביטול") {
+            updateSettings { settings ->
+                settings.copy(
+                    clearedBefore = if (previousCleared == null) {
+                        settings.clearedBefore - botId
+                    } else {
+                        settings.clearedBefore + (botId to previousCleared)
+                    },
+                    readCursors = if (previousCursor == null) {
+                        settings.readCursors - botId
+                    } else {
+                        settings.readCursors + (botId to previousCursor)
+                    },
+                )
+            }
+        }
     }
 
     fun setTheme(themeId: String) = updateSettings { it.copy(themeId = themeId) }
@@ -619,6 +662,13 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         val messagesBefore = if (botId.isNotBlank()) messagesFor(botId) else emptyList()
         val anchorMessageId = targetMessageIdAfterDelete(messagesBefore, messageId)
         val inDatabaseHistory = _state.value.databaseHistoryBotId == botId
+        val previousAnchor = if (botId.isNotBlank()) {
+            _state.value.settings.scrollAnchors[botId]
+        } else {
+            null
+        }
+        val removedReadLaterEntry = _state.value.readLater.entries
+            .firstOrNull { it.message.id == messageId }
         updateSettings { settings ->
             var next = settings.copy(locallyDeletedMessageIds = settings.locallyDeletedMessageIds + messageId)
             if (anchorMessageId != null && botId.isNotBlank()) {
@@ -643,6 +693,37 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(newsItemSelection = null) }
         }
         reconcileNotificationsForUnread()
+        offerUndo("ההודעה נמחקה — ביטול") {
+            updateSettings { settings ->
+                var next = settings.copy(
+                    locallyDeletedMessageIds = settings.locallyDeletedMessageIds - messageId,
+                )
+                if (botId.isNotBlank()) {
+                    next = next.copy(
+                        scrollAnchors = if (previousAnchor == null) {
+                            next.scrollAnchors - botId
+                        } else {
+                            next.scrollAnchors + (botId to previousAnchor)
+                        },
+                    )
+                }
+                next
+            }
+            if (inDatabaseHistory) {
+                _state.update {
+                    it.copy(databaseHistorySessionDeletedIds = it.databaseHistorySessionDeletedIds - messageId)
+                }
+            }
+            if (removedReadLaterEntry != null) {
+                updateReadLater { current ->
+                    if (current.entries.any { it.message.id == messageId }) {
+                        current
+                    } else {
+                        current.copy(entries = current.entries + removedReadLaterEntry)
+                    }
+                }
+            }
+        }
     }
 
     fun selectNewsItem(messageId: String, startBlockIndex: Int) {

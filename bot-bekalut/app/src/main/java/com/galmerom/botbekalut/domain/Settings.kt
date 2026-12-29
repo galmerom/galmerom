@@ -43,6 +43,28 @@ data class AppSettings(
     )
 }
 
+/**
+ * The «התראות» switch for one bot: checked means notifications are **on**, the
+ * inverse of the stored [AppSettings.mutedBotIds]. Stored data and notification
+ * behavior are unchanged; only the switch wording/mapping is new.
+ */
+fun notificationsOn(mutedIds: Collection<String>, botId: String): Boolean =
+    botId.trim() !in mutedIds.map { it.trim() }
+
+/**
+ * The new stored muted list after flipping the «התראות» switch for [botId]:
+ * turning notifications on removes the bot from the muted list, turning them
+ * off adds it (once, at the end). Order of the other ids is kept; blanks and
+ * duplicates are dropped, like [AppSettings.sanitized]. A blank [botId]
+ * changes nothing beyond that cleanup.
+ */
+fun withNotificationsOn(mutedIds: List<String>, botId: String, on: Boolean): List<String> {
+    val cleaned = mutedIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    val id = botId.trim()
+    if (id.isEmpty()) return cleaned
+    return if (on) cleaned - id else if (id in cleaned) cleaned else cleaned + id
+}
+
 enum class ThemeId(val id: String, val label: String) {
     Blue("blue", "כחול"),
     Ocean("ocean", "אוקיינוס"),

@@ -94,6 +94,11 @@ fun WeatherCardView(card: WeatherCard, modifier: Modifier = Modifier) {
                         }
                     }
                 }
+                Text(
+                    "לחצו על יום כדי לראות את השעות שלו",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -198,6 +203,14 @@ private fun DayRow(day: WeatherDayForecast, expanded: Boolean, onClick: (() -> U
             day.rainPct?.let { "$it%" } ?: "—",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
+        )
+        // Blue expand arrow on every day row, pointing up while open (1.1.0).
+        Text(
+            if (expanded) "⌃" else "⌄",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
         )
     }
 }

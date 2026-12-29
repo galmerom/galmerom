@@ -6,18 +6,24 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,17 +35,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.galmerom.botbekalut.BuildConfig
 import com.galmerom.botbekalut.domain.AppSettings
 import com.galmerom.botbekalut.domain.FontSizeId
 import com.galmerom.botbekalut.domain.ThemeId
 import com.galmerom.botbekalut.domain.orderedCatalog
 import com.galmerom.botbekalut.domain.parseHexColor
+import com.galmerom.botbekalut.ui.theme.BlueBackground
+import com.galmerom.botbekalut.ui.theme.LilacBackground
+import com.galmerom.botbekalut.ui.theme.OceanBackground
+import com.galmerom.botbekalut.ui.theme.SageBackground
+import com.galmerom.botbekalut.ui.theme.WarmBackground
 import com.galmerom.botbekalut.ui.theme.rgbColor
 import com.galmerom.botbekalut.ui.theme.themeSwatch
 
+/**
+ * Side drawer, grouped into labeled sections (1.1.0): «תוכן שמור», «דפים»,
+ * «בוטים» (order + notifications) and «תצוגה» (colors + font size), with
+ * sign-out last in the error color and the version footer pinned below.
+ * Every pre-1.1.0 drawer action stays reachable from its section.
+ */
 @Composable
 fun SideMenu(
     settings: AppSettings,
@@ -63,7 +83,7 @@ fun SideMenu(
     val bots = orderedCatalog(settings)
     // Outer column fills the drawer height: the menu scrolls in the weighted
     // inner column and the version line stays pinned at the bottom, below
-    // «יציאה», reachable however long the menu is (1.0.22).
+    // the sign-out entry, reachable however long the menu is (1.0.22).
     Column(Modifier.fillMaxWidth().fillMaxHeight()) {
     Column(
         Modifier
@@ -74,43 +94,38 @@ fun SideMenu(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("בוט בקלות", style = MaterialTheme.typography.headlineSmall)
-        Text("צבע", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ThemeId.entries.forEach { theme ->
-                val selected = settings.themeId == theme.id
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    androidx.compose.foundation.layout.Box(
-                        Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(themeSwatch(theme))
-                            .border(
-                                width = if (selected) 3.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
-                                shape = CircleShape,
-                            )
-                            .clickable { onTheme(theme.id) },
-                    )
-                    Text(theme.label, style = MaterialTheme.typography.labelMedium)
+
+        DrawerSectionTitle("תוכן שמור")
+        DrawerMenuItem("שמורים", onSaved)
+        TextButton(onClick = onReadLater, modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("קריאה מאוחרת", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                if (readLaterCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
+                        Text(
+                            readLaterCount.toString(),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                        )
+                    }
                 }
             }
         }
-        Text("גודל גופן", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-        FontSizeId.entries.forEach { size ->
-            TextButton(onClick = { onFont(size.id) }) {
-                Text(
-                    if (settings.fontScale == size.id) "✓  ${size.label}" else size.label,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (settings.fontScale == size.id) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                )
-            }
-        }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Text("התראות", style = MaterialTheme.typography.titleMedium)
+
+        DrawerSectionTitle("דפים")
+        DrawerMenuItem("עמודים", onPages)
+        DrawerMenuItem("כל ההודעות של בוט") { pickBotForHistory = true }
+
+        DrawerSectionTitle("בוטים")
+        Text(
+            "סדר והתראות בוטים",
+            style = MaterialTheme.typography.titleMedium,
+        )
         if (!notificationsGranted) {
             TextButton(
                 onClick = {
@@ -126,7 +141,7 @@ fun SideMenu(
             val muted = bot.id in settings.mutedBotIds
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 val color = parseHexColor(bot.colorHex)?.let { rgbColor(it) } ?: MaterialTheme.colorScheme.primary
-                androidx.compose.foundation.layout.Box(
+                Box(
                     Modifier
                         .padding(end = 8.dp)
                         .size(12.dp)
@@ -134,11 +149,11 @@ fun SideMenu(
                         .background(color),
                 )
                 Text(bot.name.ifBlank { bot.id }, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Text("השתקה", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 8.dp))
-                Switch(checked = muted, onCheckedChange = { onMute(bot.id, it) })
+                Text("התראות", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 8.dp))
+                // Checked means notifications are ON; storage stays mutedBotIds.
+                Switch(checked = !muted, onCheckedChange = { onMute(bot.id, !it) })
             }
         }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text("מצב עריכה", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Switch(checked = editing, onCheckedChange = { editing = it })
@@ -157,41 +172,61 @@ fun SideMenu(
                 }
             }
         }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        TextButton(onClick = onReadLater, modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text("קריאה מאוחרת", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                if (readLaterCount > 0) {
-                    Text(
-                        readLaterCount.toString(),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+        DrawerMenuItem("שחרר הודעות עתידיות", onPullScheduled)
+
+        DrawerSectionTitle("תצוגה")
+        Text("צבעים", style = MaterialTheme.typography.titleMedium)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ThemeId.entries.forEach { theme ->
+                ThemeMiniCard(
+                    theme = theme,
+                    selected = settings.themeId == theme.id,
+                    onClick = { onTheme(theme.id) },
+                )
             }
         }
-        TextButton(onClick = onSaved, modifier = Modifier.fillMaxWidth()) {
-            Text("שמורים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth())
+        Text("גודל גופן", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        val currentFont = FontSizeId.fromId(settings.fontScale)
+        FontSizeId.entries.forEach { size ->
+            val selected = settings.fontScale == size.id
+            // Each option is rendered in its own size: the app-wide density
+            // already applies the current multiplier, so scale relative to it.
+            val relative = size.multiplier / currentFont.multiplier
+            TextButton(onClick = { onFont(size.id) }) {
+                Text(
+                    if (selected) "✓  ${size.label}" else size.label,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 20.sp * relative,
+                        lineHeight = 28.sp * relative,
+                    ),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+            }
         }
-        TextButton(onClick = { pickBotForHistory = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                "כל ההודעות של בוט",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        TextButton(onClick = onPullScheduled, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                "שחרר הודעות עתידיות",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        TextButton(onClick = onPages, modifier = Modifier.fillMaxWidth()) {
-            Text("עמודים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth())
-        }
+        // Live preview: one short sample in the currently selected size
+        // (the selected size is the one the app density already applies).
+        Text(
+            "תצוגה מקדימה",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 12.dp, top = 2.dp, bottom = 4.dp),
+        )
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
         TextButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("יציאה", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
+            Text(
+                "יציאה",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
     Text(
@@ -244,5 +279,81 @@ fun SideMenu(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DrawerSectionTitle(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 16.dp),
+    )
+}
+
+@Composable
+private fun DrawerMenuItem(label: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** Background tint of a theme, for its mini-card background bar. */
+private fun themeBackground(theme: ThemeId): Color = when (theme) {
+    ThemeId.Blue -> BlueBackground
+    ThemeId.Ocean -> OceanBackground
+    ThemeId.Sage -> SageBackground
+    ThemeId.Lilac -> LilacBackground
+    ThemeId.Warm -> WarmBackground
+}
+
+/**
+ * One color theme as a mini-card (1.1.0): a background-tint bar and an
+ * accent bar, the theme name below, dark outline and «✓» when selected.
+ * The card wraps to the next line at huge font sizes instead of clipping.
+ */
+@Composable
+private fun ThemeMiniCard(theme: ThemeId, selected: Boolean, onClick: () -> Unit) {
+    val backgroundBar = themeBackground(theme)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .widthIn(min = 76.dp, max = 110.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                width = if (selected) 2.5.dp else 1.dp,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.outline
+                },
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(14.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(backgroundBar)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)),
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(14.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(themeSwatch(theme)),
+        )
+        Text(
+            if (selected) "✓ ${theme.label}" else theme.label,
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center,
+        )
     }
 }

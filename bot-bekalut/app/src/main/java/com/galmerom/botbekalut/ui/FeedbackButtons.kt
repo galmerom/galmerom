@@ -25,7 +25,7 @@ import com.galmerom.botbekalut.domain.feedbackButtonStates
  *
  * The row is aligned to the End side, which is the physical left in the app's
  * RTL layout. The thumbs are small monochrome outline icons (17dp inside a
- * 40dp touch target): muted gray when unselected so they blend into the card,
+ * 40dp touch target): muted, dimmed gray when unselected so they blend into the white card (1.1.0),
  * softly tinted with the theme primary color when selected. Tapping the
  * selected thumb again clears the rating (see domain `feedbackMutation`);
  * the Firestore write/toggle behavior is unchanged.
@@ -73,7 +73,7 @@ private fun FeedbackThumb(
                     Modifier
                         .clip(CircleShape)
                         .background(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                         )
                 } else {
                     Modifier
@@ -84,9 +84,9 @@ private fun FeedbackThumb(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (selected) {
-                MaterialTheme.colorScheme.primary
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
             } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
             },
             modifier = Modifier.size(17.dp),
         )

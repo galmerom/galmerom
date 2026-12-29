@@ -20,9 +20,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,7 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -54,16 +58,41 @@ import com.galmerom.botbekalut.domain.SavedSnippet
 import com.galmerom.botbekalut.domain.SearchHit
 import com.galmerom.botbekalut.domain.SearchSource
 import com.galmerom.botbekalut.domain.buildSearchDocuments
+import com.galmerom.botbekalut.domain.fallbackName
 import com.galmerom.botbekalut.domain.formatBroadcastStamp
 import com.galmerom.botbekalut.domain.searchDocuments
+import com.galmerom.botbekalut.domain.searchHighlightRanges
+
+/** Soft yellow behind every query match in a search result (1.1.0). */
+private val SearchHighlightBackground = Color(0xFFFFF59D)
+
+private fun highlightedText(text: String, query: String): AnnotatedString =
+    buildAnnotatedString {
+        append(text)
+        for (range in searchHighlightRanges(text, query)) {
+            addStyle(
+                SpanStyle(
+                    background = SearchHighlightBackground,
+                    fontWeight = FontWeight.Bold,
+                ),
+                range.first,
+                range.last + 1,
+            )
+        }
+    }
 
 /**
  * Full-text search over all loaded bot messages, «שמורים», and
  * «קריאה מאוחרת». Shown as an overlay above the feed, so closing it returns
- * to the previous view and scroll position untouched; the query and filter
+ * to the previous view and scroll position untouched; the query and filters
  * are plain `remember` state and are discarded on close. The search entry
  * point lives in the row under the top bar, so the top bar itself does not
  * get crowded at the large font sizes.
+ *
+ * Filter chips (1.1.0): «הכל» / «שמורים» / «קריאה מאוחרת» restyle the
+ * existing source filter (no duplicate scope filter), plus one chip per bot
+ * present in the search corpus, passed to the domain search as its bot
+ * filter so the result cap applies after filtering.
  */
 @Composable
 fun SearchScreen(
@@ -77,11 +106,20 @@ fun SearchScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var sourceFilter by remember { mutableStateOf<SearchSource?>(null) }
+    var botFilter by remember { mutableStateOf<String?>(null) }
     val documents = remember(feedMessages, saved, readLater, locallyDeletedIds) {
         buildSearchDocuments(feedMessages, saved, readLater, locallyDeletedIds)
     }
-    val hits = remember(documents, query, sourceFilter) {
-        searchDocuments(documents, query, sourceFilter)
+    // One chip per bot that actually has searchable documents, by name.
+    val bots = remember(documents) {
+        documents
+            .filter { it.botId.isNotBlank() }
+            .distinctBy { it.botId }
+            .map { it.botId to it.botName.ifBlank { fallbackName(it.botId) } }
+            .sortedBy { it.second }
+    }
+    val hits = remember(documents, query, sourceFilter, botFilter) {
+        searchDocuments(documents, query, sourceFilter, botFilter)
     }
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -136,18 +174,39 @@ fun SearchScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilterChip(
-                selected = sourceFilter == null,
-                onClick = { sourceFilter = null },
-                label = { Text("הכל") },
+            SearchFilterChip(
+                label = "הכל",
+                selected = sourceFilter == null && botFilter == null,
+                onClick = {
+                    sourceFilter = null
+                    botFilter = null
+                },
             )
-            SearchSource.entries.forEach { source ->
-                FilterChip(
-                    selected = sourceFilter == source,
+            SearchFilterChip(
+                label = "שמורים",
+                selected = sourceFilter == SearchSource.Saved,
+                onClick = {
+                    sourceFilter = if (sourceFilter == SearchSource.Saved) null else SearchSource.Saved
+                },
+            )
+            SearchFilterChip(
+                label = "קריאה מאוחרת",
+                selected = sourceFilter == SearchSource.ReadLater,
+                onClick = {
+                    sourceFilter = if (sourceFilter == SearchSource.ReadLater) {
+                        null
+                    } else {
+                        SearchSource.ReadLater
+                    }
+                },
+            )
+            bots.forEach { (botId, botName) ->
+                SearchFilterChip(
+                    label = botName,
+                    selected = botFilter == botId,
                     onClick = {
-                        sourceFilter = if (sourceFilter == source) null else source
+                        botFilter = if (botFilter == botId) null else botId
                     },
-                    label = { Text(source.label) },
                 )
             }
         }
@@ -170,13 +229,39 @@ fun SearchScreen(
                             "${hit.source.name}|${hit.savedId.orEmpty()}|${hit.messageId}"
                         },
                     ) { hit ->
-                        SearchHitRow(hit = hit, onClick = { onOpenHit(hit) })
+                        SearchHitRow(hit = hit, query = query, onClick = { onOpenHit(hit) })
                         HorizontalDivider()
                     }
                 }
             }
         }
     }
+}
+
+/** Filter chip whose selected state is dark with a check (1.1.0). */
+@Composable
+private fun SearchFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, maxLines = 1, softWrap = false) },
+        leadingIcon = if (selected) {
+            {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = 2.dp),
+                )
+            }
+        } else {
+            null
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+            selectedLabelColor = MaterialTheme.colorScheme.surface,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.surface,
+        ),
+    )
 }
 
 @Composable
@@ -192,27 +277,9 @@ private fun SearchHint(text: String) {
 }
 
 @Composable
-private fun SearchHitRow(hit: SearchHit, onClick: () -> Unit) {
-    val highlightBackground = MaterialTheme.colorScheme.primaryContainer
-    val highlightColor = MaterialTheme.colorScheme.onPrimaryContainer
-    val snippet = remember(hit.snippet, hit.matchStart, hit.matchLength) {
-        buildAnnotatedString {
-            append(hit.snippet)
-            val start = hit.matchStart.coerceIn(0, hit.snippet.length)
-            val end = (hit.matchStart + hit.matchLength).coerceIn(start, hit.snippet.length)
-            if (end > start) {
-                addStyle(
-                    SpanStyle(
-                        background = highlightBackground,
-                        color = highlightColor,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    start,
-                    end,
-                )
-            }
-        }
-    }
+private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
+    val snippet = remember(hit.snippet, query) { highlightedText(hit.snippet, query) }
+    val title = remember(hit.title, query) { highlightedText(hit.title, query) }
     Column(
         Modifier
             .fillMaxWidth()
@@ -258,7 +325,7 @@ private fun SearchHitRow(hit: SearchHit, onClick: () -> Unit) {
         }
         if (hit.title.isNotBlank()) {
             Text(
-                hit.title,
+                title,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(top = 6.dp),
                 maxLines = 2,
