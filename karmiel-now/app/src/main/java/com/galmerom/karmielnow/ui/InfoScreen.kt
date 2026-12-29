@@ -5,8 +5,14 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.CalendarContract
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,16 +27,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
-import androidx.compose.material.icons.outlined.LocalPharmacy
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,6 +55,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -199,6 +213,33 @@ fun ShabbatMenu(onPick: (String) -> Unit) {
     )
 }
 
+
+/** R111-7: full-width 16:9 header photo, scrolling with the screen content. */
+@Composable
+private fun InfoBanner(drawableRes: Int, screenName: String) {
+    Image(
+        painterResource(drawableRes),
+        contentDescription = screenName,
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(16.dp)),
+        contentScale = ContentScale.Crop,
+    )
+    Spacer(Modifier.height(12.dp))
+}
+
+/** R111-1: centered green expand/collapse pill for protocol cards. */
+@Composable
+private fun ExpansionPill(expanded: Boolean, onToggle: () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+        ActionPill(
+            label = if (expanded) "⌃ הסתר הרחבה" else "⌄ הצג הרחבה",
+            onClick = onToggle,
+        )
+    }
+}
+
 @Composable
 fun YardWastePage(model: InfoViewModel = viewModel()) {
     val state by model.state.collectAsState()
@@ -218,6 +259,7 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp)) {
+        InfoBanner(R.drawable.banner_yard_waste, "פינוי גזם")
         Text("פינוי גזם", style = MaterialTheme.typography.titleLarge)
         // R7-1: street search selects its neighborhood; one dropdown picks a neighborhood.
         OutlinedTextField(
@@ -253,14 +295,18 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
                 )
             }
         }
-        Box(Modifier.padding(top = 8.dp)) {
-            TextButton(onClick = { neighborhoodOpen = true }) {
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            OutlinedButton(
+                onClick = { neighborhoodOpen = true },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Text(
-                    "שכונה: ${selectedName.ifBlank { "בחירת שכונה" }} ⌄",
+                    "שכונה: ${selectedName.ifBlank { "בחירת שכונה" }}",
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    softWrap = false,
+                    modifier = Modifier.weight(1f),
                 )
+                Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "בחירת שכונה")
             }
             DropdownMenu(expanded = neighborhoodOpen, onDismissRequest = { neighborhoodOpen = false }) {
                 yard?.neighborhoods?.forEach { item ->
@@ -268,6 +314,8 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
                         text = { Text(if (item.name == selectedName) "✓ ${item.name}" else item.name) },
                         onClick = {
                             model.saveNeighborhood(item.name)
+                            // R111-5: a manual neighborhood choice clears the street search.
+                            streetQuery = ""
                             neighborhoodOpen = false
                         },
                     )
@@ -321,7 +369,7 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
                             Text("למחרת")
                         }
                     }
-                    TextButton(
+                    OutlinedButton(
                         onClick = {
                             val minutes = yardHoursMinutes(selected.hours)
                             val startMinute = minutes?.first ?: 6 * 60
@@ -344,8 +392,13 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
                                 // No calendar app installed.
                             }
                         },
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    ) { Text("הוספת תזכורת שבועית ליומן") }
+                    ) {
+                        Icon(Icons.Outlined.CalendarMonth, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("הוספת תזכורת שבועית ליומן")
+                    }
                 } else {
                     Text(
                         "יום הוצאה: ${selected.dayHe} ${selected.hours} · האיסוף למחרת",
@@ -368,10 +421,9 @@ fun YardWastePage(model: InfoViewModel = viewModel()) {
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        if (rulesOpen) "הסתרת ההנחיות ⌃" else "הצגת כל ההנחיות ⌄",
+                        if (rulesOpen) "⌃" else "⌄",
                         color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        softWrap = false,
+                        style = MaterialTheme.typography.titleLarge,
                     )
                 }
                 if (rulesOpen) {
@@ -392,6 +444,7 @@ fun TeremPage(now: Long, model: InfoViewModel = viewModel()) {
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp)) {
+        InfoBanner(R.drawable.banner_terem, "טרם")
         if (terem == null) {
             EmptyNote("אין פרטי טרם.")
             return@Column
@@ -435,6 +488,7 @@ fun PharmacyPage(now: Long, model: InfoViewModel = viewModel()) {
         info.priorityChainKeys,
     )
     ScrollableFeed(Modifier.fillMaxSize(), Modifier.padding(12.dp)) {
+        item { InfoBanner(R.drawable.banner_pharmacies, "בתי מרקחת") }
         if (info.noteHe.isNotBlank()) item { Text(info.noteHe, style = MaterialTheme.typography.bodyLarge) }
         info.verifiedAt?.let { whenAt -> item { Text("עודכן ${formatDate(whenAt)}", style = MaterialTheme.typography.labelLarge) } }
         if (info.mohUrl.isNotBlank()) item { TextButton(onClick = { openHttp(context, info.mohUrl) }) { Text("אתר משרד הבריאות") } }
@@ -598,7 +652,12 @@ private fun ServiceCard(
                             .background(MaterialTheme.colorScheme.error),
                         contentAlignment = androidx.compose.ui.Alignment.Center,
                     ) {
-                        Icon(Icons.Outlined.LocalPharmacy, contentDescription = "תורן", tint = androidx.compose.ui.graphics.Color.White)
+                        Icon(
+                            painterResource(R.drawable.ic_capsule),
+                            contentDescription = "תורן",
+                            tint = androidx.compose.ui.graphics.Color.Unspecified,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                     Text("תורן", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 6.dp))
                 }
@@ -663,6 +722,7 @@ fun VetPage(now: Long, model: InfoViewModel = viewModel()) {
     LaunchedEffect(Unit) { model.load() }
     val vet = state.vet
     ScrollableFeed(Modifier.fillMaxSize(), Modifier.padding(12.dp)) {
+        item { InfoBanner(R.drawable.banner_vet, "וטרינר תורן") }
         val note = vet?.noteHe
         if (!note.isNullOrBlank()) item { Text(note, style = MaterialTheme.typography.bodyLarge) }
         vet?.verifiedAt?.let { whenAt -> item { Text("עודכן ${formatDate(whenAt)}", style = MaterialTheme.typography.labelLarge) } }
@@ -695,16 +755,16 @@ private fun DialButton(phone: String) {
 fun ShabbatInfoPage(model: InfoViewModel = viewModel()) {
     val state by model.state.collectAsState()
     LaunchedEffect(Unit) { model.load() }
-    if (!state.ready) {
-        EmptyNote("טוען…")
-        return
-    }
     val doc = state.shabbat
-    if (doc == null) {
-        EmptyNote("אין מידע כרגע")
+    if (!state.ready || doc == null) {
+        Column(Modifier.fillMaxSize().padding(12.dp)) {
+            InfoBanner(R.drawable.banner_shabbat, "שבת וחג")
+            EmptyNote(if (!state.ready) "טוען…" else "אין מידע כרגע")
+        }
         return
     }
     ScrollableFeed(Modifier.fillMaxSize(), Modifier.padding(12.dp)) {
+        item { InfoBanner(R.drawable.banner_shabbat, "שבת וחג") }
         item {
             FeedCard(false, null) {
                 if (doc.location.isNotBlank()) Text(doc.location, style = MaterialTheme.typography.labelLarge)
@@ -731,16 +791,16 @@ fun LibraryInfoPage(model: InfoViewModel = viewModel()) {
     val state by model.state.collectAsState()
     val context = LocalContext.current
     LaunchedEffect(Unit) { model.load() }
-    if (!state.ready) {
-        EmptyNote("טוען…")
-        return
-    }
     val doc = state.library
-    if (doc == null) {
-        EmptyNote("אין מידע כרגע")
+    if (!state.ready || doc == null) {
+        Column(Modifier.fillMaxSize().padding(12.dp)) {
+            InfoBanner(R.drawable.banner_library, "ספרייה")
+            EmptyNote(if (!state.ready) "טוען…" else "אין מידע כרגע")
+        }
         return
     }
     ScrollableFeed(Modifier.fillMaxSize(), Modifier.padding(12.dp)) {
+        item { InfoBanner(R.drawable.banner_library, "ספרייה") }
         if (doc.address.isNotBlank()) item { Text(doc.address, style = MaterialTheme.typography.titleMedium) }
         items(doc.branches, key = { it.name }) { branch ->
             FeedCard(false, null) {
@@ -767,21 +827,23 @@ fun BloodInfoPage(model: InfoViewModel = viewModel()) {
     val state by model.state.collectAsState()
     val context = LocalContext.current
     LaunchedEffect(Unit) { model.load() }
-    if (!state.ready) {
-        EmptyNote("טוען…")
-        return
-    }
     val doc = state.blood
-    if (doc == null) {
-        EmptyNote("אין מידע כרגע")
-        return
-    }
-    if (doc.drives.isEmpty()) {
-        EmptyNote("אין התרמות בשבועיים הקרובים")
+    if (!state.ready || doc == null || doc.drives.isEmpty()) {
+        Column(Modifier.fillMaxSize().padding(12.dp)) {
+            InfoBanner(R.drawable.banner_blood_donation, "התרמת דם")
+            EmptyNote(
+                when {
+                    !state.ready -> "טוען…"
+                    doc == null -> "אין מידע כרגע"
+                    else -> "אין התרמות בשבועיים הקרובים"
+                },
+            )
+        }
         return
     }
     val today = LocalDate.now(JERUSALEM)
     ScrollableFeed(Modifier.fillMaxSize(), Modifier.padding(12.dp)) {
+        item { InfoBanner(R.drawable.banner_blood_donation, "התרמת דם") }
         if (doc.phone.isNotBlank()) item { Text("טלפון לקביעת תור ${doc.phone}", style = MaterialTheme.typography.titleMedium) }
         items(doc.drives, key = { it.date + it.location }) { drive ->
             FeedCard(false, null) {
@@ -907,38 +969,86 @@ private fun ProtocolRow(
 ) {
     val context = LocalContext.current
     val lines = protocolDisplayLines(item)
+    val links = protocolLinks(item)
     FeedCard(false, onToggle) {
-        FeedTitleRow(item.title, hearted, onHeart)
+        FeedTitleRow(
+            item.title,
+            hearted,
+            onHeart,
+            trailing = {
+                // R111-4: subtle hide/unhide icon at the top-left, next to the heart.
+                IconButton(onClick = onHide) {
+                    Icon(
+                        if (hiddenOnly) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                        contentDescription = if (hiddenOnly) "בטל הסתרה" else "הסתר",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+        )
         if (item.headline.isNotBlank()) Text(item.headline, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
-        if (expanded) {
-            lines.forEach { line ->
-                val heading = line.kind == ProtocolLineKind.HEADING
-                Text(
-                    buildAnnotatedString {
-                        append(protocolLineMarker(line))
-                        protocolBoldSegments(line.text).forEach { (bold, segment) ->
-                            withStyle(
-                                SpanStyle(
-                                    fontWeight = if (bold || heading) FontWeight.Bold else FontWeight.Normal,
-                                ),
-                            ) {
-                                append(segment)
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = if (line.level >= 2) 16.dp else 0.dp),
-                )
+        // R111-1: expansion pill above the document buttons.
+        if (lines.isNotEmpty()) {
+            ExpansionPill(expanded, onToggle)
+        }
+        // R111-2: short protocol and full transcript pills in one row.
+        if (links.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                links.forEach { (label, url) ->
+                    ActionPill(
+                        label = label,
+                        onClick = { openHttp(context, url) },
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Outlined.Description,
+                    )
+                }
             }
         }
-        protocolLinks(item).forEach { (label, url) ->
-            TextButton(onClick = { openHttp(context, url) }) { Text(label) }
+        if (expanded && lines.isNotEmpty()) {
+            // R111-3: tinted box with a 4dp green accent bar on the right (start in RTL).
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .height(IntrinsicSize.Max)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
+            ) {
+                Box(
+                    Modifier
+                        .width(4.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+                Column(Modifier.weight(1f).padding(10.dp)) {
+                    lines.forEach { line ->
+                        val heading = line.kind == ProtocolLineKind.HEADING
+                        Text(
+                            buildAnnotatedString {
+                                append(protocolLineMarker(line))
+                                protocolBoldSegments(line.text).forEach { (bold, segment) ->
+                                    withStyle(
+                                        SpanStyle(
+                                            fontWeight = if (bold || heading) FontWeight.Bold else FontWeight.Normal,
+                                        ),
+                                    ) {
+                                        append(segment)
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = if (line.level >= 2) 16.dp else 0.dp),
+                        )
+                    }
+                }
+            }
         }
-        CardFeedActions(expanded, lines.isNotEmpty(), if (lines.isNotEmpty()) onToggle else null, hiddenOnly, onHide)
     }
 }
-
 @Composable
 fun ServiceFeedCard(
     service: CityService,

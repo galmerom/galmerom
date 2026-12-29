@@ -54,11 +54,11 @@ class Kn105Test {
             ),
         )!!
         assertEquals(
-            listOf("לפרוטוקול הקצר" to "https://files/short.pdf", "לתמלול המלא" to "https://files/full.pdf"),
+            listOf("פרוטוקול קצר" to "https://files/short.pdf", "תמלול מלא" to "https://files/full.pdf"),
             protocolLinks(both),
         )
         val onlyShort = Protocol(id = "18693", title = "29.11.2026", fileUrl = "https://files/18693.pdf")
-        assertEquals(listOf("לפרוטוקול הקצר"), protocolLinks(onlyShort).map { it.first })
+        assertEquals(listOf("פרוטוקול קצר"), protocolLinks(onlyShort).map { it.first })
     }
 
     @Test

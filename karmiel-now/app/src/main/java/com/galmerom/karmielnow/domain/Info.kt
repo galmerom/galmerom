@@ -362,8 +362,8 @@ fun parseProtocol(id: String, raw: Map<String, Any?>): Protocol? {
 /** Short protocol first, full transcript second. A lone file is always the short protocol. */
 fun protocolLinks(item: Protocol): List<Pair<String, String>> {
     val links = mutableListOf<Pair<String, String>>()
-    if (item.fileUrl.isNotBlank()) links += "לפרוטוקול הקצר" to item.fileUrl
-    if (item.transcriptUrl.isNotBlank()) links += "לתמלול המלא" to item.transcriptUrl
+    if (item.fileUrl.isNotBlank()) links += "פרוטוקול קצר" to item.fileUrl
+    if (item.transcriptUrl.isNotBlank()) links += "תמלול מלא" to item.transcriptUrl
     return links
 }
 

@@ -23,8 +23,8 @@ android {
         applicationId = "com.galmerom.karmielnow"
         minSdk = 26
         targetSdk = 37
-        versionCode = 12
-        versionName = "1.1.0"
+        versionCode = 13
+        versionName = "1.1.1"
         // R7-5: Places key for the Google Static Maps image in the 106
         // report, injected by CI through the environment; empty when absent
         // (the app then falls back to an OpenStreetMap static map).

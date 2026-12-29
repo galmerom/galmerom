@@ -198,7 +198,8 @@ class Kn110Part2Test {
         val yard = info.substringAfter("fun YardWastePage").substringBefore("fun TeremPage")
         assertFalse(yard.contains("yard.site"))
         assertTrue(yard.contains("הנחיות פינוי גזם"))
-        assertTrue(yard.contains("הצגת כל ההנחיות"))
+        assertFalse(yard.contains("הצגת כל ההנחיות"))
+        assertTrue(yard.contains("if (rulesOpen) \"⌃\" else \"⌄\""))
     }
 
     @Test
@@ -231,8 +232,8 @@ class Kn110Part2Test {
     @Test
     fun version110Part2() {
         val gradle = buildGradle()
-        assertTrue(gradle.contains("versionName = \"1.1.0\""))
-        assertTrue(gradle.contains("versionCode = 12"))
+        assertTrue(gradle.contains("versionName = \"1.1.1\""))
+        assertTrue(gradle.contains("versionCode = 13"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("PLACES_API_KEY"))
         assertTrue(gradle.contains("KN_PLACES_API_KEY"))

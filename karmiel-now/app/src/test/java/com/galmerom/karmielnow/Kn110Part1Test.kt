@@ -354,8 +354,8 @@ class Kn110Part1Test {
     @Test
     fun version110() {
         val gradle = buildGradle()
-        assertTrue(gradle.contains("versionName = \"1.1.0\""))
-        assertTrue(gradle.contains("versionCode = 12"))
+        assertTrue(gradle.contains("versionName = \"1.1.1\""))
+        assertTrue(gradle.contains("versionCode = 13"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("buildConfig = true"))
     }
