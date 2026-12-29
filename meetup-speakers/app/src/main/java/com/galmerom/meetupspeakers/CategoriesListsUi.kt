@@ -314,9 +314,29 @@ private fun HiddenBadge() {
     )
 }
 
-/** Bold item name on the right, «מוסתרת» badge to its left when hidden. */
+/** Small light-blue speaker-count badge: «N מרצים» / «אין מרצים» (C3, D3). */
 @Composable
-private fun ManagementNameRow(name: String, hidden: Boolean) {
+private fun SpeakerCountBadge(count: Int) {
+    Text(
+        text = speakerCountBadgeText(count),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        color = Color(0xFF1565C0),
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xFFE3EDF9))
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+    )
+}
+
+/**
+ * Bold item name on the right, then the speaker-count badge when a count
+ * was supplied, then the «מוסתרת» badge when hidden.
+ */
+@Composable
+private fun ManagementNameRow(name: String, hidden: Boolean, count: Int? = null) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -335,6 +355,7 @@ private fun ManagementNameRow(name: String, hidden: Boolean) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
+        if (count != null) SpeakerCountBadge(count)
         if (hidden) HiddenBadge()
     }
 }
@@ -435,6 +456,8 @@ fun CategoryManagementDialog(
     builtInDomains: List<String>,
     hiddenBuiltInDomains: List<String>,
     customCategories: List<CustomCategory>,
+    customCounts: Map<String, Int> = emptyMap(),
+    builtInCounts: Map<String, Int> = emptyMap(),
     onHideBuiltIn: (String) -> Unit,
     onRestoreBuiltIn: (String) -> Unit,
     onRenameCustom: (CustomCategory, String) -> Unit,
@@ -480,6 +503,9 @@ fun CategoryManagementDialog(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
+                        builtInCounts[domain]?.let { count ->
+                            SpeakerCountBadge(count)
+                        }
                         if (hidden) HiddenBadge()
                     }
                     HideRestorePill(hidden = hidden) {
@@ -492,7 +518,11 @@ fun CategoryManagementDialog(
             ManagementSectionLabel("קטגוריות שהוספת")
             customCategories.forEach { category ->
                 ManagementCard {
-                    ManagementNameRow(name = category.name, hidden = false)
+                    ManagementNameRow(
+                        name = category.name,
+                        hidden = false,
+                        count = customCounts[category.id],
+                    )
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -693,6 +723,7 @@ fun SpeakerListsAssignmentDialog(
 fun ListManagementDialog(
     lists: List<NamedSpeakerList>,
     hiddenListIds: Set<String>,
+    speakerCounts: Map<String, Int> = emptyMap(),
     onHide: (NamedSpeakerList) -> Unit,
     onRestore: (NamedSpeakerList) -> Unit,
     onRename: (NamedSpeakerList, String) -> Unit,
@@ -721,7 +752,11 @@ fun ListManagementDialog(
             lists.forEach { list ->
                 val hidden = list.id in hiddenListIds
                 ManagementCard {
-                    ManagementNameRow(name = list.name, hidden = hidden)
+                    ManagementNameRow(
+                        name = list.name,
+                        hidden = hidden,
+                        count = speakerCounts[list.id],
+                    )
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

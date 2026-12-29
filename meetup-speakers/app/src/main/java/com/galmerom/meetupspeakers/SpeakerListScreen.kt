@@ -24,6 +24,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -63,6 +64,16 @@ const val SEARCH_MODE_ANY_LABEL = "לפחות אחת (OR)"
 const val SEARCH_MODE_ANY_HINT = "מספיק שאחת המילים תופיע (ברירת מחדל)"
 const val SEARCH_MODE_ALL_LABEL = "כל המילים (AND)"
 const val SEARCH_MODE_ALL_HINT = "כל המילים חייבות להופיע"
+
+/** One explicit or automatic smart-search run (1.1.0, section E1). */
+private data class SmartSearchRequest(
+    val generation: Int,
+    val index: SpeakerSearchIndex,
+    val filters: SpeakerFilters,
+    val keywordState: KeywordState,
+    val sort: SpeakerSort,
+    val scrollToTop: Boolean,
+)
 
 /**
  * Detects a long press without consuming any pointer event
@@ -129,6 +140,20 @@ class SpeakerListState {
      */
     var results by mutableStateOf<List<SpeakerSearchResult>?>(null)
 
+    /**
+     * Smart search state (1.1.0, section E1), kept here like [results] so
+     * returning from a speaker card keeps the smart results on screen.
+     * [smartResults] are the smart results before any disambiguation chip
+     * (section E2) is applied; null while a smart run is in flight.
+     */
+    var smartActive by mutableStateOf(false)
+    var smartText by mutableStateOf("")
+    var smartResults by mutableStateOf<List<SpeakerSearchResult>?>(null)
+    var smartExpandedUsed by mutableStateOf(false)
+
+    /** Active ambiguous-term chip choice (section E2), null when none. */
+    var disambiguationChoice by mutableStateOf<DisambiguationChoice?>(null)
+
     /** Cached search index and the exact inputs it was built from. */
     var cachedSearchIndex: SpeakerSearchIndex? = null
     var cachedIndexSpeakers: List<Speaker>? = null
@@ -145,7 +170,7 @@ fun SpeakerListScreen(
     uiState: AppUiState,
     listState: SpeakerListState,
     onOpenMenu: () -> Unit,
-    onOpenSpeaker: (String) -> Unit,
+    onOpenSpeaker: (String, List<String>) -> Unit,
     onSetRelevance: (String, Relevance) -> Unit,
     modifier: Modifier = Modifier,
     onSaveSpeakerLists: (Speaker, Boolean, Set<String>) -> Unit = { _, _, _ -> },
@@ -202,16 +227,118 @@ fun SpeakerListScreen(
     // currently in the field, so they never wait 250 ms.
     var appliedKeywordState by remember { mutableStateOf(listState.keywordState) }
     var queryGeneration by remember { mutableStateOf(0) }
+    var smartRequest by remember { mutableStateOf<SmartSearchRequest?>(null) }
+    var smartRequestGeneration by remember { mutableStateOf(0) }
+    // Bumped when returning from smart to regular search, so the regular
+    // query reruns even when its other inputs did not change.
+    var regularRequest by remember { mutableStateOf(0) }
+    var previousQueryParams by remember {
+        mutableStateOf<Triple<SpeakerFilters, SpeakerSort, KeywordMode>?>(null)
+    }
+
+    // Runs smart search immediately (no debounce) for the current text,
+    // filters, mode and sort. The run itself is in the effect below.
+    fun requestSmartSearch(scrollToTop: Boolean) {
+        val currentIndex = searchIndex ?: return
+        val currentKeywordState = listState.keywordState
+        if (currentKeywordState.text.isBlank()) return
+        if (listState.smartText != currentKeywordState.text) {
+            // New text: do not keep showing the previous smart results.
+            listState.smartResults = null
+            listState.smartExpandedUsed = false
+        }
+        listState.smartActive = true
+        listState.smartText = currentKeywordState.text
+        smartRequestGeneration++
+        smartRequest = SmartSearchRequest(
+            generation = smartRequestGeneration,
+            index = currentIndex,
+            filters = listState.filters,
+            keywordState = currentKeywordState,
+            sort = listState.sort,
+            scrollToTop = scrollToTop,
+        )
+    }
+
+    // «חפש», «חזרה לחיפוש רגיל», clearing and «איפוס» all return to
+    // regular search with the text currently in the field, at once.
+    fun returnToRegularSearch() {
+        listState.smartActive = false
+        listState.smartText = ""
+        listState.smartResults = null
+        listState.smartExpandedUsed = false
+        appliedKeywordState = listState.keywordState
+        queryGeneration++
+        regularRequest++
+    }
+
+    // Changing the text returns to regular search; text that is no longer
+    // ambiguous also hides the chips and clears their filter (E2).
+    fun onSearchTextChanged(newText: String) {
+        if (listState.smartActive && newText != listState.smartText) {
+            listState.smartActive = false
+            listState.smartText = ""
+            listState.smartResults = null
+            listState.smartExpandedUsed = false
+            regularRequest++
+        }
+        if (ambiguousKindFor(newText) == null) {
+            listState.disambiguationChoice = null
+        }
+    }
+
     // Immediate changes (dropdown filters, sort, ANY/ALL toggle) apply the
     // text currently in the field at once, with no debounce delay. The
     // generation bump invalidates any query started with the older state.
+    // While smart search is active they rerun smart search instead, so it
+    // keeps respecting the filters, mode and sort.
     LaunchedEffect(filters, listState.sort, keywordState.mode) {
         queryGeneration++
         appliedKeywordState = listState.keywordState
+        val params = Triple(filters, listState.sort, keywordState.mode)
+        val previous = previousQueryParams
+        previousQueryParams = params
+        if (previous != null && previous != params && listState.smartActive) {
+            requestSmartSearch(scrollToTop = true)
+        }
     }
     LaunchedEffect(keywordState.text) {
         delay(250)
         appliedKeywordState = appliedKeywordState.copy(text = keywordState.text)
+    }
+
+    // Smart search run, off the main thread on the existing index. A
+    // newer request, leaving smart search or changing the text discards
+    // an older result. Previous smart results stay on screen while a
+    // rerun (filters/sort/mode/index change) is in flight.
+    LaunchedEffect(smartRequest) {
+        val request = smartRequest ?: return@LaunchedEffect
+        val outcome = withContext(Dispatchers.Default) {
+            smartSearch(
+                index = request.index,
+                filters = request.filters,
+                keywordState = request.keywordState,
+                sort = request.sort,
+            )
+        }
+        if (smartRequest != request || !listState.smartActive ||
+            listState.smartText != request.keywordState.text
+        ) {
+            return@LaunchedEffect
+        }
+        listState.smartResults = outcome.results
+        listState.smartExpandedUsed = outcome.expandedUsed
+        if (request.scrollToTop && outcome.results.isNotEmpty()) {
+            listState.listState.scrollToItem(0)
+        }
+    }
+    // A rebuilt index (speakers/categories changed) refreshes an active
+    // smart search without scrolling, so returning from a card or a data
+    // update never shows stale smart results.
+    LaunchedEffect(searchIndex) {
+        if (searchIndex != null && listState.smartActive) {
+            requestSmartSearch(scrollToTop = false)
+        }
     }
 
     // Run the query off the main thread. A newer query cancels the older
@@ -221,9 +348,11 @@ fun SpeakerListScreen(
     val index = searchIndex
     LaunchedEffect(
         index, filters, listState.sort, appliedKeywordState,
-        uiState.synonymGroups,
+        uiState.synonymGroups, regularRequest,
     ) {
-        if (index == null) return@LaunchedEffect
+        // While smart search is active its results are shown instead;
+        // returning to regular search bumps regularRequest and reruns.
+        if (index == null || listState.smartActive) return@LaunchedEffect
         val generation = ++queryGeneration
         val newResults = withContext(Dispatchers.Default) {
             applySpeakerQuery(
@@ -250,7 +379,57 @@ fun SpeakerListScreen(
             listState.listState.scrollToItem(0)
         }
     }
-    val results = listState.results ?: emptyList()
+    // Ambiguous-term chips (E2): shown for the current text, in regular
+    // and smart search alike. A choice that does not belong to the
+    // current kind (or to no kind) is cleared.
+    val ambiguousKind = ambiguousKindFor(keywordState.text)
+    LaunchedEffect(ambiguousKind) {
+        val choice = listState.disambiguationChoice
+        val valid = when (ambiguousKind) {
+            AmbiguousKind.ARCHITECT ->
+                choice == DisambiguationChoice.BUILDING ||
+                    choice == DisambiguationChoice.TECH
+            AmbiguousKind.DESIGNER ->
+                choice == DisambiguationChoice.PRODUCT_UX ||
+                    choice == DisambiguationChoice.INTERIOR_INDUSTRIAL
+            null -> false
+        }
+        if (!valid && choice != null) listState.disambiguationChoice = null
+    }
+    val baseResults = if (listState.smartActive) {
+        listState.smartResults
+    } else {
+        listState.results
+    }
+    // Filtered pool for the «אדריכלות ובנייה» additions: active filters
+    // applied and «לא רלוונטי» hidden, exactly like the results.
+    val disambiguationPool = remember(index, filters, listState.sort) {
+        val filtered = index?.entries
+            ?.filter { it.speaker.relevance != Relevance.IRRELEVANT }
+            ?.filter { matchesFilters(it.speaker, filters) }
+            ?.map { it.speaker }
+            ?: emptyList()
+        // Sorted like the results, so «אדריכלות ובנייה» additions that
+        // applyDisambiguation appends in pool order stay in sort order.
+        sortSpeakers(filtered, listState.sort).map { SpeakerSearchResult(it) }
+    }
+    val results = remember(
+        baseResults,
+        listState.disambiguationChoice,
+        disambiguationPool,
+        uiState.customCategories,
+    ) {
+        baseResults?.let { base ->
+            applyDisambiguation(
+                results = base,
+                choice = listState.disambiguationChoice,
+                pool = disambiguationPool,
+                customCategories = uiState.customCategories,
+            )
+        } ?: emptyList()
+    }
+    // Ordered ids currently on screen, for «הקודם»/«הבא» in the card (D2).
+    val displayedIds = remember(results) { results.map { it.speaker.id } }
     val subcategoryOptions = remember(
         uiState.taxonomy, filters.domain, filters.customCategoryId, uiState.speakers,
     ) {
@@ -305,7 +484,7 @@ fun SpeakerListScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Only visible built-in domains and existing custom categories.
@@ -392,11 +571,15 @@ fun SpeakerListScreen(
             ) {
                 OutlinedTextField(
                     value = keywordState.text,
-                    onValueChange = { listState.keywordState = keywordState.copy(text = it) },
+                    onValueChange = {
+                        onSearchTextChanged(it)
+                        listState.keywordState = keywordState.copy(text = it)
+                    },
                     placeholder = {
                         Text(
                             "חיפוש מרצה, חברה או מילת מפתח",
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
@@ -407,7 +590,8 @@ fun SpeakerListScreen(
                             IconButton(
                                 onClick = {
                                     listState.keywordState = keywordState.clear()
-                                    appliedKeywordState = listState.keywordState
+                                    listState.disambiguationChoice = null
+                                    returnToRegularSearch()
                                 },
                             ) {
                                 Text("×", fontSize = 20.sp)
@@ -422,9 +606,9 @@ fun SpeakerListScreen(
                 )
                 Button(
                     onClick = {
-                        // Apply the field text at once, no 250 ms wait.
-                        appliedKeywordState = listState.keywordState
-                        queryGeneration++
+                        // Apply the field text at once, no 250 ms wait,
+                        // and return to regular search (E1).
+                        returnToRegularSearch()
                         keyboardController?.hide()
                         focusManager.clearFocus()
                     },
@@ -435,7 +619,100 @@ fun SpeakerListScreen(
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 ) {
-                    Text("חפש", fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("חפש", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+            }
+            // Ambiguous-term chips (E2), directly below the search row.
+            // Tapping the active chip again clears the filter. The row
+            // scrolls sideways instead of clipping at very large fonts.
+            if (ambiguousKind != null) {
+                val chipOptions = when (ambiguousKind) {
+                    AmbiguousKind.ARCHITECT -> listOf(
+                        DisambiguationChoice.BUILDING to "אדריכלות ובנייה",
+                        DisambiguationChoice.TECH to "תוכנה והייטק",
+                    )
+                    AmbiguousKind.DESIGNER -> listOf(
+                        DisambiguationChoice.PRODUCT_UX to "עיצוב מוצר ו־UX/UI",
+                        DisambiguationChoice.INTERIOR_INDUSTRIAL to
+                            "אדריכלות, פנים ותעשייתי",
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    chipOptions.forEach { (choice, label) ->
+                        val selected = listState.disambiguationChoice == choice
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                listState.disambiguationChoice =
+                                    if (selected) null else choice
+                            },
+                            label = {
+                                Text(label, maxLines = 1, softWrap = false)
+                            },
+                        )
+                    }
+                }
+            }
+            // «חיפוש חכם» (E1) on a slim row under the search row, aligned
+            // to the left (the end side in RTL), so three controls never
+            // clip the search row at very large fonts.
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = {
+                        requestSmartSearch(scrollToTop = true)
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
+                    },
+                    enabled = keywordState.text.isNotBlank() && index != null,
+                    modifier = Modifier.height(40.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                ) {
+                    Text("חיפוש חכם", maxLines = 1, softWrap = false)
+                }
+            }
+            if (listState.smartActive) {
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = if (listState.smartResults == null) {
+                            "חיפוש חכם: מחפש…"
+                        } else {
+                            "חיפוש חכם: נמצאו " + results.size + " מרצים" +
+                                if (listState.smartExpandedUsed) {
+                                    " · כולל תוצאות קרובות"
+                                } else {
+                                    ""
+                                }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { returnToRegularSearch() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text("חזרה לחיפוש רגיל", maxLines = 1, softWrap = false)
+                    }
                 }
             }
             if (keywordState.keywords.isNotEmpty()) {
@@ -445,10 +722,20 @@ fun SpeakerListScreen(
                         FilterChip(
                             selected = true,
                             onClick = {
-                                listState.keywordState = keywordState.remove(keyword)
-                                appliedKeywordState = listState.keywordState
+                                val updated = keywordState.remove(keyword)
+                                listState.keywordState = updated
+                                if (ambiguousKindFor(updated.text) == null) {
+                                    listState.disambiguationChoice = null
+                                }
+                                returnToRegularSearch()
                             },
-                            label = { Text("× " + keyword) },
+                            label = {
+                                Text(
+                                    "× " + keyword,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
                         )
                     }
                 }
@@ -474,7 +761,8 @@ fun SpeakerListScreen(
                     onClick = {
                         listState.filters = SpeakerFilters()
                         listState.keywordState = KeywordState()
-                        appliedKeywordState = listState.keywordState
+                        listState.disambiguationChoice = null
+                        returnToRegularSearch()
                     },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) {
@@ -493,7 +781,7 @@ fun SpeakerListScreen(
 
         // 4) Speaker cards.
         if (results.isEmpty()) {
-            if (listState.results == null || uiState.status.kind == RepoStatusKind.LOADING) {
+            if (baseResults == null || uiState.status.kind == RepoStatusKind.LOADING) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -529,7 +817,7 @@ fun SpeakerListScreen(
                             result.speaker,
                             uiState.customCategories,
                         ),
-                        onOpen = { onOpenSpeaker(result.speaker.id) },
+                        onOpen = { onOpenSpeaker(result.speaker.id, displayedIds) },
                         bottomContent = {
                             RelevanceButtons(
                                 speaker = result.speaker,

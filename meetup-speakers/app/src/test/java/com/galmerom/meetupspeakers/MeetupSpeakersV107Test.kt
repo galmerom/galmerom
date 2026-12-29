@@ -36,8 +36,12 @@ class MeetupSpeakersV107Test {
         val list = mainSource("SpeakerListScreen.kt")
         val button = list.substringAfter("Text(\"חפש\"")
         val handler = list.substringBefore("Text(\"חפש\"").substringAfterLast("Button(")
-        assertTrue(handler.contains("appliedKeywordState = listState.keywordState"))
-        assertTrue(handler.contains("queryGeneration++"))
+        // 1.1.0: «חפש» returns to regular search, which applies the field text at once.
+        assertTrue(handler.contains("returnToRegularSearch()"))
+        val applyNow = list.substringAfter("fun returnToRegularSearch()")
+            .substringBefore("fun onSearchTextChanged")
+        assertTrue(applyNow.contains("appliedKeywordState = listState.keywordState"))
+        assertTrue(applyNow.contains("queryGeneration++"))
         assertTrue(handler.contains("keyboardController?.hide()"))
         assertTrue(handler.contains("focusManager.clearFocus()"))
         assertTrue(button.isNotEmpty())
@@ -105,7 +109,7 @@ class MeetupSpeakersV107Test {
         assertFalse(list.contains("מרצים שמתאימים לפחות לאחת ממילות המפתח"))
         assertFalse(list.contains("מרצים שמתאימים לכל מילות המפתח"))
         // Keyword chips stay, removable, «× <term>».
-        assertTrue(list.contains("Text(\"× \" + keyword)"))
+        assertTrue(list.contains("\"× \" + keyword"))
         assertTrue(list.contains("keywordState.remove(keyword)"))
         // The card keeps its own «התאמה:» label.
         assertTrue(mainSource("SpeakerCard.kt").contains("התאמה:"))
@@ -161,14 +165,14 @@ class MeetupSpeakersV107Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.9\""))
+        assertTrue(gradle.contains("versionName = \"1.1.0\""))
         assertFalse(gradle.contains("versionName = \"1.0.6\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.9"))
+        assertTrue(readme.contains("1.1.0"))
         assertTrue(readme.contains("in-memory index"))
         assertTrue(readme.contains("250 ms"))
         assertTrue(readme.contains("חפש"))

@@ -20,7 +20,7 @@ class MeetupSpeakersV108Test {
     fun searchRowHasOnlyFieldAndSearchButton() {
         val list = mainSource("SpeakerListScreen.kt")
         val row = list.substringAfter("// 2) One search row (1.0.8)")
-            .substringBefore("if (keywordState.keywords.isNotEmpty())")
+            .substringBefore("// Ambiguous-term chips (E2)")
         assertTrue(row.contains("OutlinedTextField("))
         assertTrue(row.contains(".weight(1f)"))
         assertTrue(row.contains("Text(\"חפש\""))
@@ -122,14 +122,14 @@ class MeetupSpeakersV108Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.9\""))
+        assertTrue(gradle.contains("versionName = \"1.1.0\""))
         assertFalse(gradle.contains("versionName = \"1.0.7\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.9"))
+        assertTrue(readme.contains("1.1.0"))
     }
 
     // ------------------------------------------------------------ helpers

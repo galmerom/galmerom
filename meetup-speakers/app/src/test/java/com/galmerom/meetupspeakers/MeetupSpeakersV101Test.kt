@@ -205,9 +205,9 @@ class MeetupSpeakersV101Test {
         // One compact row with two dropdowns and the green circle.
         assertTrue(detail.contains("CompactDropdown("))
         assertTrue(detail.contains("label = \"ציון\""))
-        assertTrue(detail.contains("label = \"פנייה\""))
+        assertTrue(detail.contains("סטטוס פנייה"))
         assertTrue(detail.contains("options = RATING_DROPDOWN_OPTIONS"))
-        assertTrue(detail.contains("options = OutreachStatus.entries.map { it.hebrew }"))
+        assertTrue(detail.contains("OutreachStatus.entries.forEach"))
         assertTrue(detail.contains("appState.setRating("))
         assertTrue(detail.contains("appState.setOutreach("))
         assertTrue(
@@ -237,7 +237,7 @@ class MeetupSpeakersV101Test {
         // Opening the dialog resets the draft to the saved details, and a
         // marker is shown only when saved details exist.
         assertTrue(detail.contains("contactNotes = speaker.contactNotes"))
-        assertTrue(detail.contains("if (speaker.contactNotes.isNotBlank())"))
+        assertTrue(detail.contains("speaker.contactNotes.isNotBlank()"))
         // List cards keep their photos as they are.
         assertFalse(mainSource("SpeakerCard.kt").contains("showContactDialog"))
     }
@@ -267,7 +267,7 @@ class MeetupSpeakersV101Test {
         assertFalse(shell.contains("אפשר רק להגדיל. אין הקטנה מתחת לגודל הרגיל."))
         assertFalse(shell.contains("אודות"))
         assertTrue(shell.contains("AppVersionFooter"))
-        assertTrue(shell.contains("ערכת צבע"))
+        assertTrue(shell.contains("צבעים"))
         assertTrue(shell.contains("גודל גופן"))
         assertTrue(shell.contains("עדכון שבועי אוטומטי"))
         assertTrue(shell.contains("AppThemeId.entries"))
@@ -286,7 +286,7 @@ class MeetupSpeakersV101Test {
         assertTrue(list.contains("delay(250)"))
         val queryEffect = list.indexOf("index, filters, listState.sort, appliedKeywordState,")
         assertTrue("query effect keyed by filters, sort and applied keyword", queryEffect >= 0)
-        val scrollCall = list.indexOf("listState.listState.scrollToItem(0)")
+        val scrollCall = list.indexOf("listState.listState.scrollToItem(0)", queryEffect.coerceAtLeast(0))
         assertTrue("scroll-to-top runs inside the query effect", scrollCall > queryEffect)
         val staleGuard = list.indexOf("if (generation != queryGeneration) return@LaunchedEffect")
         assertTrue("stale results are dropped before scrolling", staleGuard in (queryEffect + 1) until scrollCall)
@@ -307,7 +307,7 @@ class MeetupSpeakersV101Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.9\""))
+        assertTrue(gradle.contains("versionName = \"1.1.0\""))
         assertFalse(gradle.contains("versionName = \"1.0.2\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
@@ -315,7 +315,7 @@ class MeetupSpeakersV101Test {
         assertTrue(gradle.contains("signingConfigs"))
 
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.9"))
+        assertTrue(readme.contains("1.1.0"))
         assertFalse(readme.contains("1.0.1"))
     }
 

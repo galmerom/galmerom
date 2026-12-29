@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
@@ -146,6 +148,7 @@ fun SpeakerTags(
     highlightTerms: List<String> = emptyList(),
     customCategoryNames: List<String> = emptyList(),
     showOutreachStatus: Boolean = true,
+    showCustomCategories: Boolean = true,
 ) {
     TagFlow {
         speaker.domains.forEach { domain ->
@@ -164,13 +167,17 @@ fun SpeakerTags(
                 highlightTerms = highlightTerms,
             )
         }
-        customCategoryNames.forEach { categoryName ->
-            TagChip(
-                text = categoryName,
-                container = Color(0xFFFFF3E0),
-                content = Color(0xFFE65100),
-                highlightTerms = highlightTerms,
-            )
+        // The detail screen shows custom categories in their own section
+        // (C4), so it passes showCustomCategories = false to avoid repeats.
+        if (showCustomCategories) {
+            customCategoryNames.forEach { categoryName ->
+                TagChip(
+                    text = categoryName,
+                    container = Color(0xFFFFF3E0),
+                    content = Color(0xFFE65100),
+                    highlightTerms = highlightTerms,
+                )
+            }
         }
         northBadges(speaker).forEach { badge ->
             TagChip(
@@ -210,33 +217,74 @@ fun RelevanceButtons(
     interestingActive: Boolean = speaker.relevance == Relevance.INTERESTING,
     showIrrelevant: Boolean = true,
 ) {
+    // A1 (1.1.0): both labels stay on one line and both buttons keep the
+    // same height, also at Large font and above. Slim horizontal padding
+    // leaves the label itself as much room as possible.
+    val buttonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        val buttonModifier = Modifier.weight(1f).height(48.dp)
         if (interestingActive) {
             Button(
                 onClick = onInteresting,
-                modifier = Modifier.weight(1f),
+                modifier = buttonModifier,
                 colors = ButtonDefaults.buttonColors(containerColor = StatusColors.interesting),
-            ) { Text("✓ מעניין") }
+                contentPadding = buttonPadding,
+            ) {
+                Text(
+                    "✓ מעניין",
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         } else {
-            OutlinedButton(onClick = onInteresting, modifier = Modifier.weight(1f)) {
-                Text("✓ מעניין", color = StatusColors.interesting)
+            OutlinedButton(
+                onClick = onInteresting,
+                modifier = buttonModifier,
+                contentPadding = buttonPadding,
+            ) {
+                Text(
+                    "✓ מעניין",
+                    color = StatusColors.interesting,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         if (showIrrelevant) {
             if (speaker.relevance == Relevance.IRRELEVANT) {
                 Button(
                     onClick = onIrrelevant,
-                    modifier = Modifier.weight(1f),
+                    modifier = buttonModifier,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = StatusColors.irrelevant,
                     ),
-                ) { Text("✕ לא רלוונטי") }
+                    contentPadding = buttonPadding,
+                ) {
+                    Text(
+                        "✕ לא רלוונטי",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             } else {
-                OutlinedButton(onClick = onIrrelevant, modifier = Modifier.weight(1f)) {
-                    Text("✕ לא רלוונטי", color = StatusColors.irrelevant)
+                OutlinedButton(
+                    onClick = onIrrelevant,
+                    modifier = buttonModifier,
+                    contentPadding = buttonPadding,
+                ) {
+                    Text(
+                        "✕ לא רלוונטי",
+                        color = StatusColors.irrelevant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

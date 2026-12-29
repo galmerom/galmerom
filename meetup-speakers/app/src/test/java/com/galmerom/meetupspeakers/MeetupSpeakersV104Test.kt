@@ -409,7 +409,7 @@ class MeetupSpeakersV104Test {
     fun detailScreenSource() {
         val detail = mainSource("SpeakerDetailScreen.kt")
         assertFalse(detail.contains("הוספה לרשימה"))
-        assertFalse(detail.contains("קטגוריות"))
+        assertTrue(detail.contains("קטגוריות שהוספת"))
         assertFalse(detail.contains("לא רלוונטי"))
         assertTrue(detail.contains("LinkedIn"))
         assertTrue(detail.contains("מחיקה"))
@@ -417,10 +417,10 @@ class MeetupSpeakersV104Test {
         assertTrue(detail.contains("SpeakerListsAssignmentDialog("))
         assertTrue(detail.contains("showIrrelevant = false"))
         // LinkedIn/delete row is above the past-talks section.
-        assertBefore(detail, "Text(\"LinkedIn\"", "הרצאות קודמות")
+        assertBefore(detail, "\"LinkedIn\",", "הרצאות קודמות")
         // Rating and outreach dropdowns stay.
         assertTrue(detail.contains("label = \"ציון\""))
-        assertTrue(detail.contains("label = \"פנייה\""))
+        assertTrue(detail.contains("סטטוס פנייה"))
     }
 
     @Test
@@ -463,14 +463,14 @@ class MeetupSpeakersV104Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.0.9\""))
+        assertTrue(gradle.contains("versionName = \"1.1.0\""))
         assertFalse(gradle.contains("versionName = \"1.0.4\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.0.9"))
+        assertTrue(readme.contains("1.1.0"))
         assertTrue(readme.contains("ניהול רשימות"))
         assertTrue(readme.contains("__hidden_speaker_lists__"))
         assertTrue(readme.contains("hiddenSpeakerListIds"))

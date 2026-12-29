@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -46,6 +47,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,14 +61,14 @@ import java.util.Locale
 /** A LinkedIn link shared into the app (ACTION_SEND). [nonce] makes repeats distinct. */
 data class SharedLinkRequest(val text: String, val nonce: Int)
 
-private enum class MainTab(val hebrew: String, val glyph: String) {
-    SPEAKERS("מרצים", "👥"),
-    COMMUNITIES("קהילות", "⬡"),
-    RELEVANCE("מעניינים", "★"),
+private enum class MainTab(val hebrew: String, val iconRes: Int) {
+    SPEAKERS("מרצים", R.drawable.ic_nav_people),
+    COMMUNITIES("קהילות", R.drawable.ic_nav_communities),
+    RELEVANCE("מעניינים", R.drawable.ic_nav_star),
 }
 
 private sealed interface Overlay {
-    data class SpeakerDetail(val speakerId: String) : Overlay
+    data class SpeakerDetail(val speakerId: String, val sequenceIds: List<String> = emptyList()) : Overlay
     data class QuickAdd(val initialText: String) : Overlay
     data class CommunityEvents(val communityId: String) : Overlay
 }
@@ -92,6 +96,13 @@ fun AppShell(
     var showListManagement by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     val speakerListState = remember { SpeakerListState() }
+
+    val context = LocalContext.current
+    LaunchedEffect(uiState.speakers, uiState.blocklist) {
+        applyPendingCategories(context, uiState.visibleSpeakers) { speakerId, categoryIds ->
+            appState.setSpeakerCustomCategories(speakerId, categoryIds)
+        }
+    }
 
     LaunchedEffect(sharedLink?.nonce) {
         if (sharedLink != null) {
@@ -141,7 +152,7 @@ fun AppShell(
                             NavigationBarItem(
                                 selected = tab == item,
                                 onClick = { tab = item },
-                                icon = { Text(item.glyph, fontSize = 20.sp) },
+                                icon = { Icon(painterResource(item.iconRes), contentDescription = item.hebrew) },
                                 label = { Text(item.hebrew) },
                             )
                         }
@@ -191,6 +202,10 @@ fun AppShell(
                                         uiState = uiState,
                                         onOpenMenu = openMenu,
                                         onBack = { overlay = null },
+                                        sequenceIds = current.sequenceIds,
+                                        onNavigate = { id ->
+                                            overlay = Overlay.SpeakerDetail(id, current.sequenceIds)
+                                        },
                                     )
                                 } else {
                                     EmptyMessage("המרצה לא נמצא במאגר.")
@@ -214,8 +229,8 @@ fun AppShell(
                                         appState = appState,
                                         onOpenMenu = openMenu,
                                         onBack = { overlay = null },
-                                        onOpenSpeaker = { id ->
-                                            overlay = Overlay.SpeakerDetail(id)
+                                        onOpenSpeaker = { id, sequence ->
+                                            overlay = Overlay.SpeakerDetail(id, sequence)
                                         },
                                     )
                                 } else {
@@ -227,8 +242,8 @@ fun AppShell(
                                     uiState = uiState,
                                     listState = speakerListState,
                                     onOpenMenu = openMenu,
-                                    onOpenSpeaker = { id ->
-                                        overlay = Overlay.SpeakerDetail(id)
+                                    onOpenSpeaker = { id, sequence ->
+                                        overlay = Overlay.SpeakerDetail(id, sequence)
                                     },
                                     onSetRelevance = { id, relevance ->
                                         appState.setRelevance(id, relevance)
@@ -250,8 +265,8 @@ fun AppShell(
                                 MainTab.RELEVANCE -> RelevanceScreen(
                                     uiState = uiState,
                                     onOpenMenu = openMenu,
-                                    onOpenSpeaker = { id ->
-                                        overlay = Overlay.SpeakerDetail(id)
+                                    onOpenSpeaker = { id, sequence ->
+                                        overlay = Overlay.SpeakerDetail(id, sequence)
                                     },
                                     onSetRelevance = { id, relevance ->
                                         appState.setRelevance(id, relevance)
@@ -284,6 +299,9 @@ fun AppShell(
     if (showListManagement) {
         ListManagementDialog(
             lists = uiState.speakerLists,
+            speakerCounts = uiState.speakerLists.associate { list ->
+                list.id to speakersInNamedList(list, uiState.speakers, uiState.blocklist).size
+            },
             hiddenListIds = uiState.hiddenSpeakerListIds.toSet(),
             onHide = { list -> appState.hideSpeakerList(list.id) },
             onRestore = { list -> appState.restoreSpeakerList(list.id) },
@@ -299,6 +317,15 @@ fun AppShell(
             builtInDomains = uiState.taxonomy.domains.ifEmpty { Domains.ALL },
             hiddenBuiltInDomains = uiState.hiddenBuiltInDomains,
             customCategories = uiState.customCategories,
+            customCounts = uiState.customCategories.associate { category ->
+                category.id to visibleSpeakers(uiState.speakers, uiState.blocklist)
+                    .count { category.id in it.customCategoryIds }
+            },
+            builtInCounts = (uiState.taxonomy.domains.ifEmpty { Domains.ALL })
+                .associateWith { domain ->
+                    visibleSpeakers(uiState.speakers, uiState.blocklist)
+                        .count { domain in it.domains }
+                },
             onHideBuiltIn = { domain -> appState.hideBuiltInCategory(domain) },
             onRestoreBuiltIn = { domain -> appState.restoreBuiltInCategory(domain) },
             onRenameCustom = { category, name ->
@@ -338,36 +365,83 @@ private fun SideMenuContent(
         Text("הגדרות תצוגה ועדכון", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(16.dp))
 
-        Text("ערכת צבע", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "ניהול",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
         Row(
+            modifier = Modifier.fillMaxWidth().clickable { onManageLists() }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) { Text("☰", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.size(12.dp))
+            Text("ניהול רשימות", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { onManageCategories() }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) { Text("▦", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.size(12.dp))
+            Text("ניהול קטגוריות", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(16.dp))
+
+        Text(
+            "תצוגה",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text("צבעים", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        FlowRow(
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             AppThemeId.entries.forEach { theme ->
+                val active = theme == prefs.theme
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable { onTheme(theme) }.padding(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(theme.backgroundArgb))
+                        .border(
+                            width = if (active) 2.dp else 1.dp,
+                            color = if (active) Color(theme.accentArgb)
+                            else MaterialTheme.colorScheme.outlineVariant,
+                            shape = RoundedCornerShape(14.dp),
+                        )
+                        .clickable { onTheme(theme) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
                     Box(
-                        Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color(theme.accentArgb))
-                            .border(
-                                width = if (theme == prefs.theme) 3.dp else 0.dp,
-                                color = if (theme == prefs.theme) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    Color.Transparent
-                                },
-                                shape = CircleShape,
-                            ),
+                        Modifier.size(28.dp).clip(CircleShape)
+                            .background(Color(theme.accentArgb)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (active) Text("✓", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        theme.hebrew,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false,
                     )
-                    Text(theme.hebrew, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
 
         Text("גודל גופן", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -375,29 +449,22 @@ private fun SideMenuContent(
                 FilterChip(
                     selected = level == prefs.fontSize,
                     onClick = { onFontSize(level) },
-                    label = { Text(level.hebrew) },
+                    label = {
+                        Text(
+                            level.hebrew,
+                            fontSize = (14f * level.scale).sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
                 )
             }
         }
-        Spacer(Modifier.height(16.dp))
-
+        Spacer(Modifier.height(8.dp))
         Text(
-            "ניהול קטגוריות",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onManageCategories() }
-                .padding(vertical = 8.dp),
-        )
-        Text(
-            "ניהול רשימות",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onManageLists() }
-                .padding(vertical = 8.dp),
+            "כך ייראה הטקסט באפליקציה",
+            fontSize = (16f * prefs.fontSize.scale).sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
 
