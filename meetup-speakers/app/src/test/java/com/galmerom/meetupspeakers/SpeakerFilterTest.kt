@@ -114,9 +114,6 @@ class SpeakerFilterTest {
     @Test
     fun residenceFilters() {
         assertEquals(listOf("a"), ids(SpeakerFilters(residence = ResidenceFilter.NORTH)))
-        assertEquals(listOf("b"), ids(SpeakerFilters(residence = ResidenceFilter.REST)))
-        assertEquals(listOf("c"), ids(SpeakerFilters(residence = ResidenceFilter.ABROAD)))
-        assertEquals(listOf("d"), ids(SpeakerFilters(residence = ResidenceFilter.UNKNOWN)))
     }
 
     @Test
@@ -124,8 +121,6 @@ class SpeakerFilterTest {
         assertEquals(3, ids(SpeakerFilters(talkLocation = TalkLocationFilter.ALL_COUNTRY)).size)
         // Krayot line and north only: the Haifa talk does not count as north.
         assertEquals(listOf("b"), ids(SpeakerFilters(talkLocation = TalkLocationFilter.NORTH)))
-        // Rest of the country includes a Haifa talk.
-        assertEquals(listOf("a"), ids(SpeakerFilters(talkLocation = TalkLocationFilter.REST)))
     }
 
     @Test
@@ -144,7 +139,7 @@ class SpeakerFilterTest {
     fun filtersCombineWithAnd() {
         val filters = SpeakerFilters(
             domain = "מוצר",
-            residence = ResidenceFilter.REST,
+            residence = ResidenceFilter.ALL_COUNTRY,
             talkLocation = TalkLocationFilter.NORTH,
             outreach = OutreachStatus.CONTACTED,
         )

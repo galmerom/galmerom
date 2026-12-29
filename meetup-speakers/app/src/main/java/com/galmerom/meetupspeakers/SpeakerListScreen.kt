@@ -796,11 +796,13 @@ fun SpeakerListScreen(
                 }
             } else {
                 EmptyMessage(
-                    if (keywordState.keywords.isNotEmpty()) {
-                        "לא נמצאו מרצים שמתאימים למילות המפתח"
-                    } else {
-                        "אין מרצים שמתאימים לסינון"
-                    },
+                    speakersEmptyMessage(
+                        hasKeywords = keywordState.keywords.isNotEmpty(),
+                        customCategoryId = filters.customCategoryId,
+                        customCategoryMemberCount = filters.customCategoryId?.let { id ->
+                            uiState.visibleSpeakers.count { id in it.customCategoryIds }
+                        } ?: 0,
+                    ),
                 )
             }
         } else {

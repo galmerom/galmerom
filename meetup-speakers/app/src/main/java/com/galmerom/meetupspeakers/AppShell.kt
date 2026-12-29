@@ -95,6 +95,14 @@ fun AppShell(
     var showCategoryManagement by remember { mutableStateOf(false) }
     var showListManagement by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
+    val listsSelection = remember { ListsScreenSelection() }
+    LaunchedEffect(tab) {
+        if (tab != MainTab.RELEVANCE) {
+            listsSelection.selectedListId = null
+            listsSelection.initialApplied = false
+            listsSelection.userChose = false
+        }
+    }
     val speakerListState = remember { SpeakerListState() }
 
     val context = LocalContext.current
@@ -264,6 +272,7 @@ fun AppShell(
                                 )
                                 MainTab.RELEVANCE -> RelevanceScreen(
                                     uiState = uiState,
+                                    listsSelection = listsSelection,
                                     onOpenMenu = openMenu,
                                     onOpenSpeaker = { id, sequence ->
                                         overlay = Overlay.SpeakerDetail(id, sequence)

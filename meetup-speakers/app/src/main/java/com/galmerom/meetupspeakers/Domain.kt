@@ -98,21 +98,15 @@ fun visibleSpeakers(speakers: List<Speaker>, blocklist: Blocklist): List<Speaker
 // ---------------------------------------------------------------- filters
 
 fun matchesResidence(speaker: Speaker, filter: ResidenceFilter): Boolean = when (filter) {
-    // Default «כל הארץ»: Israel + unknown (abroad excluded).
+    // Default «הכל»: Israel + unknown (abroad excluded).
     ResidenceFilter.ALL_COUNTRY -> speaker.residenceRegion != "abroad"
     ResidenceFilter.NORTH -> speaker.livesInNorth
-    ResidenceFilter.REST -> speaker.residenceRegion == "rest"
-    ResidenceFilter.ABROAD -> speaker.residenceRegion == "abroad"
-    ResidenceFilter.UNKNOWN -> speaker.residenceRegion.isBlank() || speaker.residenceRegion == "unknown"
 }
 
 fun matchesTalkLocation(speaker: Speaker, filter: TalkLocationFilter): Boolean = when (filter) {
     TalkLocationFilter.ALL_COUNTRY -> true
     // Krayot line and north only; Haifa itself does not count (stored boolean).
     TalkLocationFilter.NORTH -> speaker.spokeInNorth
-    TalkLocationFilter.REST ->
-        speaker.talks.any { it.locationBucket == "rest" || it.locationBucket == "haifa" } ||
-            (speaker.talks.isEmpty() && speaker.physicalTalksInIsrael > 0 && !speaker.spokeInNorth)
 }
 
 fun matchesFilters(speaker: Speaker, filters: SpeakerFilters): Boolean {
@@ -307,6 +301,33 @@ fun sharonRatingBadgeText(rating: Int?): String =
     validRating(rating)?.toString() ?: "—"
 
 /** Custom lists still shown (hidden ones removed); unknown hidden ids are ignored. */
+/**
+ * Initial list on the «רשימות» screen (1.1.2): when Sharon has other
+ * (active, non-hidden) lists, open on the first of them instead of the
+ * default «מעניינים» list, which she does not use. Returns null
+ * («מעניינים») when there are no custom lists. Only the initial selection
+ * changes; choosing «מעניינים» in the dropdown still shows it.
+ */
+fun initialListsScreenListId(activeLists: List<NamedSpeakerList>): String? =
+    activeLists.firstOrNull()?.id
+
+const val EMPTY_CUSTOM_CATEGORY_HINT =
+    "עדיין לא שויכו מרצים לקטגוריה הזו — אפשר לשייך מרצים מתוך הכרטיס שלהם"
+
+/**
+ * Empty-state text on the speakers screen (1.1.2): an empty custom
+ * category gets a short explanation of how to assign speakers to it.
+ */
+fun speakersEmptyMessage(
+    hasKeywords: Boolean,
+    customCategoryId: String?,
+    customCategoryMemberCount: Int,
+): String = when {
+    customCategoryId != null && customCategoryMemberCount == 0 -> EMPTY_CUSTOM_CATEGORY_HINT
+    hasKeywords -> "לא נמצאו מרצים שמתאימים למילות המפתח"
+    else -> "אין מרצים שמתאימים לסינון"
+}
+
 fun visibleSpeakerLists(
     lists: List<NamedSpeakerList>,
     hiddenListIds: Set<String>,

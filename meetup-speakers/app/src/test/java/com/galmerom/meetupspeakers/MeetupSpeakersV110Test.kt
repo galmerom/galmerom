@@ -351,10 +351,10 @@ class MeetupSpeakersV110Test {
     @Test
     fun version110() {
         val gradle = projectFile("build.gradle.kts", "app/build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.1.1\""))
+        assertTrue(gradle.contains("versionName = \"1.1.2\""))
         assertTrue(gradle.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.1.1"))
+        assertTrue(readme.contains("1.1.2"))
     }
 }

@@ -77,10 +77,14 @@ fun RelevanceScreen(
     onRenameList: (String, String) -> Unit = { _, _ -> },
     onDeleteList: (String) -> Unit = {},
     onRemoveFromList: (String, String) -> Unit = { _, _ -> },
+    listsSelection: ListsScreenSelection = remember { ListsScreenSelection() },
 ) {
     var tab by remember { mutableStateOf(Relevance.INTERESTING) }
     var search by remember { mutableStateOf("") }
-    var selectedListId by remember { mutableStateOf<String?>(null) }
+    var selectedListId by remember { mutableStateOf(listsSelection.selectedListId) }
+    // 1.1.2: once per visit to the tab, open on the first custom list when
+    // Sharon has custom lists (the default «מעניינים» list is unused).
+    var initialListApplied by remember { mutableStateOf(listsSelection.initialApplied) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -104,6 +108,18 @@ fun RelevanceScreen(
         ) {
             selectedListId = null
         }
+    }
+    LaunchedEffect(activeLists, initialListApplied) {
+        if (!initialListApplied && activeLists.isNotEmpty()) {
+            initialListApplied = true
+            listsSelection.initialApplied = true
+            if (!listsSelection.userChose) {
+                selectedListId = initialListsScreenListId(activeLists)
+            }
+        }
+    }
+    LaunchedEffect(selectedListId) {
+        listsSelection.selectedListId = selectedListId
     }
     val activeSpeakers = when {
         tab == Relevance.IRRELEVANT ->
@@ -241,6 +257,9 @@ fun RelevanceScreen(
                                 text = { Text(option) },
                                 onClick = {
                                     showListMenu = false
+                                    listsSelection.userChose = true
+                                    initialListApplied = true
+                                    listsSelection.initialApplied = true
                                     selectedListId = if (index == 0) {
                                         null
                                     } else {
@@ -888,4 +907,15 @@ private fun EventCard(
             }
         }
     }
+}
+
+/**
+ * «רשימות» selection kept in the app shell (1.1.2), so opening a speaker
+ * card and coming back keeps the chosen list. Reset when leaving the tab,
+ * so each new visit applies the initial selection again.
+ */
+class ListsScreenSelection {
+    var selectedListId: String? = null
+    var initialApplied: Boolean = false
+    var userChose: Boolean = false
 }

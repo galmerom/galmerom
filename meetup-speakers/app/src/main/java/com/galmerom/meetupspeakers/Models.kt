@@ -169,19 +169,18 @@ data class PendingSpeaker(
 )
 
 /** מגורים filter. ALL_COUNTRY is the default: Israel + unknown. */
+/** מגורים filter (1.1.2): only «הכל» (Israel + unknown, abroad hidden) and «צפון הארץ». */
 enum class ResidenceFilter(val hebrew: String) {
-    ALL_COUNTRY("כל הארץ"),
+    ALL_COUNTRY("הכל"),
     NORTH("צפון הארץ"),
-    REST("שאר הארץ"),
-    ABROAD("מחוץ לישראל"),
-    UNKNOWN("לא ידוע"),
 }
 
 /** הרצה filter (where the speaker gave talks). NORTH = Krayot line and north, not Haifa. */
+/** הרצה filter (where the speaker gave talks). NORTH = Krayot line and north, not Haifa.
+ *  1.1.2: only «הכל» and «צפון הארץ». */
 enum class TalkLocationFilter(val hebrew: String) {
-    ALL_COUNTRY("כל הארץ"),
+    ALL_COUNTRY("הכל"),
     NORTH("צפון הארץ"),
-    REST("שאר הארץ"),
 }
 
 enum class SpeakerSort(val hebrew: String) {
