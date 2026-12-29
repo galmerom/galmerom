@@ -1,10 +1,16 @@
 package com.galmerom.meetupspeakers
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -12,19 +18,25 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -38,6 +50,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -116,6 +137,12 @@ private fun Modifier.searchLongPressTip(onLongPress: () -> Unit): Modifier {
     }
 }
 
+/** Active smart-search chip label, for example «✨ construction ×» (R106-2). */
+fun smartSearchChipLabel(query: String): String = "✨ " + query.trim() + " ×"
+
+/** Blank text never starts a smart search; it only arms [SpeakerListState.smartPending]. */
+fun shouldStartSmartSearch(text: String): Boolean = text.isNotBlank()
+
 /** List UI state kept in the shell, so returning from a card does not reset or jump. */
 class SpeakerListState {
     var filters by mutableStateOf(SpeakerFilters())
@@ -151,6 +178,12 @@ class SpeakerListState {
     var smartResults by mutableStateOf<List<SpeakerSearchResult>?>(null)
     var smartExpandedUsed by mutableStateOf(false)
 
+    /** Smart search chosen while the field was empty (1.2.0, R106-2). */
+    var smartPending by mutableStateOf(false)
+
+    /** Smart search requested before the index finished loading (R106-2). */
+    var smartWaitingForIndex by mutableStateOf(false)
+
     /** Active ambiguous-term chip choice (section E2), null when none. */
     var disambiguationChoice by mutableStateOf<DisambiguationChoice?>(null)
 
@@ -165,6 +198,7 @@ class SpeakerListState {
  * Speaker list (mockups 01 + 08, locked decisions win):
  * one filter-dropdown row, keyword search BELOW it, count + sort, cards.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SpeakerListScreen(
     uiState: AppUiState,
@@ -175,11 +209,13 @@ fun SpeakerListScreen(
     modifier: Modifier = Modifier,
     onSaveSpeakerLists: (Speaker, Boolean, Set<String>) -> Unit = { _, _, _ -> },
     onCreateList: (String) -> Unit = {},
+    onAddFromLink: () -> Unit = {},
 ) {
     var showSearchTip by remember { mutableStateOf(false) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var listsDialogSpeakerId by remember { mutableStateOf<String?>(null) }
+    val searchFocusRequester = remember { FocusRequester() }
     val filters = listState.filters
     val keywordState = listState.keywordState
 
@@ -239,9 +275,21 @@ fun SpeakerListScreen(
     // Runs smart search immediately (no debounce) for the current text,
     // filters, mode and sort. The run itself is in the effect below.
     fun requestSmartSearch(scrollToTop: Boolean) {
-        val currentIndex = searchIndex ?: return
         val currentKeywordState = listState.keywordState
-        if (currentKeywordState.text.isBlank()) return
+        if (!shouldStartSmartSearch(currentKeywordState.text)) return
+        val currentIndex = searchIndex
+        if (currentIndex == null) {
+            // R106-2: remember the request; it runs when the index is ready.
+            if (listState.smartText != currentKeywordState.text) {
+                listState.smartResults = null
+                listState.smartExpandedUsed = false
+            }
+            listState.smartActive = true
+            listState.smartText = currentKeywordState.text
+            listState.smartWaitingForIndex = true
+            return
+        }
+        listState.smartWaitingForIndex = false
         if (listState.smartText != currentKeywordState.text) {
             // New text: do not keep showing the previous smart results.
             listState.smartResults = null
@@ -260,9 +308,11 @@ fun SpeakerListScreen(
         )
     }
 
-    // «חפש», «חזרה לחיפוש רגיל», clearing and «איפוס» all return to
+    // «חפש», the regular-search menu option, clearing and «איפוס» return to
     // regular search with the text currently in the field, at once.
     fun returnToRegularSearch() {
+        listState.smartPending = false
+        listState.smartWaitingForIndex = false
         listState.smartActive = false
         listState.smartText = ""
         listState.smartResults = null
@@ -275,6 +325,9 @@ fun SpeakerListScreen(
     // Changing the text returns to regular search; text that is no longer
     // ambiguous also hides the chips and clears their filter (E2).
     fun onSearchTextChanged(newText: String) {
+        if (newText.isBlank()) {
+            listState.smartWaitingForIndex = false
+        }
         if (listState.smartActive && newText != listState.smartText) {
             listState.smartActive = false
             listState.smartText = ""
@@ -337,7 +390,8 @@ fun SpeakerListScreen(
     // update never shows stale smart results.
     LaunchedEffect(searchIndex) {
         if (searchIndex != null && listState.smartActive) {
-            requestSmartSearch(scrollToTop = false)
+            // A request that waited for the index keeps its scroll-to-top.
+            requestSmartSearch(scrollToTop = listState.smartWaitingForIndex)
         }
     }
 
@@ -471,6 +525,30 @@ fun SpeakerListScreen(
             title = AppConfig.APP_NAME,
             onOpenMenu = onOpenMenu,
             titleMaxLines = 1,
+            action = {
+                // R106-1: compact «+ הוספה» pill at the top-left.
+                Button(
+                    onClick = onAddFromLink,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 40.dp),
+                ) {
+                    Text(
+                        "+ הוספה",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            },
         )
 
         if (uiState.status.message.isNotBlank() &&
@@ -602,25 +680,43 @@ fun SpeakerListScreen(
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .focusRequester(searchFocusRequester)
                         .searchLongPressTip { showSearchTip = true },
                 )
-                Button(
-                    onClick = {
-                        // Apply the field text at once, no 250 ms wait,
-                        // and return to regular search (E1).
-                        returnToRegularSearch()
+                SplitSearchButton(
+                    smartSelected = listState.smartActive || listState.smartPending,
+                    onSearch = {
+                        // R106-2: pending smart search runs once here;
+                        // otherwise regular search at once, no debounce.
+                        if (listState.smartPending &&
+                            shouldStartSmartSearch(keywordState.text)
+                        ) {
+                            listState.smartPending = false
+                            requestSmartSearch(scrollToTop = true)
+                        } else {
+                            returnToRegularSearch()
+                        }
                         keyboardController?.hide()
                         focusManager.clearFocus()
                     },
-                    modifier = Modifier.height(56.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    Text("חפש", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                }
+                    onSelectRegular = {
+                        listState.smartPending = false
+                        returnToRegularSearch()
+                    },
+                    onSelectSmart = {
+                        if (shouldStartSmartSearch(keywordState.text)) {
+                            listState.smartPending = false
+                            requestSmartSearch(scrollToTop = true)
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                        } else {
+                            // Empty field: arm smart search and focus the field.
+                            listState.smartPending = true
+                            searchFocusRequester.requestFocus()
+                            keyboardController?.show()
+                        }
+                    },
+                )
             }
             // Ambiguous-term chips (E2), directly below the search row.
             // Tapping the active chip again clears the filter. The row
@@ -659,63 +755,59 @@ fun SpeakerListScreen(
                     }
                 }
             }
-            // «חיפוש חכם» (E1) on a slim row under the search row, aligned
-            // to the left (the end side in RTL), so three controls never
-            // clip the search row at very large fonts.
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Spacer(Modifier.weight(1f))
-                OutlinedButton(
-                    onClick = {
-                        requestSmartSearch(scrollToTop = true)
-                        keyboardController?.hide()
-                        focusManager.clearFocus()
-                    },
-                    enabled = keywordState.text.isNotBlank() && index != null,
-                    modifier = Modifier.height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                ) {
-                    Text("חיפוש חכם", maxLines = 1, softWrap = false)
-                }
-            }
+            // R106-2: active smart search is one chip below the search
+            // row (after any disambiguation chips), with compact status.
             if (listState.smartActive) {
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = if (listState.smartResults == null) {
-                            "חיפוש חכם: מחפש…"
-                        } else {
-                            "חיפוש חכם: נמצאו " + results.size + " מרצים" +
-                                if (listState.smartExpandedUsed) {
-                                    " · כולל תוצאות קרובות"
-                                } else {
-                                    ""
-                                }
+                    FilterChip(
+                        selected = true,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor =
+                                MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary,
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        ),
+                        onClick = {
+                            listState.keywordState = keywordState.clear()
+                            listState.disambiguationChoice = null
+                            returnToRegularSearch()
                         },
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        label = {
+                            Text(
+                                smartSearchChipLabel(bidi(listState.smartText.trim())),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
-                    TextButton(
-                        onClick = { returnToRegularSearch() },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text("חזרה לחיפוש רגיל", maxLines = 1, softWrap = false)
+                    if (listState.smartResults == null) {
+                        Text(
+                            "מחפש…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    } else if (listState.smartExpandedUsed) {
+                        Text(
+                            "כולל תוצאות קרובות",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }
-            if (keywordState.keywords.isNotEmpty()) {
+            if (!listState.smartActive && keywordState.keywords.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 TagFlow {
                     keywordState.keywords.forEach { keyword ->
@@ -840,7 +932,7 @@ fun SpeakerListScreen(
                         },
                     )
                 }
-                item { Spacer(Modifier.height(72.dp)) }
+                item { Spacer(Modifier.height(16.dp)) }
             }
         }
     }
@@ -931,6 +1023,129 @@ private fun SearchModeOption(
         Column(modifier = Modifier.weight(1f)) {
             Text(label, fontWeight = FontWeight.Bold)
             Text(hint, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/**
+ * Split «חפש | ▾» button (1.2.0, R106-2): the main part searches at once,
+ * the arrow part only opens the regular/smart menu. Solid primary pill,
+ * 56dp high, white content, also with an empty field.
+ */
+@Composable
+private fun SplitSearchButton(
+    smartSelected: Boolean,
+    onSearch: () -> Unit,
+    onSelectRegular: () -> Unit,
+    onSelectSmart: () -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier = Modifier
+                .height(56.dp)
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.primary),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clickable { onSearch() }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("חפש",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 10.dp)
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(Color.White.copy(alpha = 0.4f)),
+            )
+            Box(
+                modifier = Modifier
+                    .width(44.dp)
+                    .fillMaxHeight()
+                    .clickable { menuExpanded = true }
+                    .semantics { contentDescription = "אפשרויות חיפוש" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron),
+                    contentDescription = "אפשרויות חיפוש",
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .rotate(if (menuExpanded) 180f else 0f),
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface),
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("חיפוש רגיל", maxLines = 1, softWrap = false)
+                        Text(
+                            "התאמה ישירה ומילים נרדפות",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                trailingIcon = {
+                    if (!smartSelected) {
+                        Text("✓", color = MaterialTheme.colorScheme.primary)
+                    }
+                },
+                modifier = if (!smartSelected) {
+                    Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+                } else {
+                    Modifier
+                },
+                onClick = {
+                    menuExpanded = false
+                    onSelectRegular()
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("✨ חיפוש חכם", maxLines = 1, softWrap = false)
+                        Text(
+                            "הרחבה דו־לשונית ותחומי קשר",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                trailingIcon = {
+                    if (smartSelected) {
+                        Text("✓", color = MaterialTheme.colorScheme.primary)
+                    }
+                },
+                modifier = if (smartSelected) {
+                    Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+                } else {
+                    Modifier
+                },
+                onClick = {
+                    menuExpanded = false
+                    onSelectSmart()
+                },
+            )
         }
     }
 }

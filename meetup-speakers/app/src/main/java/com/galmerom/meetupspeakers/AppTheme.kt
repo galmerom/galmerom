@@ -67,6 +67,20 @@ object StatusColors {
     val searchHighlight = Color(0xFFFFF1A8)
 }
 
+/** Calm grey-blue speaker-card tags (1.2.0, R106-3), same in all themes. */
+object SpeakerTagColors {
+    val background = Color(0xFFEEF2F7)
+    val content = Color(0xFF475569)
+}
+
+/** Visible light-blue active bottom-navigation tab (1.2.0, R106-5). */
+object BottomNavColors {
+    val container = Color(0xFFF2F6FC)
+    val indicator = Color(0xFFB8DAF8)
+    val selectedContent = Color(0xFF0D47A1)
+    val unselectedContent = Color(0xFF45556C)
+}
+
 fun colorSchemeFor(theme: AppThemeId) = lightColorScheme(
     primary = Color(theme.accentArgb),
     onPrimary = Color.White,

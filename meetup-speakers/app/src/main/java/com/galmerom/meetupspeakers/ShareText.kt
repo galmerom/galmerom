@@ -20,6 +20,10 @@ fun listShareText(listName: String, speakers: List<Speaker>): String {
         if (city.isNotEmpty()) {
             builder.append("\n").append(city)
         }
+        // R106-7: Sharon's rating only when a valid 1..5 rating exists.
+        validRating(speaker.sharonRating)?.let { rating ->
+            builder.append("\n").append("ציון של שרון: ").append(rating).append("★")
+        }
         val linkedin = speaker.linkedinUrl.trim()
         if (linkedin.isNotEmpty()) {
             builder.append("\n").append(linkedin)

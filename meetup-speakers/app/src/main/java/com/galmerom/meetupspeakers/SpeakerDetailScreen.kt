@@ -35,6 +35,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -49,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
@@ -141,7 +145,22 @@ fun SpeakerDetailScreen(
             title = "כרטיס מרצה",
             onOpenMenu = onOpenMenu,
             action = {
-                OutlinedButton(onClick = onBack) { Text("חזרה ›") }
+                // R106-6: circular icon-only back arrow (right in RTL).
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron),
+                        contentDescription = "חזרה",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(24.dp).rotate(-90f),
+                    )
+                }
             },
         )
         Column(
@@ -200,9 +219,17 @@ fun SpeakerDetailScreen(
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                             )
-                            if (speaker.companyTitle.isNotBlank()) {
+                            // R106-4: organization and role on separate lines.
+                            if (speaker.company.isNotBlank()) {
                                 Text(
-                                    text = speaker.companyTitle,
+                                    text = bidi(speaker.company.trim()),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (speaker.title.isNotBlank()) {
+                                Text(
+                                    text = bidi(speaker.title.trim()),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -216,18 +243,18 @@ fun SpeakerDetailScreen(
                                 )
                             }
                         }
-                        OutlinedButton(
+                        // R106-6: subtle icon-only trash; confirmation unchanged.
+                        IconButton(
                             onClick = { showDeleteDialog = true },
-                            contentPadding = PaddingValues(
-                                horizontal = 10.dp,
-                                vertical = 6.dp,
-                            ),
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White),
                         ) {
-                            Text(
-                                "מחיקה",
-                                color = StatusColors.irrelevant,
-                                maxLines = 1,
-                                softWrap = false,
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = "מחיקה",
+                                tint = Color(0xFFB65A5A),
                             )
                         }
                     }
@@ -285,6 +312,48 @@ fun SpeakerDetailScreen(
                         }
                     }
                 }
+            }
+
+            // R106-6: rating and notes directly under the blue header.
+            SectionCard(title = "דירוג והערות") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CompactDropdown(
+                        label = "ציון",
+                        valueText = ratingDropdownValueText(speaker.sharonRating),
+                        options = RATING_DROPDOWN_OPTIONS,
+                        onSelect = { index ->
+                            appState.setRating(speaker.id, ratingForDropdownIndex(index))
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    )
+                    MeetupCountCircle(count = greenCircleCount(speaker), size = 44.dp)
+                }
+
+                Text(
+                    text = "הערות של שרון",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    placeholder = { Text("הערות חופשיות") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                )
+                Button(
+                    onClick = {
+                        appState.saveNotes(speaker.id, notes) {
+                            appState.showMessage("ההערות נשמרו.")
+                        }
+                    },
+                    enabled = notes != speaker.notes,
+                ) { Text("שמירת הערות") }
             }
 
             // «הקודם» on the right, «N מתוך M» in the middle, «הבא» on
@@ -403,26 +472,6 @@ fun SpeakerDetailScreen(
                 onSelect = { status -> appState.setOutreach(speaker.id, status) },
             )
 
-            // Compact rating row: rating dropdown and the green
-            // meetup-count circle.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CompactDropdown(
-                    label = "ציון",
-                    valueText = ratingDropdownValueText(speaker.sharonRating),
-                    options = RATING_DROPDOWN_OPTIONS,
-                    onSelect = { index ->
-                        appState.setRating(speaker.id, ratingForDropdownIndex(index))
-                    },
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                )
-                MeetupCountCircle(count = greenCircleCount(speaker), size = 44.dp)
-            }
-
             val talks = talksNewestFirst(speaker).take(5)
             if (talks.isEmpty()) {
                 // One compact muted line instead of the bulky empty card.
@@ -454,24 +503,6 @@ fun SpeakerDetailScreen(
                         TalkSubCard(talk = talk)
                     }
                 }
-            }
-
-            SectionCard(title = "הערות של שרון") {
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    placeholder = { Text("הערות חופשיות") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                )
-                Button(
-                    onClick = {
-                        appState.saveNotes(speaker.id, notes) {
-                            appState.showMessage("ההערות נשמרו.")
-                        }
-                    },
-                    enabled = notes != speaker.notes,
-                ) { Text("שמירת הערות") }
             }
 
             Spacer(Modifier.height(24.dp))

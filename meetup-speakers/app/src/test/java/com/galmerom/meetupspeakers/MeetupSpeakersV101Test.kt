@@ -214,10 +214,11 @@ class MeetupSpeakersV101Test {
             detail.contains("MeetupCountCircle(count = greenCircleCount(speaker), size = 44.dp)"),
         )
         assertTrue(detail.contains("showSummaryCard(speaker.headline, speaker.shortBio)"))
-        // Order: summary, compact row, talks, notes.
-        assertBefore(detail, "showSummaryCard(", "label = \"ציון\"")
-        assertBefore(detail, "label = \"ציון\"", "הרצאות קודמות")
-        assertBefore(detail, "הרצאות קודמות", "הערות של שרון")
+        // Order (1.2.0, R106-6): rating + notes directly under the
+        // header, then summary and talks.
+        assertBefore(detail, "label = \"ציון\"", "הערות של שרון")
+        assertBefore(detail, "הערות של שרון", "showSummaryCard(")
+        assertBefore(detail, "showSummaryCard(", "הרצאות קודמות")
 
         // The shared dropdown keeps its label on one line.
         val uiCommon = mainSource("UiCommon.kt")
@@ -307,7 +308,7 @@ class MeetupSpeakersV101Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.1.2\""))
+        assertTrue(gradle.contains("versionName = \"1.2.0\""))
         assertFalse(gradle.contains("versionName = \"1.0.2\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
@@ -315,7 +316,7 @@ class MeetupSpeakersV101Test {
         assertTrue(gradle.contains("signingConfigs"))
 
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.1.2"))
+        assertTrue(readme.contains("1.2.0"))
         assertFalse(readme.contains("1.0.1"))
     }
 

@@ -1,4 +1,4 @@
-# מרצים למיטאפים (meetup-speakers) v1.1.2
+# מרצים למיטאפים (meetup-speakers) v1.2.0
 
 Android app (Kotlin, Jetpack Compose, Material 3, Hebrew RTL) for finding
 meetup speakers: speaker list with domain/subcategory/residence/talk-location/
@@ -25,7 +25,14 @@ setting render the same text size. Speaker search uses an in-memory index,
 a 250 ms typing debounce and background execution, so typing stays fast
 even with thousands of speakers.
 
-Package: `com.galmerom.meetupspeakers`, versionName `1.1.2`.
+Package: `com.galmerom.meetupspeakers`, versionName `1.2.0`.
+
+1.2.0: «+ הוספה» at the top-left instead of the floating button, split
+«חפש | ▾» search button with regular/smart options and an active
+smart-search chip, muted grey-blue speaker-card tags, organization and
+role on separate lines, a visible light-blue active bottom-navigation
+indicator, a cleaner speaker detail header with «דירוג והערות» directly
+under it, and Sharon's rating in shared list text when a rating exists.
 
 1.0.9: redesigned «ניהול רשימות» and «ניהול קטגוריות» dialogs (cards,
 action pills, sticky add button), removed the «איפוס רלוונטיות» button,

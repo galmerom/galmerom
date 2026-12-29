@@ -76,9 +76,18 @@ fun SpeakerCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
-                    if (speaker.companyTitle.isNotBlank()) {
+                    // R106-4: organization and role on separate lines.
+                    if (speaker.company.isNotBlank()) {
                         HighlightedText(
-                            text = speaker.companyTitle,
+                            text = bidi(speaker.company.trim()),
+                            terms = highlightTerms,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (speaker.title.isNotBlank()) {
+                        HighlightedText(
+                            text = bidi(speaker.title.trim()),
                             terms = highlightTerms,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -154,16 +163,16 @@ fun SpeakerTags(
         speaker.domains.forEach { domain ->
             TagChip(
                 text = domain,
-                container = MaterialTheme.colorScheme.primaryContainer,
-                content = MaterialTheme.colorScheme.onPrimaryContainer,
+                container = SpeakerTagColors.background,
+                content = SpeakerTagColors.content,
                 highlightTerms = highlightTerms,
             )
         }
         speaker.subcategories.forEach { subcategory ->
             TagChip(
                 text = subcategory,
-                container = Color(0xFFE0F2F1),
-                content = Color(0xFF00695C),
+                container = SpeakerTagColors.background,
+                content = SpeakerTagColors.content,
                 highlightTerms = highlightTerms,
             )
         }
@@ -173,8 +182,8 @@ fun SpeakerTags(
             customCategoryNames.forEach { categoryName ->
                 TagChip(
                     text = categoryName,
-                    container = Color(0xFFFFF3E0),
-                    content = Color(0xFFE65100),
+                    container = SpeakerTagColors.background,
+                    content = SpeakerTagColors.content,
                     highlightTerms = highlightTerms,
                 )
             }

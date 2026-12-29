@@ -23,7 +23,7 @@ class MeetupSpeakersV108Test {
             .substringBefore("// Ambiguous-term chips (E2)")
         assertTrue(row.contains("OutlinedTextField("))
         assertTrue(row.contains(".weight(1f)"))
-        assertTrue(row.contains("Text(\"חפש\""))
+        assertTrue(row.contains("SplitSearchButton(")) // 1.2.0 split «חפש | ▾»
         assertTrue(row.contains("searchLongPressTip { showSearchTip = true }"))
         // No dropdown / mode pill in the row any more.
         assertFalse(row.contains("DropdownMenu"))
@@ -31,7 +31,9 @@ class MeetupSpeakersV108Test {
         assertFalse(row.contains("modeMenuExpanded"))
         assertFalse(row.contains(" ▾"))
         assertFalse(list.contains("keywordState.mode.hebrew + \" ▾\""))
-        assertFalse(list.contains("DropdownMenu"))
+        // 1.2.0 (R106-2): the only dropdown is the split-search menu.
+        assertTrue(list.contains("DropdownMenu("))
+        assertTrue(list.contains("חיפוש רגיל"))
         // Exactly two children in the search row: the field and the button.
         assertEquals(1, row.split("OutlinedTextField(").size - 1)
         // «חפש» once (the × clear is an IconButton inside the field).
@@ -122,14 +124,14 @@ class MeetupSpeakersV108Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.1.2\""))
+        assertTrue(gradle.contains("versionName = \"1.2.0\""))
         assertFalse(gradle.contains("versionName = \"1.0.7\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.1.2"))
+        assertTrue(readme.contains("1.2.0"))
     }
 
     // ------------------------------------------------------------ helpers

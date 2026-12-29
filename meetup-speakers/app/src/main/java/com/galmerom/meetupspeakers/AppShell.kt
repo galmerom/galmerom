@@ -24,14 +24,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
@@ -155,24 +156,36 @@ fun AppShell(
             bottomBar = {
                 if (overlay == null) {
                     // Default NavigationBar insets keep it above the system navigation bar.
-                    NavigationBar {
-                        MainTab.entries.forEach { item ->
-                            NavigationBarItem(
-                                selected = tab == item,
-                                onClick = { tab = item },
-                                icon = { Icon(painterResource(item.iconRes), contentDescription = item.hebrew) },
-                                label = { Text(item.hebrew) },
-                            )
+                    // R106-5: explicit light-blue indicator, visible in every theme.
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        NavigationBar(
+                            containerColor = BottomNavColors.container,
+                            tonalElevation = 0.dp,
+                        ) {
+                            MainTab.entries.forEach { item ->
+                                NavigationBarItem(
+                                    selected = tab == item,
+                                    onClick = { tab = item },
+                                    icon = { Icon(painterResource(item.iconRes), contentDescription = item.hebrew) },
+                                    label = {
+                                        Text(
+                                            item.hebrew,
+                                            fontWeight = if (tab == item) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        indicatorColor = BottomNavColors.indicator,
+                                        selectedIconColor = BottomNavColors.selectedContent,
+                                        selectedTextColor = BottomNavColors.selectedContent,
+                                        unselectedIconColor = BottomNavColors.unselectedContent,
+                                        unselectedTextColor = BottomNavColors.unselectedContent,
+                                    ),
+                                )
+                            }
                         }
-                    }
-                }
-            },
-            floatingActionButton = {
-                if (overlay == null && tab == MainTab.SPEAKERS) {
-                    ExtendedFloatingActionButton(
-                        onClick = { overlay = Overlay.QuickAdd("") },
-                    ) {
-                        Text("+ הוספה מקישור")
                     }
                 }
             },
@@ -250,6 +263,7 @@ fun AppShell(
                                     uiState = uiState,
                                     listState = speakerListState,
                                     onOpenMenu = openMenu,
+                                    onAddFromLink = { overlay = Overlay.QuickAdd("") },
                                     onOpenSpeaker = { id, sequence ->
                                         overlay = Overlay.SpeakerDetail(id, sequence)
                                     },

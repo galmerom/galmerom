@@ -35,9 +35,12 @@ class MeetupSpeakersV107Test {
     fun searchButtonAppliesImmediatelySource() {
         val list = mainSource("SpeakerListScreen.kt")
         val button = list.substringAfter("Text(\"חפש\"")
-        val handler = list.substringBefore("Text(\"חפש\"").substringAfterLast("Button(")
-        // 1.1.0: «חפש» returns to regular search, which applies the field text at once.
+        // 1.2.0 (R106-2): the split button's main part is the handler;
+        // it returns to regular search (or runs a pending smart search).
+        val handler = list.substringAfter("SplitSearchButton(")
+            .substringBefore("onSelectRegular")
         assertTrue(handler.contains("returnToRegularSearch()"))
+        assertTrue(handler.contains("smartPending"))
         val applyNow = list.substringAfter("fun returnToRegularSearch()")
             .substringBefore("fun onSearchTextChanged")
         assertTrue(applyNow.contains("appliedKeywordState = listState.keywordState"))
@@ -165,14 +168,14 @@ class MeetupSpeakersV107Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.1.2\""))
+        assertTrue(gradle.contains("versionName = \"1.2.0\""))
         assertFalse(gradle.contains("versionName = \"1.0.6\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.1.2"))
+        assertTrue(readme.contains("1.2.0"))
         assertTrue(readme.contains("in-memory index"))
         assertTrue(readme.contains("250 ms"))
         assertTrue(readme.contains("חפש"))
