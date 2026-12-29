@@ -288,8 +288,8 @@ class BotBekalutV1021GlossaryDotsAndUiConfigTest {
     @Test
     fun versionIs1021AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 28"))
-        assertTrue(gradle.contains("versionName = \"1.1.4\""))
+        assertTrue(gradle.contains("versionCode = 29"))
+        assertTrue(gradle.contains("versionName = \"1.1.5\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 

@@ -32,6 +32,12 @@ data class AppSettings(
     val askedNotificationPermission: Boolean = false,
     /** Message document ids hidden on this phone only; Firestore is never touched. */
     val locallyDeletedMessageIds: Set<String> = emptySet(),
+    /**
+     * Message ids that were moved to «קריאה מאוחרת» (1.1.5). Separate from
+     * [locallyDeletedMessageIds]: the id stays here after the message is removed
+     * from «קריאה מאוחרת», cleared, or expires, so it never returns to the bot feed.
+     */
+    val movedToReadLaterMessageIds: Set<String> = emptySet(),
     val updatedAt: Long = 0L,
 ) {
     fun sanitized(): AppSettings = copy(
@@ -42,6 +48,7 @@ data class AppSettings(
         mutedBotIds = mutedBotIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
         knownBots = knownBots.filter { it.id.isNotBlank() }.distinctBy { it.id },
         locallyDeletedMessageIds = locallyDeletedMessageIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+        movedToReadLaterMessageIds = movedToReadLaterMessageIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
     )
 }
 

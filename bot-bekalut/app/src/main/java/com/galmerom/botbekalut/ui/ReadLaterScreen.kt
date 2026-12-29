@@ -257,7 +257,7 @@ fun ReadLaterScreen(
     pendingDelete?.let { message ->
         OpaqueConfirmDialog(
             title = "הסרה מקריאה מאוחרת",
-            text = "להסיר את ההודעה מקריאה מאוחרת? היא תישאר בפיד של הבוט.",
+            text = "להסיר את ההודעה מקריאה מאוחרת? היא לא תחזור לפיד של הבוט.",
             confirmLabel = "הסרה",
             dismissLabel = "ביטול",
             onConfirm = {
@@ -270,7 +270,7 @@ fun ReadLaterScreen(
     if (confirmClear) {
         OpaqueConfirmDialog(
             title = "לנקות את קריאה מאוחרת?",
-            text = "כל ההודעות המסומנות יוסרו מהרשימה. ההודעות עצמן יישארו בפידים של הבוטים.",
+            text = "כל ההודעות המסומנות יוסרו מהרשימה. הן לא יחזרו לפידים של הבוטים.",
             confirmLabel = "נקה הכל",
             dismissLabel = "ביטול",
             onConfirm = {

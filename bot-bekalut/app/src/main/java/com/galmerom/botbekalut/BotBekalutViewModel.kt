@@ -37,6 +37,7 @@ import com.galmerom.botbekalut.domain.withTagDeleted
 import com.galmerom.botbekalut.domain.withTagRenamed
 import com.galmerom.botbekalut.domain.clearReadLater
 import com.galmerom.botbekalut.domain.pruneExpiredReadLater
+import com.galmerom.botbekalut.domain.isReadLaterMarked
 import com.galmerom.botbekalut.domain.removeReadLater
 import com.galmerom.botbekalut.domain.toggleReadLater
 import com.galmerom.botbekalut.domain.withReadLaterAnchor
@@ -264,6 +265,9 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 // load and no longer hide their message from the main feed.
                 val pruned = pruneExpiredReadLater(readLater, System.currentTimeMillis())
                 _state.update { it.copy(readLater = pruned) }
+                // Messages already in «קריאה מאוחרת» before 1.1.5 get the moved
+                // status too, so removing them later does not bring them back.
+                rememberMovedToReadLater(pruned.readLaterIds())
                 if (pruned != readLater) {
                     updateReadLater { pruneExpiredReadLater(it, System.currentTimeMillis()) }
                 }
@@ -1103,21 +1107,49 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Marks/unmarks a message for «קריאה מאוחרת». Local storage only. */
+    /**
+     * Marks/unmarks a message for «קריאה מאוחרת». Local storage only.
+     * Marking also records the id in [AppSettings.movedToReadLaterMessageIds], a
+     * status separate from the local delete, so the message stays out of the bot
+     * feed even after it leaves «קריאה מאוחרת». Unmarking keeps that status.
+     */
     fun toggleReadLater(message: ChatMessage) {
         if (message.id.isBlank()) return
         val now = System.currentTimeMillis()
-        updateReadLater { toggleReadLater(it, message, now) }
+        viewModelScope.launch {
+            var marked = false
+            readLaterMutex.withLock {
+                readLaterStore.update { current ->
+                    marked = !current.isReadLaterMarked(message.id)
+                    toggleReadLater(current, message, now)
+                }
+            }
+            if (marked) rememberMovedToReadLater(setOf(message.id))
+        }
     }
 
-    /** Removes one message from «קריאה מאוחרת» only; the bot feed is untouched. */
+    /**
+     * Removes one message from «קריאה מאוחרת» only. The id stays in
+     * `movedToReadLaterMessageIds`, so the message does not return to the bot feed.
+     */
     fun removeFromReadLater(messageId: String) {
         if (messageId.isBlank()) return
+        rememberMovedToReadLater(setOf(messageId))
         updateReadLater { removeReadLater(it, messageId) }
     }
 
+    /** Clears «קריאה מאוחרת»; the cleared messages stay out of the bot feeds. */
     fun clearReadLaterFeed() {
+        rememberMovedToReadLater(_state.value.readLater.readLaterIds())
         updateReadLater { clearReadLater() }
+    }
+
+    /** Adds [ids] to the persisted moved-to-read-later status (never to the deleted set). */
+    private fun rememberMovedToReadLater(ids: Set<String>) {
+        val clean = ids.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (clean.isEmpty()) return
+        if (_state.value.settings.movedToReadLaterMessageIds.containsAll(clean)) return
+        updateSettings { it.copy(movedToReadLaterMessageIds = it.movedToReadLaterMessageIds + clean) }
     }
 
     fun saveReadLaterAnchor(messageId: String, offset: Int) {

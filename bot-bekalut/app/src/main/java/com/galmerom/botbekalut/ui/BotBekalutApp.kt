@@ -271,6 +271,7 @@ private fun ReadyPane(
                         saved = saved,
                         readLater = state.readLater,
                         locallyDeletedIds = state.settings.locallyDeletedMessageIds +
+                            state.settings.movedToReadLaterMessageIds +
                             state.databaseHistorySessionDeletedIds,
                         onBack = { showSearch = false },
                         onOpenHit = { hit ->

@@ -632,8 +632,8 @@ class BotBekalutV1022MomMediaCopyYoutubeTest {
     @Test
     fun versionIs1022AndSigningStillReadsKeystoreProperties() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 28"))
-        assertTrue(gradle.contains("versionName = \"1.1.4\""))
+        assertTrue(gradle.contains("versionCode = 29"))
+        assertTrue(gradle.contains("versionName = \"1.1.5\""))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("buildConfig = true"))
     }

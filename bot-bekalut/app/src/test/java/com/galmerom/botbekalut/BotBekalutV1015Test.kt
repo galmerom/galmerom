@@ -379,8 +379,8 @@ class BotBekalutV1015Test {
     @Test
     fun versionIs1015() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 28"))
-        assertTrue(gradle.contains("versionName = \"1.1.4\""))
+        assertTrue(gradle.contains("versionCode = 29"))
+        assertTrue(gradle.contains("versionName = \"1.1.5\""))
     }
 
     private fun mainSource(relative: String): String {

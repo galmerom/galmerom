@@ -12,6 +12,7 @@ fun displayedFeedMessages(
         messages = messages.filter { message ->
             message.botId.isNotBlank() &&
                 message.id !in readLaterIds &&
+                message.id !in settings.movedToReadLaterMessageIds &&
                 (
                     inDisplayWindow(message.publishedAt, now) ||
                         (message.id in pulledOlderIds && message.publishedAt > now - MESSAGE_RETENTION_MS)
