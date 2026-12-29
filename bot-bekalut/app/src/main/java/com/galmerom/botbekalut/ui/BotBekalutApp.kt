@@ -257,6 +257,13 @@ private fun ReadyPane(
                         viewModel.reloadSaved()
                         showSearch = true
                     },
+                    onOpenReadLater = {
+                        showPages = false
+                        showSaved = false
+                        showSearch = false
+                        readLaterFocusId = null
+                        showReadLater = true
+                    },
                 )
                 if (showSearch) {
                     SearchScreen(

@@ -102,6 +102,11 @@ import com.galmerom.botbekalut.domain.Block
 import com.galmerom.botbekalut.domain.BotButton
 import com.galmerom.botbekalut.domain.ChatMessage
 import com.galmerom.botbekalut.domain.DigestFeedbackItem
+import com.galmerom.botbekalut.domain.EmptyFeedAction
+import com.galmerom.botbekalut.domain.READ_LATER_EXPIRY_MS
+import com.galmerom.botbekalut.domain.activeReadLaterCount
+import com.galmerom.botbekalut.domain.emptyFeedAction
+import com.galmerom.botbekalut.domain.isReadLaterExpired
 import com.galmerom.botbekalut.domain.ChatRow
 import com.galmerom.botbekalut.domain.FEEDBACK_ITEM_KEY_MESSAGE
 import com.galmerom.botbekalut.domain.FeedbackLayoutKind
@@ -241,6 +246,7 @@ fun ChatPane(
     onUndoDeleteMessage: ((String) -> Unit)? = null,
     onUndoClear: ((String) -> Unit)? = null,
     onSelectBot: (String) -> Unit = onBotSettled,
+    onOpenReadLater: () -> Unit = {},
 ) {
     val undoSnackbar = remember { SnackbarHostState() }
     val undoScope = rememberCoroutineScope()
@@ -330,26 +336,64 @@ fun ChatPane(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    var emptyFeedNow by remember(state.readLater) {
+                        mutableLongStateOf(System.currentTimeMillis())
+                    }
+                    LaunchedEffect(state.readLater) {
+                        while (true) {
+                            val now = System.currentTimeMillis()
+                            emptyFeedNow = now
+                            val nextExpiry = state.readLater.entries
+                                .filter { it.markedAt > 0L && !isReadLaterExpired(it, now) }
+                                .minOfOrNull { it.markedAt + READ_LATER_EXPIRY_MS }
+                                ?: break
+                            delay((nextExpiry - now).coerceIn(1L, 30_000L))
+                        }
+                    }
+                    val readLaterCount = activeReadLaterCount(state.readLater, emptyFeedNow)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(24.dp),
                     ) {
-                        Text(
-                            "אין הודעות ב-24 השעות האחרונות",
-                            style = MaterialTheme.typography.titleLarge,
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Button(
-                            onClick = onPullAllFromDatabase,
-                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
-                        ) {
-                            Text(
-                                "משוך הודעות",
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                        when (emptyFeedAction(readLaterCount)) {
+                            EmptyFeedAction.OpenReadLater -> {
+                                Text(
+                                    "אין הודעות חדשות",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                Button(
+                                    onClick = onOpenReadLater,
+                                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                                ) {
+                                    Text(
+                                        "קריאה מאוחרת ($readLaterCount)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                            EmptyFeedAction.PullMessages -> {
+                                Text(
+                                    "אין הודעות ב-24 השעות האחרונות",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                Button(
+                                    onClick = onPullAllFromDatabase,
+                                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                                ) {
+                                    Text(
+                                        "משוך הודעות",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

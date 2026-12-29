@@ -298,7 +298,7 @@ class BotBekalutV1015Test {
         assertEquals(2, chat.split("WeekPercentChip()").size - 1)
         val emptyRow = chat.indexOf("אין הודעות ב-24 השעות האחרונות")
         assertTrue(emptyRow > 0)
-        val beforeEmptyText = chat.substring(0, emptyRow)
+        val beforeEmptyText = chat.substring(0, chat.indexOf("var emptyFeedNow")).trimEnd() + "\n"
         assertTrue(
             beforeEmptyText.endsWith(
                 "Spacer(Modifier.weight(1f))\n" +
@@ -315,15 +315,15 @@ class BotBekalutV1015Test {
                     "                },\n" +
                     "                modifier = Modifier.fillMaxSize(),\n" +
                     "            ) {\n" +
-                    "                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {\n" +
-                    "                    Column(\n" +
-                    "                        horizontalAlignment = Alignment.CenterHorizontally,\n" +
-                    "                        modifier = Modifier.padding(24.dp),\n" +
-                    "                    ) {\n" +
-                    "                        Text(\n" +
-                    "                            \"",
+                    "                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {\n",
             ),
         )
+        val emptyFeed = chat.substring(chat.indexOf("if (bots.isEmpty())"), chat.indexOf("val initial ="))
+        for (text in listOf("אין הודעות ב-24 השעות האחרונות", "אין הודעות חדשות")) {
+            assertTrue(emptyFeed.contains(text))
+            assertTrue(chat.indexOf("var emptyFeedNow") < chat.indexOf(text))
+        }
+
     }
 
     // Item 3: strict explicit Gal-only check
@@ -379,8 +379,8 @@ class BotBekalutV1015Test {
     @Test
     fun versionIs1015() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 27"))
-        assertTrue(gradle.contains("versionName = \"1.1.3\""))
+        assertTrue(gradle.contains("versionCode = 28"))
+        assertTrue(gradle.contains("versionName = \"1.1.4\""))
     }
 
     private fun mainSource(relative: String): String {
