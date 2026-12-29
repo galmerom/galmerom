@@ -66,6 +66,7 @@ fun report106Text(
     lng: Double,
     whenMillis: Long,
     photoCount: Int,
+    mapImageAttached: Boolean = false,
 ): String {
     val stamp = Instant.ofEpochMilli(whenMillis).atZone(JERUSALEM)
     val clock = String.format(
@@ -83,9 +84,12 @@ fun report106Text(
         append(description)
         append("\nמיקום: ")
         append(address)
-        append(" (כתובת קרובה לפי המיקום שלי)\n")
-        append("מפה: ")
-        append(map)
+        append(" (כתובת קרובה לפי המיקום שלי)")
+        // R110-15: with a map image attached the map link line is redundant.
+        if (!mapImageAttached) {
+            append("\nמפה: ")
+            append(map)
+        }
         append("\nתאריך ושעה: ")
         append(clock)
         append("\nמצורפות ")

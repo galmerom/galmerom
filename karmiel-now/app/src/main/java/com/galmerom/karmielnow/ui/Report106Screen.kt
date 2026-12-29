@@ -89,15 +89,33 @@ fun Report106Screen() {
     // R7-5: auto-created map image with a red pin; counts as an attached image.
     var mapImage by remember { mutableStateOf<Uri?>(null) }
     var mapLoading by remember { mutableStateOf(false) }
+    // R110-16: map/location failure message with retry; last location kept for retry.
+    var mapError by remember { mutableStateOf<String?>(null) }
+    var lastLocation by remember { mutableStateOf<Location?>(null) }
     var mapRequest by remember { mutableStateOf(0) }
     var preview by remember { mutableStateOf("") }
     fun attachedCount() = photos.size + if (mapImage != null) 1 else 0
     fun rebuild(attached: Int = attachedCount()) {
-        preview = report106Text(description, address.ifBlank { "כרמיאל" }, lat, lng, System.currentTimeMillis(), attached)
+        // R110-15: no map link line in the preview when a map image is attached.
+        preview = report106Text(
+            description,
+            address.ifBlank { "כרמיאל" },
+            lat,
+            lng,
+            System.currentTimeMillis(),
+            attached,
+            mapImageAttached = mapImage != null,
+        )
     }
     fun fetchMap(location: Location) {
         val request = ++mapRequest
+        lastLocation = location
+        // R110-16: location changed — clear the previous map image at once, so
+        // a failed new map never keeps the old location's map attached.
+        mapImage = null
+        mapError = null
         mapLoading = true
+        rebuild(photos.size)
         scope.launch {
             val uri = withContext(Dispatchers.IO) {
                 fetchMapImage(context, location.latitude, location.longitude)
@@ -107,14 +125,22 @@ fun Report106Screen() {
             if (uri != null) {
                 mapImage = uri
                 rebuild(photos.size + 1)
+            } else {
+                // R110-16: Google and OpenStreetMap both failed — say so, with retry.
+                mapImage = null
+                mapError = "לא הצלחנו להכין תמונת מפה. אפשר לנסות שוב או לשלוח בלי מפה."
+                rebuild(photos.size)
             }
         }
     }
     fun onLocated(location: Location?, line: String?) {
-        location?.let {
-            lat = it.latitude
-            lng = it.longitude
-            fetchMap(it)
+        if (location == null) {
+            // R110-16: no location received — tell the user, with retry.
+            mapError = "לא התקבל מיקום. אפשר לנסות שוב."
+        } else {
+            lat = location.latitude
+            lng = location.longitude
+            fetchMap(location)
         }
         if (!line.isNullOrBlank()) address = line
         rebuild()
@@ -128,7 +154,20 @@ fun Report106Screen() {
         rebuild(photos.size + if (mapImage != null) 1 else 0)
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted.values.any { it }) locate(context) { location, line -> onLocated(location, line) }
+        if (granted.values.any { it }) {
+            locate(context) { location, line -> onLocated(location, line) }
+        } else {
+            mapError = "לא התקבל מיקום. אפשר לנסות שוב."
+        }
+    }
+    fun requestLocation() {
+        val needed = listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+        val ok = needed.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+        if (ok) {
+            locate(context) { location, line -> onLocated(location, line) }
+        } else {
+            permission.launch(needed.toTypedArray())
+        }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         // R7-4: «צלם» and «מהגלריה» in one row.
@@ -174,15 +213,7 @@ fun Report106Screen() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OutlinedTextField(address, { address = it; rebuild() }, label = { Text("כתובת") }, modifier = Modifier.weight(1f))
-            Button(onClick = {
-                val needed = listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
-                val ok = needed.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
-                if (ok) {
-                    locate(context) { location, line -> onLocated(location, line) }
-                } else {
-                    permission.launch(needed.toTypedArray())
-                }
-            }) { Text("המיקום שלי", maxLines = 1) }
+            Button(onClick = { requestLocation() }) { Text("המיקום שלי", maxLines = 1) }
         }
         Text(
             "הכתובת והמיקום במפה יצורפו לדיווח",
@@ -192,6 +223,28 @@ fun Report106Screen() {
         )
         if (mapLoading) {
             Text("מכין תמונת מפה…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+        }
+        // R110-16: short error message with a retry action.
+        mapError?.let { error ->
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = {
+                        val location = lastLocation
+                        if (location != null) fetchMap(location) else requestLocation()
+                    },
+                    shape = RoundedCornerShape(50),
+                ) { Text("נסה שוב", maxLines = 1, softWrap = false) }
+            }
         }
         mapImage?.let { uri ->
             AsyncImage(
@@ -203,15 +256,31 @@ fun Report106Screen() {
         }
         Text("תצוגה מקדימה", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
         OutlinedTextField(preview, { preview = it }, modifier = Modifier.fillMaxWidth(), minLines = 6)
-        Button(onClick = {
-            if (preview.isBlank()) rebuild()
-            val attached = photos + listOfNotNull(mapImage)
-            shareWhatsApp(
-                context,
-                preview.ifBlank { report106Text(description, address, lat, lng, System.currentTimeMillis(), attached.size) },
-                attached,
-            )
-        }, modifier = Modifier.fillMaxWidth()) { Text("שליחה בווטסאפ ל-106") }
+        // R110-16: sending is disabled while the map is loading.
+        Button(
+            onClick = {
+                if (mapLoading) return@Button
+                if (preview.isBlank()) rebuild()
+                val attached = photos + listOfNotNull(mapImage)
+                shareWhatsApp(
+                    context,
+                    preview.ifBlank {
+                        report106Text(
+                            description,
+                            address,
+                            lat,
+                            lng,
+                            System.currentTimeMillis(),
+                            attached.size,
+                            mapImageAttached = mapImage != null,
+                        )
+                    },
+                    attached,
+                )
+            },
+            enabled = !mapLoading,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (mapLoading) "מכין מפה…" else "שליחה בווטסאפ ל-106") }
         TextButton(onClick = {
             val clipboard = context.getSystemService(ClipboardManager::class.java)
             clipboard.setPrimaryClip(ClipData.newPlainText("106", preview))

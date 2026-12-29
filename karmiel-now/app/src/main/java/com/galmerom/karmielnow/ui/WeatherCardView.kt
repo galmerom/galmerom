@@ -11,13 +11,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,11 +45,14 @@ import com.galmerom.karmielnow.domain.WeatherCard
 import com.galmerom.karmielnow.domain.WeatherDayForecast
 import com.galmerom.karmielnow.domain.WeatherHour
 import com.galmerom.karmielnow.domain.forecastDayLabel
+import com.galmerom.karmielnow.domain.JERUSALEM
 import com.galmerom.karmielnow.domain.rainHourRangeLines
+import com.galmerom.karmielnow.domain.upcomingWeatherHours
 import com.galmerom.karmielnow.domain.formatHour
 import com.galmerom.karmielnow.domain.tempRangeFractions
 import com.galmerom.karmielnow.domain.weatherGlyph
 import com.galmerom.karmielnow.domain.weatherShareText
+import java.time.LocalTime
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -58,13 +63,9 @@ fun WeatherCardView(card: WeatherCard, modifier: Modifier = Modifier) {
     val now = weatherGlyph(card.now.code)
     val context = LocalContext.current
     var expandedDay by remember { mutableIntStateOf(-1) }
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // R5-1: one compact current summary, no duplicate place/condition title.
+    // R110-1: separate clean white rounded cards, not one dense green block.
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        WeatherSectionCard {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -78,46 +79,58 @@ fun WeatherCardView(card: WeatherCard, modifier: Modifier = Modifier) {
                         Text(tempText(card.now.temp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Text(now.emoji, style = MaterialTheme.typography.headlineMedium)
                     }
-                    Text(
-                        "${now.label} · מרגיש כמו ${tempText(card.now.feels)}",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+                    // R110-3: wrap between parts, never inside a value.
+                    Text(now.label, style = MaterialTheme.typography.bodyLarge)
+                    Text("מרגיש כמו ${tempText(card.now.feels)}", style = MaterialTheme.typography.bodyLarge)
                 }
-                OutlinedButton(onClick = { shareText(context, weatherShareText(card)) }) {
-                    Text("שיתוף התחזית", textAlign = TextAlign.Center)
-                }
+                // R110-3: clear rounded pill share button with an icon.
+                ActionPill(
+                    label = "שיתוף התחזית",
+                    onClick = { shareText(context, weatherShareText(card)) },
+                    icon = Icons.Outlined.Share,
+                )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // R110-3: equal-width, equal-height stat boxes in one row.
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 StatCell(
                     label = "לחות",
                     value = card.now.humidity?.let { "$it%" } ?: "—",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 StatCell(
                     label = "רוח",
                     value = "${numberText(card.now.windKmh)} קמ\"ש",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 StatCell(
                     label = "היום" + (card.day.rainPct?.let { " · גשם $it%" } ?: ""),
                     value = "${tempText(card.day.max)} / ${tempText(card.day.min)}",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
             rainHourRangeLines(card).forEach { line ->
                 Text(line, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
             }
-            if (card.hours.isNotEmpty()) {
+        }
+        // R110-4: hourly forecast starts from the current hour onward.
+        val upcomingHours = upcomingWeatherHours(card.hours, LocalTime.now(JERUSALEM).hour)
+        if (upcomingHours.isNotEmpty()) {
+            WeatherSectionCard {
                 Text("השעות הקרובות", style = MaterialTheme.typography.titleMedium)
-                HourlyRow(card.hours.sortedBy { it.h })
+                HourlyRow(upcomingHours)
                 Text(
                     "■ סיכוי לגשם (%) · שורה תחתונה: כמות גשם (מ״מ)",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val days = card.days.take(MAX_FORECAST_DAYS)
-            if (days.isNotEmpty()) {
+        }
+        val days = card.days.take(MAX_FORECAST_DAYS)
+        if (days.isNotEmpty()) {
+            WeatherSectionCard {
                 Text("התחזית ל־5 ימים", style = MaterialTheme.typography.titleMedium)
                 val overallMin = days.mapNotNull { it.min }.minOrNull()
                 val overallMax = days.mapNotNull { it.max }.maxOrNull()
@@ -146,12 +159,27 @@ fun WeatherCardView(card: WeatherCard, modifier: Modifier = Modifier) {
     }
 }
 
+/** R110-1: one clean white rounded weather card. */
+@Composable
+private fun WeatherSectionCard(content: @Composable () -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) { content() }
+    }
+}
+
 @Composable
 private fun StatCell(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
         Column(
             Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
@@ -211,7 +239,7 @@ private fun HourlyRow(hours: List<WeatherHour>) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         hours.forEach { hour -> HourChip(hour) }
-        Box(Modifier.width(4.dp))
+        Box(Modifier.width(12.dp))
     }
 }
 
@@ -225,7 +253,7 @@ private fun HourChip(hour: WeatherHour) {
         color = MaterialTheme.colorScheme.primaryContainer,
     ) {
         Column(
-            Modifier.widthIn(min = 62.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.widthIn(min = 70.dp).padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -257,10 +285,13 @@ private fun HourChip(hour: WeatherHour) {
                 color = MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center,
             )
+            // R110-4: rain amount fully visible, never cut at the edge.
             Text(
                 hour.mm?.let { rainMmText(it) } ?: "— מ״מ",
                 style = MaterialTheme.typography.labelLarge,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

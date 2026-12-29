@@ -63,6 +63,10 @@ fun TruckCard(
     photos: MenuPhotoStore,
     hearted: Boolean = false,
     onHeart: () -> Unit = {},
+    /** Share text override, e.g. Shabbat tab hours (R110-12). */
+    shareTextOverride: String? = null,
+    /** Extra content inside this card, e.g. Shabbat hours (R110-12). */
+    extraContent: @Composable () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -120,8 +124,9 @@ fun TruckCard(
                     context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${truck.phone}")))
                 })
             }
-            SharePill(onClick = { shareText(context, truckShareText(truck, now)) })
+            SharePill(onClick = { shareText(context, shareTextOverride ?: truckShareText(truck, now)) })
         }
+        extraContent()
     }
     if (zoomPhoto && !truck.photoUrl.isNullOrBlank()) {
         ZoomImageScreen(url = truck.photoUrl) { zoomPhoto = false }

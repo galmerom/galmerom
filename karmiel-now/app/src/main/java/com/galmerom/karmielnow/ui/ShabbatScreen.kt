@@ -15,6 +15,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import com.galmerom.karmielnow.domain.shabbatPlaces
 import com.galmerom.karmielnow.domain.shabbatShareText
 import com.galmerom.karmielnow.domain.sortTrucks
 import com.galmerom.karmielnow.domain.truckIsNew
+import com.galmerom.karmielnow.domain.truckShabbatShareText
 import com.galmerom.karmielnow.domain.truckVisible
 
 /**
@@ -127,6 +130,33 @@ fun ShabbatActionRow(
         SharePill(onClick = {
             shareText(context, shabbatShareText(name, address, hoursText, lat, lng, mapsUrl))
         })
+    }
+}
+
+/** R110-11/R110-12: Shabbat hours in a soft box with a clock icon, inside the card. */
+@Composable
+fun ShabbatHoursBox(hoursText: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            Icons.Outlined.Schedule,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        Text(
+            hoursText,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
     }
 }
 
@@ -218,7 +248,7 @@ fun ShabbatScreen(
         )
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text("פתוח בשבת", style = MaterialTheme.typography.titleLarge)
+            // R110-11: no inner heading; the top bar already shows it.
             // R109-2/R109-13: the בשבת/במוצאי שבת tabs stay tabs (active tab is
             // solid green with white text); type and locality move to the sheet.
             ShabbatTabs(motzashTab) { motzashTab = it }
@@ -285,34 +315,37 @@ fun ShabbatScreen(
             ScrollableFeed(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(shown, key = { "place:${it.id}" }) { item ->
                     val hoursText = shabbatHoursText(item, motzashTab)
-                    FeedCard(false, null) {
-                        PlaceRow(
-                            item,
-                            averages[item.id],
-                            now,
-                            menuIsProcessing(item, state.pendingPlaces),
-                            email,
-                            state.uploadLabel,
-                            viewModel,
-                            hearted = "place:${item.id}" in hearts.ids,
-                            onHeart = { hearts.toggle("place:${item.id}") },
-                            dealChains = if (showDeals) com.galmerom.karmielnow.domain.chainsForPlace(item, state.dealIndex) else emptyList(),
-                            onDeals = { if (showDeals) dealPlace = item.id },
-                            showDeals = showDeals,
-                            dealsLoaded = state.dealsLoaded,
-                            showActions = false,
-                        ) { selected = item.id }
-                        Text(hoursText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-                        ShabbatActionRow(
-                            name = item.name,
-                            address = listOf(item.address, item.city).filter { it.isNotBlank() }.joinToString(", "),
-                            phone = item.phone,
-                            lat = item.lat,
-                            lng = item.lng,
-                            mapsUrl = item.mapsUrl,
-                            hoursText = hoursText,
-                        )
-                    }
+                    // R110-11: one card per place (PlaceRow is the card), with
+                    // the Shabbat hours box and action pills inside it.
+                    PlaceRow(
+                        item,
+                        averages[item.id],
+                        now,
+                        menuIsProcessing(item, state.pendingPlaces),
+                        email,
+                        state.uploadLabel,
+                        viewModel,
+                        hearted = "place:${item.id}" in hearts.ids,
+                        onHeart = { hearts.toggle("place:${item.id}") },
+                        dealChains = if (showDeals) com.galmerom.karmielnow.domain.chainsForPlace(item, state.dealIndex) else emptyList(),
+                        onDeals = { if (showDeals) dealPlace = item.id },
+                        showDeals = showDeals,
+                        dealsLoaded = state.dealsLoaded,
+                        showActions = false,
+                        extraContent = {
+                            ShabbatHoursBox(hoursText)
+                            ShabbatActionRow(
+                                name = item.name,
+                                address = listOf(item.address, item.city).filter { it.isNotBlank() }.joinToString(", "),
+                                phone = item.phone,
+                                lat = item.lat,
+                                lng = item.lng,
+                                mapsUrl = item.mapsUrl,
+                                hoursText = hoursText,
+                            )
+                        },
+                        onClick = { selected = item.id },
+                    )
                 }
                 if (shownTrucks.isNotEmpty() && typeFilter != "truck") {
                     item(key = "trucks-header") {
@@ -320,26 +353,22 @@ fun ShabbatScreen(
                     }
                 }
                 items(shownTrucks, key = { "truck:${it.id}" }) { item ->
-                    Column {
-                        TruckCard(
-                            truck = item,
-                            now = now,
-                            isNew = trucksState.openedBaseline?.let { truckIsNew(item.firstSeen, it) } == true,
-                            processing = menuIsProcessing(item.asPlace(), trucksState.pendingPlaces),
-                            email = email,
-                            uploadProgress = trucksState.uploadLabel,
-                            photos = trucksModel,
-                            hearted = "truck:${item.id}" in hearts.ids,
-                            onHeart = { hearts.toggle("truck:${item.id}") },
-                            onClick = { selectedTruck = item.id },
-                        )
-                        Text(
-                            shabbatHoursText(item, motzashTab),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 14.dp, bottom = 4.dp),
-                        )
-                    }
+                    // R110-12: Shabbat hours inside the card; share carries the
+                    // selected tab's hours; actions are the shared pills.
+                    TruckCard(
+                        truck = item,
+                        now = now,
+                        isNew = trucksState.openedBaseline?.let { truckIsNew(item.firstSeen, it) } == true,
+                        processing = menuIsProcessing(item.asPlace(), trucksState.pendingPlaces),
+                        email = email,
+                        uploadProgress = trucksState.uploadLabel,
+                        photos = trucksModel,
+                        hearted = "truck:${item.id}" in hearts.ids,
+                        onHeart = { hearts.toggle("truck:${item.id}") },
+                        shareTextOverride = truckShabbatShareText(item, motzashTab),
+                        extraContent = { ShabbatHoursBox(shabbatHoursText(item, motzashTab)) },
+                        onClick = { selectedTruck = item.id },
+                    )
                 }
             }
         }

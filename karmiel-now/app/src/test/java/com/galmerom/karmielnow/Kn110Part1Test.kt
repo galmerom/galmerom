@@ -310,11 +310,12 @@ class Kn110Part1Test {
         )
         assertEquals(listOf("b", "a"), filterDealChains(listOf(local, far), false, "", "").map { it.chainId })
         assertEquals(listOf("a"), filterDealChains(listOf(local, far), true, "", "").map { it.chainId })
-        assertEquals(listOf("b", "a"), filterDealChains(listOf(local, far), false, "מועדון א", "").map { it.chainId })
+        // R110-8: with a club selected, ordering uses that club's discounts (20 > 10).
+        assertEquals(listOf("a", "b"), filterDealChains(listOf(local, far), false, "מועדון א", "").map { it.chainId })
         assertEquals(listOf("b"), filterDealChains(listOf(local, far), false, "", "ביגוד").map { it.chainId })
         val deals = mainSource("ui/DealsScreen.kt")
         assertTrue(deals.contains("\"מקומי בכרמיאל\""))
-        assertTrue(deals.contains("dealChainTopDiscount(item)"))
+        assertTrue(deals.contains("dealChainTopDiscount(item, clubFilter)"))
         assertTrue(deals.contains("הטבות"))
         assertTrue(deals.contains("catalog.chains"))
         val photoRow = deals.substringAfter("Sign photo and gallery in one row")
@@ -344,7 +345,9 @@ class Kn110Part1Test {
             sortedDealBenefits(chain, "א").map { it.discountPct },
         )
         val deals = mainSource("ui/DealsScreen.kt")
-        assertTrue(deals.contains("\"להטבה\""))
+        // R110-9: the «להטבה» button lives in the shared benefit box.
+        assertTrue(deals.contains("DealBenefitBox(benefit)"))
+        assertTrue(mainSource("ui/DealBenefitsDialog.kt").contains("\"להטבה\""))
         assertTrue(deals.contains("sortedDealBenefits(chain, benefitClub)"))
     }
 

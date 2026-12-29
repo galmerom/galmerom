@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -85,7 +86,8 @@ import com.galmerom.karmielnow.domain.unreadCount
 import com.galmerom.karmielnow.ui.theme.KarmielNowTheme
 import kotlinx.coroutines.launch
 
-private fun screenTitle(id: String): String = when (id) {
+/** R110-10: top bar title per screen id. */
+internal fun screenTitle(id: String): String = when (id) {
     "home" -> "כרמיאל עכשיו"
     "getaway" -> "לאן יוצאים"
     "out-nature" -> "טיולים ושבילים"
@@ -106,7 +108,7 @@ private fun screenTitle(id: String): String = when (id) {
     "trucks" -> "פודטראקים"
     "info-protocols" -> "פרוטוקולים"
     "info", "info-yard", "info-terem", "info-pharmacies", "info-vet", "info-shabbat", "info-library", "info-blood" -> "מידע"
-    "shabbat", "shabbat-food", "shabbat-super", "shabbat-pharm", "shabbat-leisure" -> "פתוח בשבת"
+    "shabbat", "shabbat-food", "shabbat-supermarket", "shabbat-pharmacy", "shabbat-leisure" -> "פתוח בשבת"
     "health" -> "רפואה"
     "artists" -> "אמנים מועדפים"
     "medicines" -> "תרופות"
@@ -155,6 +157,7 @@ private fun Home(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val snackbar = androidx.compose.runtime.remember { SnackbarHostState() }
@@ -230,7 +233,7 @@ private fun Home(
                                 Icon(Icons.Filled.Menu, contentDescription = "תפריט")
                             }
                         } else {
-                            TextButton(onClick = { stackRaw = stack.dropLast(1).joinToString(",") }) { Text("חזרה") }
+                            TextButton(onClick = { backDispatcher?.onBackPressed() ?: run { stackRaw = stack.dropLast(1).joinToString(",") } }) { Text("חזרה") }
                         }
                     },
                     actions = {

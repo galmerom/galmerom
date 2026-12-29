@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -22,7 +24,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -43,6 +53,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -335,30 +348,65 @@ fun DoctorSearchScreen(
             )
         }
         if (showResults) {
-            val summaryText = searchedSummary.ifBlank {
-                doctorSearchSummary(
-                    specialty = specialty.ifBlank { snap.specialtyUsed },
-                    doctor = doctor,
-                    distance = distance,
-                    windowLabel = when (window) {
-                        "days2" -> "יומיים"
-                        "week" -> "שבוע"
-                        "month" -> "חודש"
-                        else -> ""
-                    },
-                    until = until,
-                    pref = pref,
-                )
-            }
-            FeedCard(false, null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        summaryText.ifBlank { "חיפוש רופא" },
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { editing = true }) {
-                        Text("שינוי החיפוש", maxLines = 1, softWrap = false)
+            // R110-13: soft light-green summary card; specialty bold on the
+            // first line, calmer details under it, white pill to change the
+            // search. No appointment-type filter.
+            val summaryTitle = specialty.ifBlank { snap.specialtyUsed }
+                .ifBlank { doctor }.ifBlank { "חיפוש רופא" }
+            val summaryDetails = doctorSearchSummary(
+                specialty = "",
+                doctor = if (summaryTitle == doctor) "" else doctor,
+                distance = distance,
+                windowLabel = when (window) {
+                    "days2" -> "יומיים"
+                    "week" -> "שבוע"
+                    "month" -> "חודש"
+                    else -> ""
+                },
+                until = until,
+                pref = pref,
+            )
+            Surface(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        RoundedCornerShape(16.dp),
+                    ),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Column(
+                    Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            summaryTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = { editing = true },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color.White,
+                                contentColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("שינוי החיפוש", maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 5.dp))
+                        }
+                    }
+                    if (summaryDetails.isNotBlank()) {
+                        Text(
+                            summaryDetails,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -372,7 +420,7 @@ fun DoctorSearchScreen(
             snap.results.forEach { result -> DocResultCard(result) { openHttp(context, it) } }
             if (snap.exceptions.isNotEmpty()) {
                 Text("מחוץ לרשימה (תור תוך יומיים)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-                snap.exceptions.forEach { result -> DocResultCard(result) { openHttp(context, it) } }
+                snap.exceptions.forEach { result -> DocResultCard(result, exception = true) { openHttp(context, it) } }
             }
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
         }
@@ -595,21 +643,57 @@ private fun AlertDialogLikeInterval(onDismiss: () -> Unit, onPick: (Int) -> Unit
 }
 
 @Composable
-private fun DocResultCard(result: DocResult, open: (String) -> Unit) {
+private fun DocResultCard(result: DocResult, exception: Boolean = false, open: (String) -> Unit) {
     FeedCard(false, null) {
-        Text(result.name, style = MaterialTheme.typography.titleMedium)
+        // R110-14: name with a styled badge in the top-left (end) corner.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                result.name,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                if (exception) "מחוץ לרשימה" else "קרוב",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
         val where = listOf(result.city, result.address).filter { it.isNotBlank() }.joinToString(" · ")
-        if (where.isNotBlank()) Text(where)
+        if (where.isNotBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(
+                    Icons.Outlined.Place,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(where, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         if (result.tierHe.isNotBlank()) Text(result.tierHe, color = MaterialTheme.colorScheme.primary)
         val nearest = nearestDocSlot(result)
         result.slots.forEach { slot ->
             val kind = slot.typeHe.ifBlank { if (slot.type == "phone") "טלפון" else "מרפאה" }
             if (slot == nearest) {
+                // R110-14: clean subtle green border, no clinic/phone split.
                 Column(
                     Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp))
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                            RoundedCornerShape(12.dp),
+                        )
+                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
                         .padding(10.dp),
                 ) {
                     Text("התור הקרוב", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -619,20 +703,36 @@ private fun DocResultCard(result: DocResult, open: (String) -> Unit) {
                 Text("$kind: ${slot.text}")
             }
         }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // R110-14: two rounded pill buttons instead of bare text links.
+        ActionPillRow {
             if (result.link.isNotBlank()) {
-                TextButton(onClick = { open(result.link) }) {
-                    Text("לכרטיס הרופא במכבי", maxLines = 1, softWrap = false)
-                }
+                ActionPill(
+                    label = "כרטיס הרופא במכבי",
+                    onClick = { open(result.link) },
+                    icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                )
             }
             if (result.address.isNotBlank()) {
-                WazeButton(
-                    wazeUrl = "https://waze.com/ul?q=${Uri.encode(listOf(result.address, result.city).filter { it.isNotBlank() }.joinToString(" "))}&navigate=yes",
-                )
+                OutlinedButton(
+                    onClick = {
+                        open(
+                            "https://waze.com/ul?q=${Uri.encode(listOf(result.address, result.city).filter { it.isNotBlank() }.joinToString(" "))}&navigate=yes",
+                        )
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.White,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                ) {
+                    Icon(
+                        painterResource(com.galmerom.karmielnow.R.drawable.ic_waze),
+                        contentDescription = "Waze",
+                        modifier = Modifier.size(20.dp),
+                        tint = Color.Unspecified,
+                    )
+                    Text("Waze", maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 5.dp))
+                }
             }
         }
     }

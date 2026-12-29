@@ -2,9 +2,11 @@ package com.galmerom.karmielnow.ui
 
 import android.app.Application
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import android.content.Intent
@@ -25,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,7 +39,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +61,11 @@ import com.galmerom.karmielnow.domain.DealChain
 import com.galmerom.karmielnow.domain.dealChainDisplayName
 import com.galmerom.karmielnow.domain.checkCardPassword
 import com.galmerom.karmielnow.domain.DealsCatalog
+import com.galmerom.karmielnow.domain.dealCategories
+import com.galmerom.karmielnow.domain.dealCategoryLabel
+import com.galmerom.karmielnow.domain.dealChainBenefitCount
 import com.galmerom.karmielnow.domain.dealChainTopDiscount
+import com.galmerom.karmielnow.domain.formatDiscountPct
 import com.galmerom.karmielnow.domain.filterDealChains
 import com.galmerom.karmielnow.domain.sortedDealBenefits
 import com.galmerom.karmielnow.domain.suggestChains
@@ -92,6 +102,8 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
     var clubFilter by remember { mutableStateOf("") }
     var categoryFilter by remember { mutableStateOf("") }
     var benefitClub by remember { mutableStateOf("") }
+    // R110-7: search text from before a chain was opened, restored on back.
+    var queryBeforeChain by remember { mutableStateOf("") }
     var showFilterSheet by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -100,6 +112,20 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
     val recognizer = remember { SignRecognizer() }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
     LaunchedEffect(Unit) { model.load() }
+    // R110-7/R110-8: opening a chain saves the search and keeps the selected club.
+    fun openChain(chain: DealChain) {
+        queryBeforeChain = query
+        benefitClub = clubFilter
+        chosen = chain
+        hint = null
+        query = chain.nameHe
+    }
+    fun backToList() {
+        chosen = null
+        query = queryBeforeChain
+    }
+    // System back (and the top bar back, which dispatches it) restores the search.
+    BackHandler(enabled = chosen != null) { backToList() }
     fun applyPhoto(uri: Uri) {
         if (busy) return
         scope.launch {
@@ -108,11 +134,7 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
             val outcome = withContext(Dispatchers.IO) { recognizer.recognize(context, uri, catalog.chains) }
             busy = false
             when (outcome) {
-                is SignRead.Matched -> {
-                    chosen = outcome.chain
-                    hint = null
-                    query = outcome.chain.nameHe
-                }
+                is SignRead.Matched -> openChain(outcome.chain)
                 is SignRead.Unknown -> {
                     chosen = null
                     hint = outcome.message
@@ -141,8 +163,7 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
     // Existing list filters, now behind one «סינון» button (R109-2).
     val dealClubs = catalog.chains.flatMap { it.benefits }
         .map { it.clubHe.ifBlank { it.club } }.filter { it.isNotBlank() }.distinct().sorted()
-    val dealCategories = catalog.chains.map { it.category }
-        .filter { it.isNotBlank() }.distinct().sorted()
+    val dealCategoryOptions = dealCategories(catalog.chains)
     val listedChains = filterDealChains(
         if (query.isBlank()) catalog.chains else suggestions,
         localOnly,
@@ -152,7 +173,10 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
     val activeDealFilters = buildList {
         if (localOnly) add(ActiveFilter("מקומי בכרמיאל") { localOnly = false })
         if (clubFilter.isNotBlank()) add(ActiveFilter("מועדון: $clubFilter") { clubFilter = "" })
-        if (categoryFilter.isNotBlank()) add(ActiveFilter("קטגוריה: $categoryFilter") { categoryFilter = "" })
+        if (categoryFilter.isNotBlank()) {
+            val label = dealCategoryOptions.firstOrNull { it.first == categoryFilter }?.second ?: categoryFilter
+            add(ActiveFilter("קטגוריה: $label") { categoryFilter = "" })
+        }
     }
     val activeDealCount = activeFilterCount(
         listOf(localOnly, clubFilter.isNotBlank(), categoryFilter.isNotBlank()),
@@ -229,8 +253,9 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
                 FilterSection("קטגוריה", Icons.Outlined.Category) {
                     FilterChipGroup {
                         FilterOptionChip("הכל", categoryFilter.isBlank()) { categoryFilter = "" }
-                        dealCategories.forEach { category ->
-                            FilterOptionChip(category, categoryFilter == category) { categoryFilter = category }
+                        // R110-6: Hebrew label shown, raw category id filters.
+                        dealCategoryOptions.forEach { (categoryId, categoryLabel) ->
+                            FilterOptionChip(categoryLabel, categoryFilter == categoryId) { categoryFilter = categoryId }
                         }
                     }
                 }
@@ -287,7 +312,7 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
         val chain = chosen
         if (chain != null) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                TextButton(onClick = { chosen = null; benefitClub = "" }) { Text("חזרה לרשימה") }
+                TextButton(onClick = { backToList() }) { Text("חזרה לרשימה") }
                 Text(
                     dealChainDisplayName(chain),
                     style = MaterialTheme.typography.headlineSmall,
@@ -305,50 +330,65 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
                         }
                     }
                 }
-                // Benefits sorted by discount, highest first (R4-5).
+                // Benefits sorted by discount, highest first (R4-5), each in
+                // its own rounded box with how-to-use text (R110-9/R110-5).
                 sortedDealBenefits(chain, benefitClub).forEach { benefit ->
-                    val club = benefit.clubHe.ifBlank { benefit.club }
-                    if (club.isNotBlank()) {
-                        Text(club, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                    }
-                    val bits = listOfNotNull(
-                        benefit.discountPct?.let { "עד ${it.toInt()}%" },
-                        benefit.formHe.ifBlank { null },
-                        benefit.limits,
-                        benefit.onlineHe,
-                        benefit.validUntil,
-                    )
-                    Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
-                    benefit.url?.takeIf { it.isNotBlank() }?.let { url ->
-                        TextButton(onClick = { openHttp(context, url) }) { Text("להטבה") }
-                    }
+                    DealBenefitBox(benefit) { url -> openHttp(context, url) }
                 }
             }
         } else {
             // Compact chain list on entry (R4-4), before any search.
             val listed = listedChains
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 items(listed, key = { it.chainId.ifBlank { it.nameHe } }) { item ->
                     val fresh = (item.firstSeenAt ?: 0L) > dotFloor
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clickable { chosen = item; query = item.nameHe; benefitClub = "" }
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    // R110-9: one white rounded card per chain, discount badge,
+                    // Hebrew + English name, category and local mark. Stats
+                    // follow the selected club (R110-8).
+                    Surface(
+                        Modifier.fillMaxWidth().clickable { openChain(item) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
                     ) {
-                        Text(
-                            item.nameHe + if (fresh) " · חדש" else "",
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            listOfNotNull(
-                                dealChainTopDiscount(item)?.let { "עד ${it.toInt()}%" },
-                                "${item.benefits.size} הטבות",
-                            ).joinToString(" · "),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            dealChainTopDiscount(item, clubFilter)?.let { top ->
+                                Text(
+                                    "עד ${formatDiscountPct(top)}%",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    dealChainDisplayName(item) + if (fresh) " · חדש" else "",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    listOfNotNull(
+                                        dealCategoryLabel(item).ifBlank { null },
+                                        if (item.localKarmiel) "מקומי בכרמיאל" else null,
+                                        "${dealChainBenefitCount(item, clubFilter)} הטבות",
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
             }

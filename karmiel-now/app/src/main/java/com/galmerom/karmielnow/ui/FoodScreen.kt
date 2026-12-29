@@ -570,6 +570,8 @@ fun PlaceRow(
     onHide: (() -> Unit)? = null,
     /** False where the caller already shows its own action row (Shabbat cards). */
     showActions: Boolean = true,
+    /** Extra content inside this card, e.g. Shabbat hours (R110-11: one card per place). */
+    extraContent: @Composable () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -676,6 +678,7 @@ fun PlaceRow(
                 }
             }
         }
+        extraContent()
     }
     if (zoomPhoto && place.imageUrl.isNotBlank()) {
         ZoomImageScreen(url = place.imageUrl) { zoomPhoto = false }

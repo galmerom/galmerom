@@ -157,9 +157,9 @@ class Kn110Part2Test {
         val card = source.substringAfter("private fun DocResultCard")
         assertTrue(card.contains("FeedCard"))
         assertTrue(card.contains("התור הקרוב"))
-        assertTrue(card.contains("לכרטיס הרופא במכבי"))
+        assertTrue(card.contains("כרטיס הרופא במכבי"))
         assertTrue(card.contains("result.address.isNotBlank()"))
-        assertTrue(card.contains("WazeButton"))
+        assertTrue(card.contains("ic_waze"))
     }
 
     @Test

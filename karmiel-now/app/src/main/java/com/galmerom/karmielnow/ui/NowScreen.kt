@@ -60,8 +60,9 @@ private fun WeatherBlock(state: UiState, now: Long, onRefreshWeather: () -> Unit
         else -> freshnessLabel(freshnessMillis(state.meta, "weather", listOfNotNull(state.weather?.updatedAt)), now)
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // R110-2: no inner heading; the top bar already says the screen name.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("מזג אוויר", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             TextButton(onClick = onRefreshWeather, enabled = !state.weatherRefreshing) {
                 Text(if (state.weatherRefreshing) "מרענן…" else "רענון")
             }

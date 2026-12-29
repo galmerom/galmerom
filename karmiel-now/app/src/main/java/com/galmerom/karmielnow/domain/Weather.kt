@@ -50,6 +50,10 @@ fun formatHour(h: Int): String = if (h in 0..23) "%02d:00".format(h) else h.toSt
 
 fun clampRainPct(value: Int): Int = value.coerceIn(0, 100)
 
+/** R110-4: hourly forecast from the current hour onward, in hour order. */
+fun upcomingWeatherHours(hours: List<WeatherHour>, currentHour: Int): List<WeatherHour> =
+    hours.filter { it.h >= currentHour }.sortedBy { it.h }
+
 /** «היום» / «מחר» in Asia/Jerusalem, otherwise the Hebrew weekday. Null when [date] is not YYYY-MM-DD. */
 fun forecastDayLabel(
     date: String,

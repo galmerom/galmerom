@@ -1,6 +1,7 @@
 package com.galmerom.karmielnow.domain
 
 import java.security.MessageDigest
+import java.util.Locale
 import java.text.Normalizer
 
 private val NORM_NIQQUD = '\u0591'..'\u05C7'
@@ -13,6 +14,7 @@ data class DealBenefit(
     val formHe: String = "",
     val discountPct: Double? = null,
     val limits: String? = null,
+    val howToUse: String? = null,
     val onlineHe: String? = null,
     val validUntil: String? = null,
     val url: String? = null,
@@ -28,6 +30,7 @@ data class DealChain(
     val firstSeenAt: Long? = null,
     val benefits: List<DealBenefit> = emptyList(),
     val category: String = "",
+    val categoryHe: String = "",
 )
 
 data class DealsCatalog(
@@ -170,6 +173,7 @@ fun parseDealsChunk(raw: Map<String, Any?>): List<DealChain> = asMapList(raw["ch
         localKarmiel = asBool(row["local_karmiel"]) == true,
         firstSeenAt = epochMillis(row["first_seen_at"]),
         category = asString(row["category"]).orEmpty(),
+        categoryHe = asString(row["category_he"]).orEmpty(),
         benefits = asMapList(row["benefits"]).map { benefit ->
             DealBenefit(
                 club = asString(benefit["club"]).orEmpty(),
@@ -177,6 +181,7 @@ fun parseDealsChunk(raw: Map<String, Any?>): List<DealChain> = asMapList(raw["ch
                 formHe = asString(benefit["form_he"]).orEmpty(),
                 discountPct = asDouble(benefit["discount_pct"]),
                 limits = asString(benefit["limits"]),
+                howToUse = asString(benefit["how_to_use"]),
                 onlineHe = asString(benefit["online_he"]),
                 validUntil = asString(benefit["valid_until"]),
                 url = asString(benefit["url"]),
@@ -197,9 +202,31 @@ fun checkCardPassword(typed: String, hashes: List<String>, legacy: String): Bool
     if (list.isEmpty()) return legacy.isNotBlank() && legacy.equals(hex, ignoreCase = true)
     return list.any { it.equals(hex, ignoreCase = true) }
 }
-/** Highest discount percent among a chain's benefits, or null when none is known (R4-4). */
-fun dealChainTopDiscount(chain: DealChain): Double? =
-    chain.benefits.mapNotNull { it.discountPct }.maxOrNull()
+/** R110-6: Hebrew category label; filtering still uses the raw category id. */
+fun dealCategoryLabel(chain: DealChain): String = chain.categoryHe.ifBlank { chain.category }
+
+/** R110-6: distinct (category id, Hebrew label) pairs, sorted by label. */
+fun dealCategories(chains: List<DealChain>): List<Pair<String, String>> =
+    chains.filter { it.category.isNotBlank() }
+        .groupBy { it.category }
+        .map { (id, group) -> id to group.firstNotNullOfOrNull { it.categoryHe.ifBlank { null } }.orEmpty().ifBlank { id } }
+        .sortedBy { it.second }
+
+/** R110-9: one decimal digit when the discount has one (14.4, not 14); whole percents stay whole. */
+fun formatDiscountPct(pct: Double): String =
+    String.format(Locale.US, "%.1f", pct).removeSuffix(".0")
+
+/** Benefits of a chain for one club; a blank club means all benefits (R110-8). */
+fun dealChainBenefits(chain: DealChain, club: String = ""): List<DealBenefit> =
+    chain.benefits.filter { club.isBlank() || it.clubHe.ifBlank { it.club } == club }
+
+/** Highest discount percent among a chain's benefits, or null when none is known (R4-4, R110-8). */
+fun dealChainTopDiscount(chain: DealChain, club: String = ""): Double? =
+    dealChainBenefits(chain, club).mapNotNull { it.discountPct }.maxOrNull()
+
+/** R110-8: number of a chain's benefits for the selected club. */
+fun dealChainBenefitCount(chain: DealChain, club: String = ""): Int =
+    dealChainBenefits(chain, club).size
 
 /**
  * Chains for the deals entry list (R4-4): optionally only local-in-Karmiel
@@ -218,7 +245,7 @@ fun filterDealChains(
             (club.isBlank() || chain.benefits.any { it.clubHe.ifBlank { it.club } == club })
     }
     .sortedWith(
-        compareByDescending<DealChain> { dealChainTopDiscount(it) ?: Double.NEGATIVE_INFINITY }
+        compareByDescending<DealChain> { dealChainTopDiscount(it, club) ?: Double.NEGATIVE_INFINITY }
             .thenBy { it.nameHe },
     )
 

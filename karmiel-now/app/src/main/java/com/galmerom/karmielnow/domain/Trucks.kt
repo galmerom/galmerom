@@ -234,3 +234,16 @@ fun truckShareText(truck: Truck, now: Long = System.currentTimeMillis()): String
     if (truck.phone.isNotBlank()) lines += "טלפון: ${truck.phone}"
     return lines.joinToString("\n")
 }
+
+/** R110-12: share text for a truck in «פתוח בשבת», with the selected tab's hours. */
+fun truckShabbatShareText(truck: Truck, motzash: Boolean): String {
+    val lines = mutableListOf(truck.name)
+    if (truck.foodType.isNotBlank()) lines += truck.foodType
+    val address = truck.address.ifBlank { listOf(truck.city, truck.settlement).firstOrNull { it.isNotBlank() }.orEmpty() }
+    if (address.isNotBlank()) lines += address
+    lines += shabbatHoursText(truck, motzash)
+    val nav = truckWazeUrl(truck).ifBlank { truck.mapsUrl }
+    if (nav.isNotBlank()) lines += "ניווט: $nav"
+    if (truck.phone.isNotBlank()) lines += "טלפון: ${truck.phone}"
+    return lines.joinToString("\n")
+}
