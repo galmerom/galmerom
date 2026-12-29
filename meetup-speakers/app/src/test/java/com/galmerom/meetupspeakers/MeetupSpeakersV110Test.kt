@@ -207,8 +207,9 @@ class MeetupSpeakersV110Test {
     fun smartSearchConstructionStep1() {
         val outcome = smart("construction", smartSpeakers())
         val ids = outcome.results.map { it.speaker.id }
-        assertTrue(ids.containsAll(listOf("exact", "hebrew", "contech", "proptech", "infra", "bim", "arch")))
+        assertTrue(ids.containsAll(listOf("exact", "hebrew", "contech", "proptech", "bim", "arch")))
         assertFalse(ids.contains("other"))
+        assertFalse(ids.contains("infra"))
         assertEquals("exact", ids.first())
         assertFalse(outcome.expandedUsed)
     }
@@ -350,10 +351,10 @@ class MeetupSpeakersV110Test {
     @Test
     fun version110() {
         val gradle = projectFile("build.gradle.kts", "app/build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.1.0\""))
+        assertTrue(gradle.contains("versionName = \"1.1.1\""))
         assertTrue(gradle.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.1.0"))
+        assertTrue(readme.contains("1.1.1"))
     }
 }

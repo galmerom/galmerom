@@ -20,7 +20,7 @@ val SMART_SEARCH_SYNONYM_GROUPS: List<List<String>> = listOf(
     listOf(
         "construction", "בנייה", "בניה", "contech", "con-tech",
         "construction tech", "proptech", "פרופטק", "נדל\"ן", "נדל״ן", "נדלן",
-        "real estate", "תשתיות", "infrastructure", "הנדסה אזרחית",
+        "real estate", "הנדסה אזרחית",
         "civil engineering", "אדריכלות", "אדריכל", "אדריכלית", "bim",
         "smart building", "smart buildings", "מבנים חכמים", "מבנה חכם",
     ),

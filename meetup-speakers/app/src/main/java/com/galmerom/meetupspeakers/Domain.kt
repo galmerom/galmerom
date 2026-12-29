@@ -373,7 +373,7 @@ val DEFAULT_SYNONYM_GROUPS: List<List<String>> = listOf(
     listOf("מוצר", "product", "ניהול מוצר", "product management"),
     listOf("סטארטאפ", "startup", "יזמות", "entrepreneurship", "יזם"),
     listOf(
-        "architecture", "אדריכלות", "בנייה", "בניה", "construction",
+        "אדריכלות", "בנייה", "בניה", "construction",
         "proptech", "נדל\"ן",
     ),
     listOf("ענן", "Cloud", "devops"),

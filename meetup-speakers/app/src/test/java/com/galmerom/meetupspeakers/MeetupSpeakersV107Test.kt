@@ -165,14 +165,14 @@ class MeetupSpeakersV107Test {
     @Test
     fun versionAndSigningSource() {
         val gradle = projectFile("app/build.gradle.kts", "build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.1.0\""))
+        assertTrue(gradle.contains("versionName = \"1.1.1\""))
         assertFalse(gradle.contains("versionName = \"1.0.6\""))
         val versionCodeLine = gradle.lines().first { it.contains("versionCode") }
         assertTrue(versionCodeLine.contains("GITHUB_RUN_NUMBER"))
         assertTrue(gradle.contains("keystore.properties"))
         assertTrue(gradle.contains("signingConfigs"))
         val readme = projectFile("README.md", "../README.md")
-        assertTrue(readme.contains("1.1.0"))
+        assertTrue(readme.contains("1.1.1"))
         assertTrue(readme.contains("in-memory index"))
         assertTrue(readme.contains("250 ms"))
         assertTrue(readme.contains("חפש"))
