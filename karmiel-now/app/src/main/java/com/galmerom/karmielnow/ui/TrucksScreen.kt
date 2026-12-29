@@ -4,9 +4,15 @@ import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -141,6 +148,7 @@ fun TrucksScreen(
     var onlyNew by rememberSaveable { mutableStateOf(false) }
     var heartsOnly by rememberSaveable { mutableStateOf(false) }
     var map by rememberSaveable { mutableStateOf(false) }
+    var showFilterSheet by rememberSaveable { mutableStateOf(false) }
     val hearts = rememberFeedHearts("trucks")
     val radiusKm = state.radiusKm
     val listed = trucksForScreen(
@@ -174,23 +182,56 @@ fun TrucksScreen(
         )
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text("פודטראקים", style = MaterialTheme.typography.titleLarge)
-            FilterBar {
-                FilterMenu(
-                    "סוג",
-                    kind,
-                    listOf("all" to "הכל", "food_truck" to "פודטראקים", "coffee_cart" to "עגלות קפה"),
-                ) { kind = it }
-                FilterChipToggle("פתוח עכשיו", openOnly) { openOnly = !openOnly }
-                FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
+            // R109-2: one «סינון» button; kind, open-now, new and distance move
+            // into the shared sheet. Defaults: הכל, off, off, 10 ק״מ.
+            val activeFilters = buildList {
+                if (kind != "all") {
+                    add(ActiveFilter(if (kind == "coffee_cart") "עגלות קפה" else "פודטראקים") { kind = "all" })
+                }
+                if (openOnly) add(ActiveFilter("פתוח עכשיו") { openOnly = false })
+                if (onlyNew) add(ActiveFilter("חדשים") { onlyNew = false })
+                if (radiusKm != DEFAULT_TRUCK_RADIUS_KM) {
+                    add(ActiveFilter("מרחק $radiusKm ק״מ") { viewModel.setRadius(DEFAULT_TRUCK_RADIUS_KM) })
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("פודטראקים", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
-                FilterMenu(
-                    "מרחק",
-                    radiusKm.toString(),
-                    listOf("10" to "10 ק״מ", "25" to "25 ק״מ", "40" to "40 ק״מ"),
-                ) { picked -> viewModel.setRadius(picked.toIntOrNull() ?: DEFAULT_TRUCK_RADIUS_KM) }
-                androidx.compose.material3.TextButton(onClick = { map = true }) {
-                    androidx.compose.material3.Text("מפה")
+                UnifiedFilterButton(activeFilterCount(activeFilters.map { true })) { showFilterSheet = true }
+                ActionPill("מפה", onClick = { map = true }, icon = Icons.Outlined.Place)
+            }
+            ActiveFilterChips(activeFilters)
+            if (showFilterSheet) {
+                UnifiedFilterSheet(
+                    resultLabel = "הצג ${shown.size} פוד טראקים",
+                    onReset = {
+                        kind = "all"
+                        openOnly = false
+                        onlyNew = false
+                        viewModel.setRadius(DEFAULT_TRUCK_RADIUS_KM)
+                    },
+                    onDismiss = { showFilterSheet = false },
+                ) {
+                    FilterSection("סוג", Icons.Outlined.Category) {
+                        FilterChipGroup {
+                            FilterOptionChip("הכל", kind == "all") { kind = "all" }
+                            FilterOptionChip("פודטראקים", kind == "food_truck") { kind = "food_truck" }
+                            FilterOptionChip("עגלות קפה", kind == "coffee_cart") { kind = "coffee_cart" }
+                        }
+                    }
+                    FilterSection("סינון", Icons.Outlined.Tune) {
+                        FilterChipGroup {
+                            FilterOptionChip("פתוח עכשיו", openOnly) { openOnly = !openOnly }
+                            FilterOptionChip("חדשים", onlyNew) { onlyNew = !onlyNew }
+                        }
+                    }
+                    FilterSection("מרחק", Icons.Outlined.Place) {
+                        FilterChipGroup {
+                            listOf(10, 25, 40).forEach { km ->
+                                FilterOptionChip("$km ק״מ", radiusKm == km) { viewModel.setRadius(km) }
+                            }
+                        }
+                    }
                 }
             }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

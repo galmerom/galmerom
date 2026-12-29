@@ -27,8 +27,8 @@ class Kn108FeedsTest {
 
     @Test
     fun newsSummaryCollapsedLimitIsFiveRenderedLines() {
-        assertEquals(5, NEWS_SUMMARY_COLLAPSE_LINES)
-        assertEquals(5, newsSummaryMaxLines(expanded = false))
+        assertEquals(7, NEWS_SUMMARY_COLLAPSE_LINES)
+        assertEquals(7, newsSummaryMaxLines(expanded = false))
         assertEquals(Int.MAX_VALUE, newsSummaryMaxLines(expanded = true))
     }
 

@@ -72,13 +72,13 @@ class Kn110Part1Test {
         assertTrue(detail.contains("\"חזרה ›\""))
         val nameRow = detail.substringAfter("Text(place.name").substringBefore("kindLabel(place.kind)")
         assertTrue(nameRow.contains("חזרה ›"))
-        val actionRow = detail.substringAfter("Phone, map and website in one row")
-            .substringBefore("if (showDeals")
-        assertTrue(actionRow.contains("Row("))
-        assertTrue(actionRow.contains("place.phone"))
-        assertTrue(actionRow.contains("\"מפה\""))
-        assertTrue(actionRow.contains("\"אתר\""))
-        assertTrue(actionRow.contains("ACTION_DIAL"))
+        // R109-1/R109-14: shared pills, phone number must not clip.
+        assertTrue(detail.contains("ActionPillRow"))
+        assertTrue(detail.contains("place.phone"))
+        assertTrue(detail.contains("\"מפה\""))
+        assertTrue(detail.contains("WebsitePill("))
+        assertTrue(detail.contains("ACTION_DIAL"))
+        assertTrue(detail.contains("contentPadding"))
     }
 
     @Test
@@ -144,18 +144,20 @@ class Kn110Part1Test {
 
     @Test
     fun r2_2_eventsCompactCardsNoToggle() {
+        // Updated by task 109 (R109-3/R109-4): full-width poster by default,
+        // compact card behind the shared view switcher.
         val events = mainSource("ui/EventsScreen.kt")
         val card = events.substringAfter("private fun EventCard")
-        assertTrue(card.contains("Row(Modifier.fillMaxWidth()"))
+        assertTrue(card.contains("FullWidthPhoto("))
         assertTrue(card.contains("SideThumbnail("))
+        assertTrue(events.contains("ViewSwitcher("))
         assertFalse(events.contains("פוסטרים"))
-        assertFalse(events.contains("תצוגה מצומצמת"))
     }
 
     @Test
     fun r2_3_eventCalendarAndWaze() {
         val events = mainSource("ui/EventsScreen.kt")
-        assertTrue(events.contains("\"ליומן\""))
+        assertTrue(events.contains("CalendarPill("))
         assertTrue(events.contains("Intent.ACTION_INSERT"))
         assertTrue(events.contains("CalendarContract.Events.CONTENT_URI"))
         assertTrue(events.contains("EXTRA_EVENT_BEGIN_TIME"))
@@ -198,7 +200,8 @@ class Kn110Part1Test {
     fun r3_4_newsCompactCards() {
         val news = mainSource("ui/NewsScreen.kt")
         val card = news.substringAfter("private fun NewsCard").substringBefore("private fun NewsThumb")
-        assertTrue(card.contains("Row(Modifier.fillMaxWidth()"))
+        // Updated by task 109 (R109-5): full-width image in the full card.
+        assertTrue(card.contains("FullWidthPhoto("))
         assertTrue(card.contains("NewsThumb("))
         assertTrue(card.contains("\"קרא עוד\""))
         assertTrue(card.contains("\"לכתבה המלאה ›\""))
@@ -261,8 +264,8 @@ class Kn110Part1Test {
             filterOutings(all, "", "", "indoor", "", "", 0L).map { it.id },
         )
         val screen = mainSource("ui/OutingsScreen.kt")
-        assertTrue(screen.contains("FilterChipToggle(\"פתוח בשבת\""))
-        assertTrue(screen.contains("FilterChipToggle(\"מקורה\""))
+        assertTrue(screen.contains("\"פתוח בשבת\""))
+        assertTrue(screen.contains("\"מקורה\""))
         assertFalse(screen.contains("kind == \"attraction\" && source.any { it.indoorOutdoor"))
         assertFalse(screen.contains("kind == \"attraction\" && source.any { it.openSaturday"))
     }
@@ -271,25 +274,25 @@ class Kn110Part1Test {
     fun r4_2_outingCompactCards() {
         val screen = mainSource("ui/OutingsScreen.kt")
         val card = screen.substringAfter("private fun OutingCard").substringBefore("private fun OutingDetail")
-        assertTrue(card.contains("Row("))
+        // Updated by task 109 (R109-3/R109-21): full-width photo, locality-or-address.
+        assertTrue(card.contains("FullWidthPhoto("))
         assertTrue(card.contains("SideThumbnail("))
         assertTrue(card.contains("maxLines = if (expanded) Int.MAX_VALUE else 2"))
-        assertTrue(card.contains("item.town"))
+        assertTrue(card.contains("outingLocalityOrAddress(item)"))
         assertTrue(card.contains("hoursSaturday"))
     }
 
     @Test
     fun r4_3_outingActionRow() {
+        // Updated by task 109 (R109-1/R109-21): shared pills, Waze fallback link.
         val screen = mainSource("ui/OutingsScreen.kt")
         val card = screen.substringAfter("private fun OutingCard").substringBefore("private fun OutingDetail")
-        val actions = card.substringAfter("Action row (R4-3)").substringBefore("CardFeedActions(")
-        assertTrue(actions.contains("Row("))
-        assertTrue(actions.contains("WazeButton("))
-        assertTrue(actions.contains("Intent.ACTION_DIAL"))
-        assertTrue(actions.contains("openHttp(context, link)"))
-        assertTrue(actions.contains("item.wazeUrl.isNotBlank()"))
-        assertTrue(actions.contains("item.phone.isNotBlank()"))
-        assertTrue(actions.contains("link.isNotBlank()"))
+        assertTrue(card.contains("ActionPillRow"))
+        assertTrue(card.contains("WazeButton("))
+        assertTrue(card.contains("outingWazeUrl(item)"))
+        assertTrue(card.contains("CallPill("))
+        assertTrue(card.contains("item.phone.isNotBlank()"))
+        assertTrue(card.contains("link.isNotBlank()"))
     }
 
     @Test

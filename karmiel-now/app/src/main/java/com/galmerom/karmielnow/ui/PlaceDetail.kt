@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,8 +23,10 @@ import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -118,30 +122,38 @@ fun PlaceDetail(
         if (ourReviews.count > 0) {
             OurReviewCard(place.id, ourReviews)
         }
-        // Phone, map and website in one row (R1-3); only buttons with data.
+        // Phone, map and website as shared pills (R109-1); only actions with data.
+        // R109-14: the phone pill gets reduced contentPadding, an icon plus the
+        // number and no equal weight, so the number wraps instead of clipping
+        // at «ענק» (1.5f); the row wraps to the next line when it does not fit.
         if (place.phone.isNotBlank() || place.mapsUrl.isNotBlank() || place.website.isNotBlank()) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            ActionPillRow {
                 if (place.phone.isNotBlank()) {
                     Button(
                         onClick = {
                             context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${place.phone}")))
                         },
-                        modifier = Modifier.weight(1f),
-                    ) { Text(place.phone, maxLines = 1, softWrap = false) }
+                        modifier = Modifier.heightIn(min = 40.dp),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Icon(Icons.Outlined.Phone, contentDescription = "חיוג", modifier = Modifier.size(18.dp))
+                        Text(
+                            place.phone,
+                            modifier = Modifier.padding(start = 5.dp),
+                            maxLines = 2,
+                        )
+                    }
                 }
                 if (place.mapsUrl.isNotBlank()) {
-                    Button(onClick = { openHttp(context, place.mapsUrl) }, modifier = Modifier.weight(1f)) {
-                        Text("מפה", maxLines = 1, softWrap = false)
-                    }
+                    ActionPill("מפה", onClick = { openHttp(context, place.mapsUrl) }, icon = Icons.Outlined.Map)
                 }
                 if (place.website.isNotBlank()) {
-                    Button(onClick = { openHttp(context, place.website) }, modifier = Modifier.weight(1f)) {
-                        Text("אתר", maxLines = 1, softWrap = false)
-                    }
+                    WebsitePill(onClick = { openHttp(context, place.website) })
                 }
             }
         }
@@ -307,28 +319,54 @@ fun MenuSourceMark(
     showLabel: Boolean,
     modifier: Modifier = Modifier,
     provider: String? = null,
+    /** R109-15: in the list a small icon and a short label on one line; the full explanation stays on the page. */
+    compact: Boolean = false,
 ) {
     val spec = menuSourceSpec(source, provider) ?: return
     Row(
         modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
     ) {
         Icon(
             spec.icon,
             contentDescription = spec.label,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(if (showLabel) 36.dp else 32.dp),
+            modifier = Modifier.size(
+                when {
+                    compact -> 18.dp
+                    showLabel -> 36.dp
+                    else -> 32.dp
+                },
+            ),
         )
         if (showLabel) {
             Text(
-                spec.label,
+                if (compact) shortMenuSourceLabel(source, provider) else spec.label,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (compact) 1 else Int.MAX_VALUE,
+                softWrap = !compact,
             )
         }
     }
 }
+
+/** Short menu-source tag for the list (R109-15), e.g. «מגוגל מפות», «מאפליקציית משלוחים». */
+private fun shortMenuSourceLabel(source: String?, provider: String?): String =
+    when (source?.trim()?.lowercase()) {
+        "site" -> "מהאתר"
+        "gmaps" -> "מגוגל מפות"
+        "social" -> "רשת חברתית"
+        "photo" -> "תמונה"
+        "wolt", "10bis" -> "מאפליקציית משלוחים"
+        else -> when (provider?.trim()?.lowercase()) {
+            "", null -> "מאפליקציית משלוחים"
+            "mishlohim" -> "משלוחים"
+            "wolt" -> "Wolt"
+            else -> provider.trim()
+        }
+    }
 
 private data class MenuSourceSpec(val icon: ImageVector, val label: String)
 

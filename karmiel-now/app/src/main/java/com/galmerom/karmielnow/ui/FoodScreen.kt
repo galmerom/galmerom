@@ -1,6 +1,8 @@
 package com.galmerom.karmielnow.ui
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -50,8 +55,9 @@ import com.galmerom.karmielnow.domain.matchingDishes
 import com.galmerom.karmielnow.domain.placeVisible
 import com.galmerom.karmielnow.domain.priceLabel
 import com.galmerom.karmielnow.domain.ratingsFor
-import com.galmerom.karmielnow.domain.sortByFamily
 import com.galmerom.karmielnow.domain.sortByGoogle
+import com.galmerom.karmielnow.domain.sortPlacesByDistance
+import com.galmerom.karmielnow.domain.sortPlacesDefault
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -235,7 +241,9 @@ fun FoodScreen(
     var kinds by rememberSaveable { mutableStateOf("restaurant,cafe") }
     var selected by rememberSaveable { mutableStateOf("") }
     var ratingFor by rememberSaveable { mutableStateOf("") }
-    var googleSort by rememberSaveable { mutableStateOf(true) }
+    // R109-18 sort mode: "mine" (default), "google" or "distance".
+    var sortMode by rememberSaveable { mutableStateOf("mine") }
+    var showFilterSheet by rememberSaveable { mutableStateOf(false) }
     var dealsOnly by rememberSaveable { mutableStateOf(false) }
     var onlyNew by rememberSaveable { mutableStateOf(false) }
     var heartsOnly by rememberSaveable { mutableStateOf(false) }
@@ -271,6 +279,10 @@ fun FoodScreen(
     val dealsLoaded = showDeals && state.dealsLoaded &&
         dealsComputedFor?.first === state.places && dealsComputedFor?.second === state.dealIndex
     val family = remember(state.reviews, state.ratings) { familyAverages(state.reviews, state.ratings) }
+    // R109-18: the current user's own rating per place («הדירוג שלי»).
+    val personal = remember(state.ratings, uid) {
+        state.ratings.filter { it.uid == uid }.associate { it.placeId to it.stars.toDouble() }
+    }
     val base = state.places.filter { place ->
         placeVisible(place, now) &&
             place.kind in selectedKinds &&
@@ -280,10 +292,12 @@ fun FoodScreen(
     val needle = query.trim()
     val nameMatch = if (needle.isEmpty()) null else bestPlaceNameMatch(base, needle)
     val searched = if (needle.isEmpty()) base else base.filter { matchingDishes(it, needle).isNotEmpty() }
-    val ranked = if (googleSort) {
-        sortByGoogle(searched, openFirst = !openOnly, now = now)
-    } else {
-        sortByFamily(searched, family, openFirst = !openOnly, now = now)
+    val ranked = when (sortMode) {
+        "google" -> sortByGoogle(searched, openFirst = !openOnly, now = now)
+        // No saved home coordinates exist in settings (only a home-area name),
+        // so distance falls back to the default order, as R109-18 allows.
+        "distance" -> sortPlacesByDistance(searched, personal, null, null, openFirst = !openOnly, now = now)
+        else -> sortPlacesDefault(searched, personal, openFirst = !openOnly, now = now)
     }
     val withDeals = if (!dealsOnly) ranked else ranked.filter { dealsByPlace[it.id].orEmpty().isNotEmpty() }
     val shown = applyHiddenFeed(
@@ -321,6 +335,23 @@ fun FoodScreen(
         )
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            // R109-2: one «סינון» button in the search row; all filters and the
+            // sort live in the shared «סינון ומיון» sheet. Defaults: openOnly on,
+            // everything else off, sort «הדירוג שלי 4+ ואז גוגל».
+            val sortLabel = when (sortMode) {
+                "google" -> "ציון Google הגבוה"
+                "distance" -> "הכי קרוב אליי"
+                else -> "הדירוג שלי 4+ ואז גוגל"
+            }
+            val activeFilters = buildList {
+                if (bars) add(ActiveFilter("הצג ברים") { bars = false })
+                if (!openOnly) add(ActiveFilter("גם סגורים") { openOnly = true })
+                if (onlineOnly) add(ActiveFilter("יש הזמנה אונליין") { onlineOnly = false })
+                if (showDeals && dealsOnly) add(ActiveFilter("עם הטבות") { dealsOnly = false })
+                if (onlyNew) add(ActiveFilter("חדשים") { onlyNew = false })
+                if (hiddenOnly) add(ActiveFilter("מוסתרים") { hiddenOnly = false })
+                if (sortMode != "mine") add(ActiveFilter(sortLabel) { sortMode = "mine" })
+            }
             FeedSearchBar(
                 query,
                 { query = it },
@@ -328,26 +359,52 @@ fun FoodScreen(
                 heartsOnly,
                 { heartsOnly = !heartsOnly },
                 Modifier.padding(top = 8.dp),
+                trailing = {
+                    UnifiedFilterButton(activeFilterCount(activeFilters.map { true })) {
+                        showFilterSheet = true
+                    }
+                },
             )
-            FilterBar {
-                FilterChipToggle("הצג ברים", bars) { bars = !bars }
-                FilterChipToggle("פתוח עכשיו", openOnly) { openOnly = !openOnly }
-                FilterChipToggle("יש הזמנה אונליין", onlineOnly) { onlineOnly = !onlineOnly }
-                if (showDeals) FilterChipToggle("עם הטבות", dealsOnly) { dealsOnly = !dealsOnly }
-                FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
-                FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
-                FilterMenu(
-                    "מיון",
-                    if (googleSort) "google" else "ours",
-                    listOf("google" to "דירוג גוגל", "ours" to "הדירוג שלנו"),
-                ) { googleSort = it == "google" }
+            ActiveFilterChips(activeFilters)
+            if (showFilterSheet) {
+                UnifiedFilterSheet(
+                    resultLabel = "הצג ${shown.size} מקומות",
+                    onReset = {
+                        bars = false
+                        openOnly = true
+                        onlineOnly = false
+                        dealsOnly = false
+                        onlyNew = false
+                        hiddenOnly = false
+                        sortMode = "mine"
+                    },
+                    onDismiss = { showFilterSheet = false },
+                ) {
+                    FilterSection("סינון", Icons.Outlined.Tune) {
+                        FilterChipGroup {
+                            FilterOptionChip("הצג ברים", bars) { bars = !bars }
+                            FilterOptionChip("פתוח עכשיו", openOnly) { openOnly = !openOnly }
+                            FilterOptionChip("יש הזמנה אונליין", onlineOnly) { onlineOnly = !onlineOnly }
+                            if (showDeals) {
+                                FilterOptionChip("עם הטבות", dealsOnly) { dealsOnly = !dealsOnly }
+                            }
+                            FilterOptionChip("חדשים", onlyNew) { onlyNew = !onlyNew }
+                            FilterOptionChip("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
+                        }
+                    }
+                    FilterSection("מיון", Icons.Outlined.StarOutline) {
+                        FilterRadioRow("הדירוג שלי 4+ ואז גוגל", sortMode == "mine") { sortMode = "mine" }
+                        FilterRadioRow("ציון Google הגבוה", sortMode == "google") { sortMode = "google" }
+                        FilterRadioRow("הכי קרוב אליי", sortMode == "distance") { sortMode = "distance" }
+                    }
+                }
             }
             Text(
                 when {
                     needle.isNotEmpty() -> "נמצאו ${shown.size} מקומות עם \"$needle\""
                     openOnly -> "${shown.size} מקומות פתוחים עכשיו"
                     else -> "${shown.size} מקומות"
-                },
+                } + " · מיון: $sortLabel",
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
@@ -511,9 +568,16 @@ fun PlaceRow(
     dealsLoaded: Boolean = false,
     hiddenOnly: Boolean = false,
     onHide: (() -> Unit)? = null,
+    /** False where the caller already shows its own action row (Shabbat cards). */
+    showActions: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var zoomPhoto by rememberSaveable(place.id) { mutableStateOf(false) }
     FeedCard(highlighted = false, onClick = onClick) {
+        // R109-17/R109-3: full-width photo at the top of the card; blank
+        // image_url shows no image area, a load error hides it, tap zooms.
+        FullWidthPhoto(place.imageUrl, place.name) { zoomPhoto = true }
         FeedTitleRow(
             place.name,
             hearted,
@@ -552,7 +616,7 @@ fun PlaceRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            MenuSourceMark(place.menuSource, showLabel = true)
+            MenuSourceMark(place.menuSource, showLabel = true, provider = place.menuProvider, compact = true)
         }
         Text(openStatusText(place, java.time.Instant.ofEpochMilli(now)), style = MaterialTheme.typography.bodyLarge)
         googleStarsLine(place.googleRating, place.googleCount)?.let {
@@ -572,7 +636,33 @@ fun PlaceRow(
             )
         }
         menuUpdatedLabel(place.menuCheckedAt, now)?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
-        if (!placeHasMenu(place)) MenuUploadButton(place, email, uploadProgress, viewModel)
+        if (!placeHasMenu(place)) MenuUploadButton(place, email, uploadProgress, viewModel, subtle = true)
+        // R109-1: shared action pills, only for data that exists.
+        if (showActions) {
+            ActionPillRow {
+                WazeButton(lat = place.lat, lng = place.lng)
+                if (place.phone.isNotBlank()) {
+                    CallPill(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${place.phone}")))
+                    })
+                }
+                SharePill(onClick = {
+                    shareText(
+                        context,
+                        listOfNotNull(
+                            place.name,
+                            listOf(place.address, place.city).filter { it.isNotBlank() }
+                                .joinToString(", ").ifBlank { null },
+                            place.mapsUrl.ifBlank { place.website }.ifBlank { null }
+                                ?.let { "ניווט: $it" },
+                        ).joinToString("\n"),
+                    )
+                })
+                if (place.website.isNotBlank()) {
+                    WebsitePill(onClick = { openHttp(context, place.website) })
+                }
+            }
+        }
         // «כתיבת ביקורת» and the hide action on one row (R1-4).
         Row(
             Modifier.fillMaxWidth(),
@@ -586,5 +676,8 @@ fun PlaceRow(
                 }
             }
         }
+    }
+    if (zoomPhoto && place.imageUrl.isNotBlank()) {
+        ZoomImageScreen(url = place.imageUrl) { zoomPhoto = false }
     }
 }

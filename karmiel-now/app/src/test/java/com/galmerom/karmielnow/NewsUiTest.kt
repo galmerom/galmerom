@@ -17,10 +17,11 @@ class NewsUiTest {
     @Test
     fun summaryCollapseHelpers() {
         val short = "שורה אחת"
-        val long = (1..6).joinToString("\n") { "שורה $it" }
+        // Collapsed news summary limit is 7 lines (R109-6).
+        val long = (1..8).joinToString("\n") { "שורה $it" }
         assertFalse(newsSummaryCollapsible(short))
         assertTrue(newsSummaryCollapsible(long))
-        assertEquals("שורה 1\nשורה 2\nשורה 3\nשורה 4\nשורה 5", newsSummaryVisible(long, expanded = false))
+        assertEquals("שורה 1\nשורה 2\nשורה 3\nשורה 4\nשורה 5\nשורה 6\nשורה 7", newsSummaryVisible(long, expanded = false))
         assertEquals(long, newsSummaryVisible(long, expanded = true))
     }
 }

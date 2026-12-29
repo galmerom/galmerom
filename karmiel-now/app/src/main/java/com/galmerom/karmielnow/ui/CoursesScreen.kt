@@ -3,6 +3,12 @@ package com.galmerom.karmielnow.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -50,22 +56,47 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
     var hiddenOnly by remember { mutableStateOf(false) }
     val hearts = rememberFeedHearts("courses")
     val hidden = rememberFeedHidden("courses")
+    var showFilterSheet by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         val source = items
         if (source == null) {
             EmptyNote(if (refreshing) "טוען…" else "אין מידע כרגע")
             return@Column
         }
-        FeedSearchBar(query, { query = it }, "חיפוש לפי שם", heartsOnly, { heartsOnly = !heartsOnly }, Modifier.padding(top = 8.dp))
         val categories = listOf("" to "הכל (כולל נוער)") + source.map { it.category }.filter { it.isNotBlank() }.distinct().sorted().map { it to it }
-        FilterBar {
-            FilterMenu("סוג חוג", category, categories) { category = it }
-            FilterMenu("יום", day, DAYS) { day = it }
-            FilterMenu("זמן", time, TIMES) { time = it }
-            FilterMenu("מקום", city, courseCityFilterOptions(source)) { city = it }
-            FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
-            FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
+        val cityOptions = courseCityFilterOptions(source)
+        fun resetFilters() {
+            category = ""; day = ""; time = ""; city = ""; onlyNew = false; hiddenOnly = false
         }
+        val activeFilters = buildList {
+            if (category.isNotBlank()) add(ActiveFilter("סוג חוג: $category") { category = "" })
+            if (day.isNotBlank()) {
+                val label = DAYS.firstOrNull { it.first == day }?.second ?: day
+                add(ActiveFilter("יום: $label") { day = "" })
+            }
+            if (time.isNotBlank()) {
+                val label = TIMES.firstOrNull { it.first == time }?.second ?: time
+                add(ActiveFilter("זמן: $label") { time = "" })
+            }
+            if (city.isNotBlank()) {
+                val label = cityOptions.firstOrNull { it.first == city }?.second ?: city
+                add(ActiveFilter("מקום: $label") { city = "" })
+            }
+            if (onlyNew) add(ActiveFilter("חדשים") { onlyNew = false })
+            if (hiddenOnly) add(ActiveFilter("מוסתרים") { hiddenOnly = false })
+        }
+        val activeCount = activeFilterCount(
+            listOf(
+                category.isNotBlank(), day.isNotBlank(), time.isNotBlank(),
+                city.isNotBlank(), onlyNew, hiddenOnly,
+            ),
+        )
+        FeedSearchBar(
+            query, { query = it }, "חיפוש לפי שם", heartsOnly, { heartsOnly = !heartsOnly },
+            Modifier.padding(top = 8.dp),
+            trailing = { UnifiedFilterButton(activeCount) { showFilterSheet = true } },
+        )
+        ActiveFilterChips(activeFilters)
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val now = System.currentTimeMillis()
@@ -78,6 +109,48 @@ fun CoursesScreen(items: List<Course>?, refreshing: Boolean, dotFloor: Long) {
             hidden.ids,
             hiddenOnly,
         ) { it.id }
+        if (showFilterSheet) {
+            UnifiedFilterSheet(
+                resultLabel = "הצג ${shown.size} חוגים",
+                onReset = { resetFilters() },
+                onDismiss = { showFilterSheet = false },
+            ) {
+                FilterSection("סוג חוג", Icons.Outlined.Category) {
+                    FilterChipGroup {
+                        categories.forEach { (id, label) ->
+                            FilterOptionChip(label, category == id) { category = id }
+                        }
+                    }
+                }
+                FilterSection("יום", Icons.Outlined.Event) {
+                    FilterChipGroup {
+                        DAYS.forEach { (id, label) ->
+                            FilterOptionChip(label, day == id) { day = id }
+                        }
+                    }
+                }
+                FilterSection("זמן", Icons.Outlined.Schedule) {
+                    FilterChipGroup {
+                        TIMES.forEach { (id, label) ->
+                            FilterOptionChip(label, time == id) { time = id }
+                        }
+                    }
+                }
+                FilterSection("מקום", Icons.Outlined.Place) {
+                    FilterChipGroup {
+                        cityOptions.forEach { (id, label) ->
+                            FilterOptionChip(label, city == id) { city = id }
+                        }
+                    }
+                }
+                FilterSection("הצגה", Icons.Outlined.Visibility) {
+                    FilterChipGroup {
+                        FilterOptionChip("חדשים", onlyNew) { onlyNew = !onlyNew }
+                        FilterOptionChip("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
+                    }
+                }
+            }
+        }
         if (shown.isEmpty()) {
             EmptyNote(
                 when {

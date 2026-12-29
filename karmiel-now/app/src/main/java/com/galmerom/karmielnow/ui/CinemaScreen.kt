@@ -1,5 +1,7 @@
 package com.galmerom.karmielnow.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.galmerom.karmielnow.UiState
@@ -51,17 +54,23 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
     var heartsOnly by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
+    val (compact, toggleCompact) = rememberCompactView("cinema")
     val hearts = rememberFeedHearts("cinema")
     val cards = applyHeartsOnly(groupFilms(state.cinema, now, todayOnly, outside), heartsOnly, hearts.ids) { it.filmKey }
     val (regular, special, kids) = splitFilmSections(cards)
     val listState = rememberLazyListState()
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { todayOnly = !todayOnly }) { Text(if (todayOnly) "היום" else "השבוע") }
-            TextButton(onClick = { byFilm = !byFilm }) { Text(if (byFilm) "לפי סרט" else "לפי יום") }
-            TextButton(onClick = { outside = !outside }) { Text(if (outside) "✓ מחוץ לכרמיאל" else "סרטים מחוץ לכרמיאל") }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            CinemaTab(if (todayOnly) "היום" else "השבוע", active = todayOnly) { todayOnly = !todayOnly }
+            CinemaTab(if (byFilm) "לפי סרט" else "לפי יום", active = byFilm) { byFilm = !byFilm }
+            CinemaTab("סרטים מחוץ לכרמיאל", active = outside) { outside = !outside }
             FilterChipToggle("סרטי ילדים", showKids) { showKids = !showKids }
             HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
+            ViewSwitcher(compact, toggleCompact)
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Box(Modifier.weight(1f)) {
@@ -80,6 +89,7 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
                     },
                     hearted = card.filmKey in hearts.ids,
                     onHeart = { hearts.toggle(card.filmKey) },
+                    compact = compact,
                 ) { card.posterUrl?.let { zoom = it } }
             }
             if (special.isNotEmpty()) {
@@ -100,6 +110,7 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
                     },
                     hearted = card.filmKey in hearts.ids,
                     onHeart = { hearts.toggle(card.filmKey) },
+                    compact = compact,
                 ) { card.posterUrl?.let { zoom = it } }
             }
             if (showKids && kids.isNotEmpty()) {
@@ -120,6 +131,7 @@ fun CinemaScreen(state: UiState, now: Long, dotFloor: Long) {
                     },
                     hearted = card.filmKey in hearts.ids,
                     onHeart = { hearts.toggle(card.filmKey) },
+                    compact = compact,
                 ) { card.posterUrl?.let { zoom = it } }
             }
         }
@@ -142,6 +154,7 @@ private fun FilmRow(
     onSynopsis: () -> Unit,
     hearted: Boolean = false,
     onHeart: () -> Unit = {},
+    compact: Boolean = false,
     onPoster: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -162,13 +175,28 @@ private fun FilmRow(
             }
             Column(Modifier.padding(start = 10.dp).weight(1f)) {
                 Text(card.title, style = MaterialTheme.typography.titleMedium)
-                card.synopsis?.let {
-                    Text(
-                        it,
-                        maxLines = if (expanded) Int.MAX_VALUE else 3,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.clickable(onClick = onSynopsis),
-                    )
+                // Synopsis in the full view only (R109-12): up to 3 lines
+                // collapsed, «קרא עוד» / «הסתר טקסט» when longer, nothing
+                // when blank. Compact keeps the short card without it.
+                if (!compact) {
+                    card.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
+                        var synopsisOverflows by remember(card.filmKey, synopsis) { mutableStateOf(false) }
+                        Text(
+                            synopsis,
+                            maxLines = if (expanded) Int.MAX_VALUE else 3,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            onTextLayout = { layout ->
+                                if (!expanded) synopsisOverflows = layout.hasVisualOverflow
+                            },
+                            modifier = Modifier.clickable(onClick = onSynopsis),
+                        )
+                        if (synopsisOverflows || expanded) {
+                            TextButton(onClick = onSynopsis) {
+                                Text(if (expanded) "הסתר טקסט" else "קרא עוד")
+                            }
+                        }
+                    }
                 }
                 // No age rating on cinema cards (item 10): running time only,
                 // with the favorite heart at its End (left in RTL) instead of
@@ -235,3 +263,32 @@ private fun FilmRow(
         }
     }
 }
+
+/**
+ * Cinema top tab (R109-13): the active tab is a solid green chip with white
+ * text; inactive tabs are outlined, clearly different. Same toggle behavior.
+ */
+@Composable
+private fun CinemaTab(label: String, active: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Text(
+        label,
+        maxLines = 1,
+        softWrap = false,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (active) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surface,
+            )
+            .then(
+                if (active) Modifier
+                else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    )
+}
+

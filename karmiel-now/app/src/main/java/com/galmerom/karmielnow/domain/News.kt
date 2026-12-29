@@ -137,7 +137,7 @@ val NEWS_CHIP_CATEGORIES = listOf(
     "projects" to "פרויקטים",
 )
 
-const val NEWS_SUMMARY_COLLAPSE_LINES = 5
+const val NEWS_SUMMARY_COLLAPSE_LINES = 7
 
 /**
  * Rendered-line limit for a news summary in the feed (item 3).

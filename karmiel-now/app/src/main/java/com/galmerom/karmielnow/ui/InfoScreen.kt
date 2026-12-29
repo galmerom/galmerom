@@ -17,11 +17,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.LocalPharmacy
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -470,16 +475,45 @@ fun ShabbatServicePage(kind: String, now: Long, model: InfoViewModel = viewModel
     val shown = filterShabbatServices(tabBase, effectiveType, effectiveLocality)
     val mainRows = shown.filter { it.kind == kind }
     val drinkRows = shown.filter { it.kind == "drinks" }
+    var filterOpen by rememberSaveable { mutableStateOf(false) }
+    val activeFilters = buildList {
+        if (effectiveType.isNotBlank()) {
+            add(ActiveFilter(typeOptions.firstOrNull { it.first == effectiveType }?.second ?: effectiveType) { typeFilter = "" })
+        }
+        if (effectiveLocality.isNotBlank()) add(ActiveFilter(effectiveLocality) { localityFilter = "" })
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         ShabbatTabs(motzashTab) { motzashTab = it }
-        FilterBar {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
-            FilterMenu("סוג", effectiveType, typeOptions) { typeFilter = it }
-            FilterMenu(
-                "יישוב",
-                effectiveLocality,
-                listOf("" to "הכל") + localities.map { it to it },
-            ) { localityFilter = it }
+            Spacer(Modifier.weight(1f))
+            UnifiedFilterButton(activeFilterCount(listOf(effectiveType.isNotBlank(), effectiveLocality.isNotBlank()))) {
+                filterOpen = true
+            }
+        }
+        ActiveFilterChips(activeFilters)
+        if (filterOpen) {
+            UnifiedFilterSheet(
+                resultLabel = "הצג ${shown.size} מקומות",
+                onReset = { typeFilter = ""; localityFilter = "" },
+                onDismiss = { filterOpen = false },
+            ) {
+                FilterSection("סוג") {
+                    FilterChipGroup {
+                        typeOptions.forEach { (id, label) ->
+                            FilterOptionChip(label, effectiveType == id) { typeFilter = id }
+                        }
+                    }
+                }
+                FilterSection("יישוב") {
+                    FilterChipGroup {
+                        FilterOptionChip("הכל", effectiveLocality.isEmpty()) { localityFilter = "" }
+                        localities.forEach { locality ->
+                            FilterOptionChip(locality, effectiveLocality == locality) { localityFilter = locality }
+                        }
+                    }
+                }
+            }
         }
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         ScrollableFeed(Modifier.weight(1f)) {
@@ -520,12 +554,18 @@ private fun ServiceCard(
     onHeart: () -> Unit = {},
     hiddenOnly: Boolean = false,
     onHide: (() -> Unit)? = null,
+    pillActions: Boolean = false,
     onPhoto: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val showHeart = shabbat || onHide != null
     FeedCard(false, null) {
-        if (!service.photoUrl.isNullOrBlank()) {
+        if (pillActions) {
+            // «בילוי» card (R109-3): photo full width at the top, nothing when blank.
+            FullWidthPhoto(service.photoUrl, service.name) {
+                service.photoUrl?.let { onPhoto(it) }
+            }
+        } else if (!service.photoUrl.isNullOrBlank()) {
             WidePicture(service.photoUrl, R.drawable.kn_shabbat_leisure, service.name) { onPhoto(service.photoUrl) }
         }
         if (showHeart) {
@@ -575,6 +615,24 @@ private fun ServiceCard(
                 mapsUrl = service.mapsUrl,
                 hoursText = serviceShabbatHoursText(service, motzash),
             )
+        } else if (pillActions) {
+            // «בילוי» action row as shared pills (R109-1); same dial/maps behavior.
+            if (service.phone.isNotBlank() || service.mapsUrl.isNotBlank()) {
+                ActionPillRow {
+                    if (service.phone.isNotBlank()) {
+                        CallPill(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${service.phone}")))
+                        })
+                    }
+                    if (service.mapsUrl.isNotBlank()) {
+                        ActionPill(
+                            label = "מפה",
+                            onClick = { openHttp(context, service.mapsUrl) },
+                            icon = Icons.Outlined.Map,
+                        )
+                    }
+                }
+            }
         } else {
             if (service.phone.isNotBlank()) DialButton(service.phone)
             if (service.mapsUrl.isNotBlank()) TextButton(onClick = { openHttp(context, service.mapsUrl) }) { Text("מפה") }
@@ -756,21 +814,28 @@ fun ProtocolsPage(items: List<Protocol>?, refreshing: Boolean) {
     var heartsOnly by remember { mutableStateOf(false) }
     var hiddenOnly by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf(setOf<String>()) }
+    var showFilterSheet by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         val source = items
         if (source == null) {
             EmptyNote(if (refreshing) "טוען…" else "אין מידע כרגע")
             return@Column
         }
-        FeedSearchBar(query, { query = it }, "חיפוש", heartsOnly, { heartsOnly = !heartsOnly }, Modifier.padding(top = 8.dp))
-        FilterBar {
-            FilterMenu(
-                "גוף",
-                body,
-                listOf("" to "הכל", "council" to "מליאה", "committee" to "ועדות", "misgav" to "משגב"),
-            ) { body = it }
-            FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
+        val bodyOptions = listOf("" to "הכל", "council" to "מליאה", "committee" to "ועדות", "misgav" to "משגב")
+        val activeFilters = buildList {
+            if (body.isNotBlank()) {
+                val label = bodyOptions.firstOrNull { it.first == body }?.second ?: body
+                add(ActiveFilter("גוף: $label") { body = "" })
+            }
+            if (hiddenOnly) add(ActiveFilter("מוסתרים") { hiddenOnly = false })
         }
+        val activeCount = activeFilterCount(listOf(body.isNotBlank(), hiddenOnly))
+        FeedSearchBar(
+            query, { query = it }, "חיפוש", heartsOnly, { heartsOnly = !heartsOnly },
+            Modifier.padding(top = 8.dp),
+            trailing = { UnifiedFilterButton(activeCount) { showFilterSheet = true } },
+        )
+        ActiveFilterChips(activeFilters)
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val now = System.currentTimeMillis()
@@ -783,6 +848,26 @@ fun ProtocolsPage(items: List<Protocol>?, refreshing: Boolean) {
             hidden.ids,
             hiddenOnly,
         ) { it.id }
+        if (showFilterSheet) {
+            UnifiedFilterSheet(
+                resultLabel = "הצג ${shown.size} פרוטוקולים",
+                onReset = { body = ""; hiddenOnly = false },
+                onDismiss = { showFilterSheet = false },
+            ) {
+                FilterSection("גוף", Icons.Outlined.AccountBalance) {
+                    FilterChipGroup {
+                        bodyOptions.forEach { (id, label) ->
+                            FilterOptionChip(label, body == id) { body = id }
+                        }
+                    }
+                }
+                FilterSection("הצגה", Icons.Outlined.Visibility) {
+                    FilterChipGroup {
+                        FilterOptionChip("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
+                    }
+                }
+            }
+        }
         if (shown.isEmpty()) {
             EmptyNote(
                 when {
@@ -878,6 +963,7 @@ fun ServiceFeedCard(
         hiddenOnly = hiddenOnly,
         onHide = onHide,
         onPhoto = onPhoto,
+        pillActions = true,
     )
 }
 

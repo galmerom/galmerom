@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -14,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -121,16 +123,20 @@ fun FeedSearchBar(
     heartsOnly: Boolean,
     onHeartsOnly: () -> Unit,
     modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit = {},
 ) {
+    // Compact rounded search field (R109-11): pill shape, about 48dp high.
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.material3.OutlinedTextField(
             query,
             onQueryChange,
-            label = { Text(label) },
+            placeholder = { Text(label, maxLines = 1) },
             singleLine = true,
-            modifier = Modifier.weight(0.88f),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         )
         HeartFilterToggle(heartsOnly, onHeartsOnly)
+        trailing()
     }
 }
 

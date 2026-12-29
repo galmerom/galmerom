@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import android.content.Intent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -88,6 +92,7 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
     var clubFilter by remember { mutableStateOf("") }
     var categoryFilter by remember { mutableStateOf("") }
     var benefitClub by remember { mutableStateOf("") }
+    var showFilterSheet by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -133,6 +138,25 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
     var passwordNote by remember { mutableStateOf<String?>(null) }
     var cardMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { cards = AppConfigRepository().load().cards }
+    // Existing list filters, now behind one «סינון» button (R109-2).
+    val dealClubs = catalog.chains.flatMap { it.benefits }
+        .map { it.clubHe.ifBlank { it.club } }.filter { it.isNotBlank() }.distinct().sorted()
+    val dealCategories = catalog.chains.map { it.category }
+        .filter { it.isNotBlank() }.distinct().sorted()
+    val listedChains = filterDealChains(
+        if (query.isBlank()) catalog.chains else suggestions,
+        localOnly,
+        clubFilter,
+        categoryFilter,
+    )
+    val activeDealFilters = buildList {
+        if (localOnly) add(ActiveFilter("מקומי בכרמיאל") { localOnly = false })
+        if (clubFilter.isNotBlank()) add(ActiveFilter("מועדון: $clubFilter") { clubFilter = "" })
+        if (categoryFilter.isNotBlank()) add(ActiveFilter("קטגוריה: $categoryFilter") { categoryFilter = "" })
+    }
+    val activeDealCount = activeFilterCount(
+        listOf(localOnly, clubFilter.isNotBlank(), categoryFilter.isNotBlank()),
+    )
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         if (cards.isNotEmpty()) {
             Text("הכרטיסים שלי", style = MaterialTheme.typography.titleMedium)
@@ -169,12 +193,49 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
             ) { Text("בחירה מהגלריה", maxLines = 1, softWrap = false) }
         }
         if (busy) Text("מזהה את השלט…", style = MaterialTheme.typography.bodyLarge)
-        OutlinedTextField(
-            query,
-            { query = it; chosen = null; hint = null },
-            label = { Text("או כתוב שם של חנות או רשת") },
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
-        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                query,
+                { query = it; chosen = null; hint = null },
+                label = { Text("או כתוב שם של חנות או רשת") },
+                modifier = Modifier.weight(1f).focusRequester(focus),
+            )
+            UnifiedFilterButton(activeDealCount) { showFilterSheet = true }
+        }
+        ActiveFilterChips(activeDealFilters)
+        if (showFilterSheet) {
+            UnifiedFilterSheet(
+                resultLabel = "הצג ${listedChains.size} רשתות",
+                onReset = { localOnly = false; clubFilter = ""; categoryFilter = "" },
+                onDismiss = { showFilterSheet = false },
+            ) {
+                FilterSection("מקום", Icons.Outlined.Place) {
+                    FilterChipGroup {
+                        FilterOptionChip("מקומי בכרמיאל", localOnly) { localOnly = !localOnly }
+                    }
+                }
+                FilterSection("מועדון", Icons.Outlined.Groups) {
+                    FilterChipGroup {
+                        FilterOptionChip("הכל", clubFilter.isBlank()) { clubFilter = "" }
+                        dealClubs.forEach { club ->
+                            FilterOptionChip(club, clubFilter == club) { clubFilter = club }
+                        }
+                    }
+                }
+                FilterSection("קטגוריה", Icons.Outlined.Category) {
+                    FilterChipGroup {
+                        FilterOptionChip("הכל", categoryFilter.isBlank()) { categoryFilter = "" }
+                        dealCategories.forEach { category ->
+                            FilterOptionChip(category, categoryFilter == category) { categoryFilter = category }
+                        }
+                    }
+                }
+            }
+        }
         hint?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val card = ask
         if (card != null) {
@@ -265,29 +326,7 @@ fun DealsScreen(dotFloor: Long, model: DealsViewModel = viewModel()) {
             }
         } else {
             // Compact chain list on entry (R4-4), before any search.
-            val clubs = catalog.chains.flatMap { it.benefits }
-                .map { it.clubHe.ifBlank { it.club } }.filter { it.isNotBlank() }.distinct().sorted()
-            val categories = catalog.chains.map { it.category }
-                .filter { it.isNotBlank() }.distinct().sorted()
-            FilterBar {
-                FilterChipToggle("מקומי בכרמיאל", localOnly) { localOnly = !localOnly }
-                FilterMenu(
-                    "מועדון",
-                    clubFilter,
-                    listOf("" to "הכל") + clubs.map { it to it },
-                ) { clubFilter = it }
-                FilterMenu(
-                    "קטגוריה",
-                    categoryFilter,
-                    listOf("" to "הכל") + categories.map { it to it },
-                ) { categoryFilter = it }
-            }
-            val listed = filterDealChains(
-                if (query.isBlank()) catalog.chains else suggestions,
-                localOnly,
-                clubFilter,
-                categoryFilter,
-            )
+            val listed = listedChains
             LazyColumn(Modifier.weight(1f)) {
                 items(listed, key = { it.chainId.ifBlank { it.nameHe } }) { item ->
                     val fresh = (item.firstSeenAt ?: 0L) > dotFloor

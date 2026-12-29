@@ -1,6 +1,5 @@
 package com.galmerom.karmielnow.ui
 
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -13,9 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -113,20 +114,19 @@ fun ShabbatActionRow(
             "https://waze.com/ul?q=${Uri.encode(listOf(name, address).filter { it.isNotBlank() }.joinToString(" "))}&navigate=yes"
         else -> ""
     }
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    // R109-1: shared action pills instead of bare text links.
+    ActionPillRow {
         WazeButton(lat = lat, lng = lng, wazeUrl = wazeUrl)
         if (phone.isNotBlank()) {
-            TextButton(
-                onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) },
-            ) { Text("חיוג", maxLines = 1, softWrap = false) }
+            CallPill(onClick = {
+                context.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_DIAL, Uri.parse("tel:$phone")),
+                )
+            })
         }
-        TextButton(
-            onClick = { shareText(context, shabbatShareText(name, address, hoursText, lat, lng, mapsUrl)) },
-        ) { Text("שיתוף", maxLines = 1, softWrap = false) }
+        SharePill(onClick = {
+            shareText(context, shabbatShareText(name, address, hoursText, lat, lng, mapsUrl))
+        })
     }
 }
 
@@ -152,6 +152,7 @@ fun ShabbatScreen(
     var motzashTab by rememberSaveable { mutableStateOf(false) }
     var typeFilter by rememberSaveable { mutableStateOf("") }
     var localityFilter by rememberSaveable { mutableStateOf("") }
+    var showFilterSheet by rememberSaveable { mutableStateOf(false) }
     val hearts = rememberFeedHearts("shabbat-food")
     LaunchedEffect(refreshTick) {
         if (!refreshTick) {
@@ -218,15 +219,50 @@ fun ShabbatScreen(
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("פתוח בשבת", style = MaterialTheme.typography.titleLarge)
+            // R109-2/R109-13: the בשבת/במוצאי שבת tabs stay tabs (active tab is
+            // solid green with white text); type and locality move to the sheet.
             ShabbatTabs(motzashTab) { motzashTab = it }
-            FilterBar {
+            val activeFilters = buildList {
+                if (typeFilter.isNotBlank()) {
+                    val label = SHABBAT_TYPE_OPTIONS.firstOrNull { it.first == typeFilter }?.second ?: typeFilter
+                    add(ActiveFilter(label) { typeFilter = "" })
+                }
+                if (effectiveLocality.isNotBlank()) {
+                    add(ActiveFilter(effectiveLocality) { localityFilter = "" })
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 HeartFilterToggle(heartsOnly, onToggle = { heartsOnly = !heartsOnly })
-                FilterMenu("סוג", typeFilter, SHABBAT_TYPE_OPTIONS) { typeFilter = it }
-                FilterMenu(
-                    "יישוב",
-                    effectiveLocality,
-                    listOf("" to "הכל") + localities.map { it to it },
-                ) { localityFilter = it }
+                UnifiedFilterButton(activeFilterCount(activeFilters.map { true })) { showFilterSheet = true }
+            }
+            ActiveFilterChips(activeFilters)
+            if (showFilterSheet) {
+                UnifiedFilterSheet(
+                    resultLabel = "הצג ${shown.size + shownTrucks.size} מקומות",
+                    onReset = {
+                        typeFilter = ""
+                        localityFilter = ""
+                    },
+                    onDismiss = { showFilterSheet = false },
+                ) {
+                    FilterSection("סוג", Icons.Outlined.Category) {
+                        FilterChipGroup {
+                            SHABBAT_TYPE_OPTIONS.forEach { (value, label) ->
+                                FilterOptionChip(label, typeFilter == value) { typeFilter = value }
+                            }
+                        }
+                    }
+                    FilterSection("יישוב", Icons.Outlined.Place) {
+                        FilterChipGroup {
+                            FilterOptionChip("הכל", effectiveLocality.isBlank()) { localityFilter = "" }
+                            localities.forEach { locality ->
+                                FilterOptionChip(locality, effectiveLocality == locality) {
+                                    localityFilter = locality
+                                }
+                            }
+                        }
+                    }
+                }
             }
             hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Text(
@@ -264,6 +300,7 @@ fun ShabbatScreen(
                             onDeals = { if (showDeals) dealPlace = item.id },
                             showDeals = showDeals,
                             dealsLoaded = state.dealsLoaded,
+                            showActions = false,
                         ) { selected = item.id }
                         Text(hoursText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
                         ShabbatActionRow(

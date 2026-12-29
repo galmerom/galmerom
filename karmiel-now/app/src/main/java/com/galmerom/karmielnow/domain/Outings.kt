@@ -273,8 +273,8 @@ fun filterOutings(
             (type.isEmpty() || item.type == type || item.typeLabel == type) &&
             (band.isEmpty() || item.band == band) &&
             (indoor.isEmpty() || item.indoorOutdoor == indoor ||
-                (indoor == "indoor" && item.indoorOutdoor == "both") ||
-                (indoor == "outdoor" && item.indoorOutdoor == "both")) &&
+                (indoor == "indoor" && item.indoorOutdoor in setOf("both", "indoor_outdoor")) ||
+                (indoor == "outdoor" && item.indoorOutdoor in setOf("both", "indoor_outdoor"))) &&
             (shabbat != "yes" || item.openSaturday == true) &&
             (shabbat != "no" || item.openSaturday == false) &&
             (needle.isEmpty() || item.name.contains(needle, ignoreCase = true))
@@ -387,4 +387,27 @@ fun tourWhenLabel(item: Outing): String {
         return "${date.dayOfMonth}.${date.monthValue}.${date.year}"
     }
     return formatEventWhen(item.startAt)
+}
+
+/** Collapsed-card description: `description`, falling back to `longDesc` (R109-19). */
+fun outingCardDescription(item: Outing): String =
+    item.description.ifBlank { item.longDesc }
+
+/** Locality for display; the address when the locality is missing (R109-21). */
+fun outingLocalityOrAddress(item: Outing): String =
+    item.town.ifBlank { item.address }
+
+/**
+ * Waze link for an outing (R109-21): the stored `waze_url` when present,
+ * otherwise a Waze search link built from the place name and locality/address
+ * (nature reserves have no `waze_url`). Blank only when there is nothing to search.
+ */
+fun outingWazeUrl(item: Outing): String {
+    if (item.wazeUrl.isNotBlank()) return item.wazeUrl
+    val query = listOf(item.name, outingLocalityOrAddress(item))
+        .filter { it.isNotBlank() }
+        .joinToString(" ")
+        .trim()
+    if (query.isEmpty()) return ""
+    return "https://waze.com/ul?q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&navigate=yes"
 }

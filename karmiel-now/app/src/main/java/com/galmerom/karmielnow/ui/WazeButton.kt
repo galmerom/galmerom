@@ -25,18 +25,11 @@ fun WazeButton(
 ) {
     if (wazeUrl.isBlank() && (lat == null || lng == null)) return
     val context = LocalContext.current
-    TextButton(
+    // Shared pill look (R109-1); navigation logic unchanged.
+    ActionPill(
+        label = label,
         onClick = { openWaze(context, lat, lng, wazeUrl.ifBlank { null }) },
         modifier = modifier,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painterResource(R.drawable.ic_waze),
-                contentDescription = label,
-                modifier = Modifier.size(22.dp),
-                tint = Color.Unspecified,
-            )
-            Text(label, modifier = Modifier.padding(start = 4.dp))
-        }
-    }
+        wazeIcon = true,
+    )
 }

@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,6 +63,8 @@ fun MenuUploadButton(
     email: String,
     progress: String?,
     viewModel: MenuPhotoStore,
+    /** R109-16: in the restaurant list a subtle outlined button; on the page the full button. */
+    subtle: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -97,12 +101,22 @@ fun MenuUploadButton(
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) upload(uris)
     }
-    Button(
-        onClick = { chooser = true },
-        enabled = progress == null,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(if (progress == null) "העלאת תפריט" else progress)
+    if (subtle) {
+        OutlinedButton(
+            onClick = { chooser = true },
+            enabled = progress == null,
+            shape = RoundedCornerShape(50),
+        ) {
+            Text(if (progress == null) "העלאת תפריט" else progress)
+        }
+    } else {
+        Button(
+            onClick = { chooser = true },
+            enabled = progress == null,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (progress == null) "העלאת תפריט" else progress)
+        }
     }
     if (progress != null) {
         LinearProgressIndicator(Modifier.fillMaxWidth())

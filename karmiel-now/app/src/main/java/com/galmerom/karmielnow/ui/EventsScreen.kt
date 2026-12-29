@@ -8,17 +8,21 @@ import android.provider.CalendarContract
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -47,7 +51,6 @@ import com.galmerom.karmielnow.domain.compactHebrewDateRangesFromMillis
 import com.galmerom.karmielnow.domain.eventAnchor
 import com.galmerom.karmielnow.domain.eventDateRange
 import com.galmerom.karmielnow.domain.eventDayTitle
-import com.galmerom.karmielnow.domain.eventFallbackDrawable
 import com.galmerom.karmielnow.domain.eventMatchesQuickDate
 import com.galmerom.karmielnow.domain.eventOutsideAreaOn
 import com.galmerom.karmielnow.domain.eventShareText
@@ -85,6 +88,8 @@ fun EventsScreen(
     // exclusive with the custom «תאריכים» range.
     var quickDate by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    val (compact, toggleCompact) = rememberCompactView("events")
     var zoom by remember { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
@@ -163,6 +168,36 @@ fun EventsScreen(
     val feed = if (quick == null) feedAll else feedAll.filter { eventMatchesQuickDate(it, quick, now) }
     val groups = feed.groupBy { eventDayTitle(eventAnchor(it, now), now) }
     val showCity = eventOutsideAreaOn(tiers)
+    val activeFilters = buildList {
+        when (quickDate) {
+            "today" -> add(ActiveFilter("היום") { quickDate = null })
+            "tomorrow" -> add(ActiveFilter("מחר") { quickDate = null })
+            "weekend" -> add(ActiveFilter("סוף שבוע") { quickDate = null })
+        }
+        if (fromDate != null || toDate != null) {
+            add(ActiveFilter("תאריכים") { fromDate = null; toDate = null })
+        }
+        if (!karmielOnly) add(ActiveFilter("כל האירועים") { karmielOnly = true })
+        if (type.isNotBlank()) {
+            add(ActiveFilter(TYPES.firstOrNull { it.first == type }?.second ?: type) { type = "" })
+        }
+        if (showGalleries) add(ActiveFilter("אחר") { showGalleries = false })
+        if (hideStandup) add(ActiveFilter("ללא סטנדאפ") { hideStandup = false })
+        if (onlyNew) add(ActiveFilter("חדשים") { onlyNew = false })
+        if (hiddenOnly) add(ActiveFilter("מוסתרים") { hiddenOnly = false })
+    }
+    val filterCount = activeFilterCount(
+        listOf(
+            quickDate != null,
+            fromDate != null || toDate != null,
+            !karmielOnly,
+            type.isNotBlank(),
+            showGalleries,
+            hideStandup,
+            onlyNew,
+            hiddenOnly,
+        ),
+    )
     Column(Modifier.fillMaxSize()) {
         FeedSearchBar(
             query,
@@ -171,36 +206,12 @@ fun EventsScreen(
             heartsOnly,
             { heartsOnly = !heartsOnly },
             Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            trailing = {
+                UnifiedFilterButton(filterCount, onClick = { showFilterSheet = true })
+                ViewSwitcher(compact, toggleCompact)
+            },
         )
-        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            FilterChipToggle("היום", quickDate == "today") {
-                quickDate = if (quickDate == "today") null else "today"
-                if (quickDate != null) { fromDate = null; toDate = null }
-            }
-            FilterChipToggle("מחר", quickDate == "tomorrow") {
-                quickDate = if (quickDate == "tomorrow") null else "tomorrow"
-                if (quickDate != null) { fromDate = null; toDate = null }
-            }
-            FilterChipToggle("סוף שבוע", quickDate == "weekend") {
-                quickDate = if (quickDate == "weekend") null else "weekend"
-                if (quickDate != null) { fromDate = null; toDate = null }
-            }
-            CustomDateRangeButton(
-                fromDate,
-                toDate,
-                { fromDate = it; if (it != null) quickDate = null },
-                { toDate = it; if (it != null) quickDate = null },
-            )
-        }
-        FilterBar {
-            FilterChipToggle("רק כרמיאל", karmielOnly) { karmielOnly = true }
-            FilterChipToggle("כל האירועים", !karmielOnly) { karmielOnly = false }
-            FilterMenu("סוג", type, TYPES) { type = it }
-            FilterChipToggle("אחר", showGalleries) { showGalleries = !showGalleries }
-            FilterChipToggle("ללא סטנדאפ", hideStandup) { hideStandup = !hideStandup }
-            FilterChipToggle("חדשים", onlyNew) { onlyNew = !onlyNew }
-            FilterChipToggle("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
-        }
+        ActiveFilterChips(activeFilters, Modifier.padding(horizontal = 12.dp))
         hearts.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
         hidden.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
         if (debouncedQuery.isNotBlank() && fresh.isEmpty() && feed.isEmpty()) EmptyNote("לא נמצאו אירועים בחיפוש")
@@ -227,6 +238,7 @@ fun EventsScreen(
                         { shareText(context, eventShareText(item)) },
                         item.id.startsWith("artist-show:"),
                         wazeByShowId[item.id].orEmpty(),
+                        compact,
                     )
                 }
                 item(key = "new-end") { NewSectionEnd() }
@@ -248,7 +260,69 @@ fun EventsScreen(
                         { shareText(context, eventShareText(item)) },
                         item.id.startsWith("artist-show:"),
                         wazeByShowId[item.id].orEmpty(),
+                        compact,
                     )
+                }
+            }
+        }
+    }
+    if (showFilterSheet) {
+        UnifiedFilterSheet(
+            resultLabel = "הצג ${fresh.size + feed.size} אירועים",
+            onReset = {
+                quickDate = null
+                fromDate = null
+                toDate = null
+                karmielOnly = true
+                type = ""
+                showGalleries = false
+                hideStandup = false
+                onlyNew = false
+                hiddenOnly = false
+            },
+            onDismiss = { showFilterSheet = false },
+        ) {
+            FilterSection("מתי", Icons.Outlined.CalendarMonth) {
+                FilterChipGroup {
+                    FilterOptionChip("היום", quickDate == "today") {
+                        quickDate = if (quickDate == "today") null else "today"
+                        if (quickDate != null) { fromDate = null; toDate = null }
+                    }
+                    FilterOptionChip("מחר", quickDate == "tomorrow") {
+                        quickDate = if (quickDate == "tomorrow") null else "tomorrow"
+                        if (quickDate != null) { fromDate = null; toDate = null }
+                    }
+                    FilterOptionChip("סוף שבוע", quickDate == "weekend") {
+                        quickDate = if (quickDate == "weekend") null else "weekend"
+                        if (quickDate != null) { fromDate = null; toDate = null }
+                    }
+                    CustomDateRangeButton(
+                        fromDate,
+                        toDate,
+                        { fromDate = it; if (it != null) quickDate = null },
+                        { toDate = it; if (it != null) quickDate = null },
+                    )
+                }
+            }
+            FilterSection("אזור", Icons.Outlined.Place) {
+                FilterChipGroup {
+                    FilterOptionChip("רק כרמיאל", karmielOnly) { karmielOnly = true }
+                    FilterOptionChip("כל האירועים", !karmielOnly) { karmielOnly = false }
+                }
+            }
+            FilterSection("סוג", Icons.Outlined.Category) {
+                FilterChipGroup {
+                    TYPES.forEach { (id, label) ->
+                        FilterOptionChip(label, type == id) { type = id }
+                    }
+                }
+            }
+            FilterSection("עוד אפשרויות", Icons.Outlined.Tune) {
+                FilterChipGroup {
+                    FilterOptionChip("אחר", showGalleries) { showGalleries = !showGalleries }
+                    FilterOptionChip("ללא סטנדאפ", hideStandup) { hideStandup = !hideStandup }
+                    FilterOptionChip("חדשים", onlyNew) { onlyNew = !onlyNew }
+                    FilterOptionChip("מוסתרים", hiddenOnly) { hiddenOnly = !hiddenOnly }
                 }
             }
         }
@@ -272,82 +346,97 @@ private fun EventCard(
     onShare: () -> Unit,
     isFavoriteArtist: Boolean = false,
     wazeUrl: String = "",
+    compact: Boolean = false,
 ) {
     val context = LocalContext.current
     val town = item.town.takeIf { it.isNotBlank() && !item.venue.contains(it) }.orEmpty()
     val place = listOf(item.venue, town.ifBlank { if (showCity) item.city else "" }).filter { it.isNotBlank() }.joinToString(" · ")
+    val whenText = eventDateRange(item.startAt, item.endAt) ?: formatEventWhen(item.startAt)
     FeedCard(false, null) {
-        // Compact card (R2-2): full thumbnail on the side (left in RTL, so it
-        // is composed after the details column), details beside it. This is
-        // the only events layout; there is no view toggle.
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f)) {
-                if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                if (isFavoriteArtist) {
+        if (compact) {
+            // Compact card (R109-4/R109-9): small image, title and one detail
+            // line, no separate button rows.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    FeedTitleRow(item.title, hearted, onHeart)
                     Text(
-                        "★ אמן מועדף",
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Text(
-                    eventDateRange(item.startAt, item.endAt) ?: formatEventWhen(item.startAt),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                FeedTitleRow(item.title, hearted, onHeart)
-                if (place.isNotBlank()) Text(place, style = MaterialTheme.typography.bodyMedium)
-                val chips = listOf(eventTypeLabel(item.type), item.price ?: "ללא מחיר")
-                Text(chips.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                if (item.dates.size >= 2) {
-                    val compact = compactHebrewDateRangesFromMillis(item.dates)
-                    if (compact.isNotBlank()) Text("גם ב: $compact", style = MaterialTheme.typography.bodyMedium)
-                }
-                item.synopsis?.let { text ->
-                    Text(
-                        text,
-                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        listOf(whenText, place).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { onMore() },
                     )
-                    // The single expand control (R1-1).
-                    TextButton(onClick = onMore, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
-                        Text(if (expanded) "פחות" else "עוד", maxLines = 1, softWrap = false)
-                    }
                 }
-                if (item.cast.isNotEmpty()) Text(item.cast.take(3).joinToString(", "), style = MaterialTheme.typography.bodyMedium)
+                SideThumbnail(
+                    item.imageUrl,
+                    0,
+                    item.title,
+                    if (item.imageUrl.isNullOrBlank()) null else onPoster,
+                    width = 72.dp,
+                    height = 96.dp,
+                )
             }
-            SideThumbnail(
-                item.imageUrl,
-                eventFallbackDrawable(item.type),
-                item.title,
-                if (item.imageUrl.isNullOrBlank()) null else onPoster,
+            return@FeedCard
+        }
+        // Full card (R109-3/R109-9): poster full width at the top of the white
+        // rounded card, then details, then one pill action row (R109-1).
+        FullWidthPhoto(item.imageUrl, item.title, if (item.imageUrl.isNullOrBlank()) null else onPoster)
+        if (isNew) Text("חדש", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        if (isFavoriteArtist) {
+            Text(
+                "★ אמן מועדף",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
             )
         }
-        // Action row (R2-3): calendar, Waze, tickets and WhatsApp share.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            TextButton(
-                onClick = { addEventToCalendar(context, item, place) },
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-            ) { Text("ליומן", maxLines = 1, softWrap = false) }
+        Text(whenText, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+        FeedTitleRow(item.title, hearted, onHeart)
+        if (place.isNotBlank()) Text(place, style = MaterialTheme.typography.bodyMedium)
+        val chips = listOf(eventTypeLabel(item.type), item.price ?: "ללא מחיר")
+        Text(chips.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        if (item.dates.size >= 2) {
+            val compactDates = compactHebrewDateRangesFromMillis(item.dates)
+            if (compactDates.isNotBlank()) Text("גם ב: $compactDates", style = MaterialTheme.typography.bodyMedium)
+        }
+        item.synopsis?.takeIf { it.isNotBlank() }?.let { text ->
+            Text(
+                text,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { onMore() },
+            )
+            Text(
+                if (expanded) "פחות" else "עוד",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                modifier = Modifier.clickable { onMore() }.padding(vertical = 4.dp),
+            )
+        }
+        if (item.cast.isNotEmpty()) Text(item.cast.take(3).joinToString(", "), style = MaterialTheme.typography.bodyMedium)
+        // One pill action row (R109-1): tickets, calendar, Waze, share, hide.
+        ActionPillRow {
+            if (item.url.isNotBlank()) {
+                if (item.urlKind == "event") {
+                    TicketsPill(onClick = { openHttp(context, item.url) })
+                } else {
+                    WebsitePill("לפרטים", onClick = { openHttp(context, item.url) })
+                }
+            }
+            CalendarPill(onClick = { addEventToCalendar(context, item, place) })
             val wazeTarget = wazeUrl.ifBlank {
                 val query = listOf(item.venue, item.town.ifBlank { item.city.ifBlank { "כרמיאל" } })
                     .filter { it.isNotBlank() }.joinToString(" ")
                 if (query.isBlank()) "" else "https://waze.com/ul?q=${android.net.Uri.encode(query)}&navigate=yes"
             }
             if (wazeTarget.isNotBlank()) WazeButton(wazeUrl = wazeTarget)
-            if (item.url.isNotBlank()) {
-                TextButton(
-                    onClick = { openHttp(context, item.url) },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                ) {
-                    Text(if (item.urlKind == "event") "לאתר הכרטיסים" else "לפרטים", maxLines = 1, softWrap = false)
-                }
-            }
-            TextButton(onClick = onShare, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
-                Text("שיתוף לוואטסאפ", maxLines = 1, softWrap = false)
-            }
+            SharePill(onClick = onShare)
+            ActionPill(
+                if (hiddenOnly) "בטל הסתרה" else "הסתר",
+                onClick = onHide,
+                icon = if (hiddenOnly) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+            )
         }
         if (item.sources.size >= 2) {
             Row {
@@ -361,11 +450,6 @@ private fun EventCard(
                         modifier = if (source.url.isBlank()) Modifier else Modifier.clickable { openHttp(context, source.url) },
                     )
                 }
-            }
-        }
-        Row(Modifier.fillMaxWidth()) {
-            TextButton(onClick = onHide, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
-                Text(if (hiddenOnly) "בטל הסתרה" else "הסתר", maxLines = 1, softWrap = false)
             }
         }
     }

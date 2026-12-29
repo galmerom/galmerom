@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -135,4 +136,26 @@ fun ZoomImageScreen(url: String? = null, bytes: ImageBitmap? = null, onClose: ()
             }
         }
     }
+}
+
+/**
+ * Full-width photo at the top of a white rounded card (R109-3).
+ * Blank url renders nothing; a load failure hides the image area (R109-17).
+ */
+@Composable
+fun FullWidthPhoto(url: String?, contentDescription: String, onClick: (() -> Unit)? = null) {
+    if (url.isNullOrBlank()) return
+    var failed by remember(url) { mutableStateOf(false) }
+    if (failed) return
+    AsyncImage(
+        url,
+        contentDescription = contentDescription,
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        contentScale = ContentScale.Crop,
+        onError = { failed = true },
+    )
 }
