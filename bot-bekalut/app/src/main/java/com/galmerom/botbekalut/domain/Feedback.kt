@@ -103,7 +103,14 @@ fun markdownFeedbackLayout(markdown: String, wholeMessageText: String = markdown
         // `splitNewsItems` itself is unchanged, so long-press selection
         // still selects the same blocks as before.
         val contentItems = newsItems.withIndex().filter { (_, item) ->
-            item.blocks.any { block -> block !is Block.Heading }
+            item.blocks.any { block ->
+                block !is Block.Heading &&
+                    !(
+                        block is Block.Paragraph &&
+                            block.inlines.none { it is Inline.LineBreak } &&
+                            isBoldTitleLine(block.inlines)
+                        )
+            }
         }
         if (contentItems.isNotEmpty()) {
             return MessageFeedbackLayout(

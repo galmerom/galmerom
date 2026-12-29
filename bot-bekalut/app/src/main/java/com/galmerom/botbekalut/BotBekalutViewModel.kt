@@ -82,10 +82,12 @@ import com.galmerom.botbekalut.domain.targetMessageIdAfterDelete
 import com.galmerom.botbekalut.domain.topicFor
 import com.galmerom.botbekalut.domain.applyPullUnreadFromDatabase
 import com.galmerom.botbekalut.domain.mergeRetainedPulledMessages
-import com.galmerom.botbekalut.domain.chatBotButtons
-import com.galmerom.botbekalut.domain.messagesForBotFeed
-import com.galmerom.botbekalut.domain.visibleBots
-import com.galmerom.botbekalut.domain.visibleMessages
+import com.galmerom.botbekalut.domain.displayedBotButtons
+import com.galmerom.botbekalut.domain.displayedBotMessages
+import com.galmerom.botbekalut.domain.displayedFeedMessages
+import com.galmerom.botbekalut.domain.feedBotOrder
+import com.galmerom.botbekalut.domain.readLaterIds
+import com.galmerom.botbekalut.domain.resolveDisplayedBot
 import com.galmerom.botbekalut.fcm.ChatEvents
 import com.galmerom.botbekalut.fcm.NotificationCenter
 import com.galmerom.botbekalut.fcm.TokenStore
@@ -150,6 +152,25 @@ data class UiState(
     /** «לאמא» picks: messageId|itemKey → "pending" / "sent" (Gal + koreh only). */
     val momPickStatuses: Map<String, String> = emptyMap(),
     val scrollResyncNonce: Long = 0L,
+    val feedNow: Long = System.currentTimeMillis(),
+    val pulledOlderMessageIds: Set<String> = emptySet(),
+)
+
+fun UiState.displayedFeed(): List<ChatMessage> = displayedFeedMessages(
+    messages = messages,
+    settings = settings,
+    readLaterIds = readLater.readLaterIds(),
+    now = feedNow,
+    pulledOlderIds = pulledOlderMessageIds,
+)
+
+fun UiState.displayedButtons(): List<com.galmerom.botbekalut.domain.BotButton> = displayedBotButtons(
+    displayed = displayedFeed(),
+    allMessages = messages,
+    settings = settings,
+    databaseHistoryBotId = databaseHistoryBotId,
+    sessionDeletedIds = databaseHistorySessionDeletedIds,
+    now = feedNow,
 )
 
 class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
@@ -214,6 +235,12 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
     private var remoteWrite: Job? = null
     private var consumedLaunch: String? = null
     private var pendingLaunch: PendingLaunch? = null
+    private var manualEmptyBotId: String? = null
+
+    private class RemovalUndo(val botId: String) {
+        var switched: Boolean = false
+    }
+    private var removalUndo: RemovalUndo? = null
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         viewModelScope.launch { onAuth(firebaseAuth.currentUser) }
@@ -254,6 +281,31 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             ChatEvents.tokens.collect { token ->
                 val uid = (_state.value.gate as? Gate.Ready)?.uid ?: return@collect
                 runCatching { repo.saveToken(uid, token) }
+            }
+        }
+        viewModelScope.launch {
+            _state.collect { reconcileDisplayedBot() }
+        }
+        viewModelScope.launch {
+            while (true) {
+                val current = _state.value
+                val now = System.currentTimeMillis()
+                var nextBoundary = Long.MAX_VALUE
+                for (message in current.messages) {
+                    for (boundary in longArrayOf(
+                        message.publishedAt + com.galmerom.botbekalut.domain.DISPLAY_WINDOW_MS,
+                        message.publishedAt + MESSAGE_RETENTION_MS,
+                        message.publishAt ?: Long.MAX_VALUE,
+                    )) {
+                        if (boundary > current.feedNow && boundary < nextBoundary) nextBoundary = boundary
+                    }
+                }
+                if (nextBoundary <= now) {
+                    _state.update { it.copy(feedNow = now) }
+                } else {
+                    val wait = if (nextBoundary == Long.MAX_VALUE) 30_000L else (nextBoundary - now).coerceIn(1L, 30_000L)
+                    delay(wait)
+                }
             }
         }
         auth.addAuthStateListener(authListener)
@@ -342,12 +394,35 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh(userInitiated: Boolean) {
         val gate = _state.value.gate as? Gate.Ready ?: return
+        manualEmptyBotId = null
+        _state.update { it.copy(feedNow = System.currentTimeMillis()) }
+        reconcileDisplayedBot()
         if (_state.value.refreshing && !userInitiated) return
         viewModelScope.launch { refreshNow(gate.uid, userInitiated) }
     }
 
-    fun onBotSettled(botId: String) {
+    fun onBotSettled(botId: String) = settleBot(botId, manual = false)
+
+    fun selectBotManually(botId: String) = settleBot(botId, manual = true)
+
+    private fun settleBot(botId: String, manual: Boolean) {
         if (botId.isBlank()) return
+        if (manual) {
+            manualEmptyBotId = botId.takeIf {
+                _state.value.displayedFeed().none { it.botId == botId }
+            }
+        } else if (_state.value.activeBotId != botId) {
+            val displayed = _state.value.displayedFeed()
+            val active = _state.value.activeBotId
+            // Ignore a stale pager callback while an automatic switch is in progress.
+            if (displayed.none { it.botId == botId } &&
+                displayed.any { it.botId == active } &&
+                _state.value.databaseHistoryBotId != botId
+            ) {
+                return
+            }
+            manualEmptyBotId = null
+        }
         if (_state.value.activeBotId != botId) {
             CrashReporter.activeBotId = botId
             _state.update { it.copy(activeBotId = botId) }
@@ -412,6 +487,15 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             val result = applyPullUnreadFromDatabase(_state.value.messages, fetched, settings, now)
+            val pulledOlder = (
+                _state.value.pulledOlderMessageIds +
+                    fetched.filter { message ->
+                        !inDisplayWindow(message.publishedAt, now) &&
+                            message.publishedAt > now - MESSAGE_RETENTION_MS &&
+                            message.id !in settings.locallyDeletedMessageIds &&
+                            message.displayAt() > (settings.readCursors[message.botId] ?: 0L)
+                    }.map { it.id }
+                ).intersect(result.mergedMessages.map { it.id }.toSet())
             val updatedSettings = _state.value.settings.copy(
                 clearedBefore = result.clearedBefore,
                 readCursors = result.readCursors,
@@ -422,13 +506,21 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                     readCursors = result.readCursors,
                 )
             }
-            _state.update { it.copy(refreshing = false, messages = result.mergedMessages) }
+            _state.update {
+                it.copy(
+                    refreshing = false,
+                    messages = result.mergedMessages,
+                    feedNow = now,
+                    pulledOlderMessageIds = pulledOlder,
+                )
+            }
             cache.save(
                 result.mergedMessages,
                 _state.value.pages,
                 _state.value.hiddenPageIds,
                 now,
                 updatedSettings,
+                pulledOlder,
             )
             _toasts.emit(
                 if (result.pulledCount > 0) {
@@ -610,16 +702,19 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             now,
             _state.value.settings.pulledBefore,
         ) ?: return
-        updateSettings {
+        beginRemoval(botId)
+        applyFeedSettings {
             it.copy(
                 clearedBefore = it.clearedBefore + (botId to maxOf(latest, it.clearedBefore[botId] ?: 0L)),
                 readCursors = it.readCursors + (botId to maxOf(latest, it.readCursors[botId] ?: 0L)),
             )
         }
+        reconcileDisplayedBot()
+        val removal = removalUndo
         NotificationCenter.clearBot(getApplication(), botId)
         reconcileNotificationsForUnread()
         offerUndo("ההודעות נוקו — ביטול") {
-            updateSettings { settings ->
+            restoreFeedSettings(removal) { settings ->
                 settings.copy(
                     clearedBefore = if (previousCleared == null) {
                         settings.clearedBefore - botId
@@ -723,7 +818,8 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
         val removedReadLaterEntry = _state.value.readLater.entries
             .firstOrNull { it.message.id == messageId }
-        updateSettings { settings ->
+        beginRemoval(botId)
+        applyFeedSettings { settings ->
             var next = settings.copy(locallyDeletedMessageIds = settings.locallyDeletedMessageIds + messageId)
             if (anchorMessageId != null && botId.isNotBlank()) {
                 next = next.copy(scrollAnchors = next.scrollAnchors + (botId to ScrollAnchor(anchorMessageId, 0)))
@@ -746,9 +842,11 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.newsItemSelection?.messageId == messageId) {
             _state.update { it.copy(newsItemSelection = null) }
         }
+        reconcileDisplayedBot()
+        val removal = removalUndo
         reconcileNotificationsForUnread()
         offerUndo("ההודעה נמחקה — ביטול") {
-            updateSettings { settings ->
+            restoreFeedSettings(removal) { settings ->
                 var next = settings.copy(
                     locallyDeletedMessageIds = settings.locallyDeletedMessageIds - messageId,
                 )
@@ -849,7 +947,23 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
         // The search scroll must win over the first-positioning scroll.
         positioned += botId
-        _state.update { it.copy(activeBotId = botId, newsItemSelection = null) }
+        manualEmptyBotId = null
+        _state.update {
+            val searchNow = System.currentTimeMillis()
+            it.copy(
+                activeBotId = botId,
+                newsItemSelection = null,
+                feedNow = searchNow,
+                pulledOlderMessageIds = if (
+                    !inDisplayWindow(message.publishedAt, searchNow) &&
+                    message.publishedAt > searchNow - MESSAGE_RETENTION_MS
+                ) {
+                    it.pulledOlderMessageIds + message.id
+                } else {
+                    it.pulledOlderMessageIds
+                },
+            )
+        }
         _scroll.value = ScrollCommand(
             botId = botId,
             messageId = messageId,
@@ -1112,7 +1226,9 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             pages = filterPagesForOwner(cachedRaw.pages, ownerKey),
         )
         val settings = _state.value.settings
-        val active = pickBot(cached.messages, settings)
+        manualEmptyBotId = null
+        removalUndo = null
+        val active = pickBot(cached.messages, settings, cached.pulledOlderMessageIds)
         CrashReporter.setStage("signed_in")
         CrashReporter.activeBotId = active
         CrashReporter.flushPending(getApplication(), firestore)
@@ -1120,6 +1236,8 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 gate = Gate.Ready(fresh.uid, email ?: ALLOWED_EMAIL),
                 messages = cached.messages,
+                feedNow = now,
+                pulledOlderMessageIds = cached.pulledOlderMessageIds,
                 pages = cached.pages,
                 hiddenPageIds = cached.hiddenPageIds.toSet(),
                 signingIn = false,
@@ -1158,9 +1276,24 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
                 val previous = _state.value.messages
                 val merged = mergeRetainedPulledMessages(outcome.messages, previous, settings, now)
                 val shown = mergeDatabaseHistory(merged, now)
-                cache.save(shown, outcome.pages, outcome.hiddenPageIds, now, settings)
+                cache.save(
+                    shown,
+                    outcome.pages,
+                    outcome.hiddenPageIds,
+                    now,
+                    settings,
+                    _state.value.pulledOlderMessageIds,
+                )
                 val added = shown.map { it.id }.toSet() - before
-                val nextBot = _state.value.activeBotId ?: pickBot(shown, _state.value.settings)
+                manualEmptyBotId = null
+                _state.update {
+                    it.copy(messages = shown, feedNow = System.currentTimeMillis())
+                }
+                val beforeRefreshBot = _state.value.activeBotId
+                val nextBot = resolvedBot(beforeRefreshBot ?: pickBot(shown, _state.value.settings))
+                if (nextBot != null && nextBot != beforeRefreshBot) {
+                    removalUndo?.let { if (it.botId == beforeRefreshBot) it.switched = true }
+                }
                 CrashReporter.setStage("refresh_ok")
                 CrashReporter.activeBotId = nextBot
                 _state.update {
@@ -1206,7 +1339,88 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun beginRemoval(botId: String) {
+        manualEmptyBotId = null
+        removalUndo = if (botId.isNotBlank() && _state.value.activeBotId == botId) RemovalUndo(botId) else null
+        _state.update { it.copy(feedNow = System.currentTimeMillis()) }
+    }
+
+    private fun applyFeedSettings(block: (AppSettings) -> AppSettings) {
+        _state.update { it.copy(settings = block(it.settings)) }
+        updateSettings(block)
+    }
+
+    private fun restoreFeedSettings(removal: RemovalUndo?, block: (AppSettings) -> AppSettings) {
+        applyFeedSettings(block)
+        if (removal != null && removal.switched) {
+            manualEmptyBotId = null
+            removalUndo = null
+            val botId = removal.botId
+            _state.update {
+                it.copy(activeBotId = botId, newsItemSelection = null, feedNow = System.currentTimeMillis())
+            }
+            updateSettings { it.copy(lastBotId = botId) }
+            positioned += botId
+            emitScroll(botId)
+        }
+    }
+
+    private fun resolvedBot(currentBotId: String?): String? {
+        val s = _state.value
+        return resolveDisplayedBot(
+            currentBotId = currentBotId,
+            messages = s.messages,
+            settings = s.settings,
+            readLaterIds = s.readLater.readLaterIds(),
+            now = s.feedNow,
+            databaseHistoryBotId = s.databaseHistoryBotId,
+            sessionDeletedIds = s.databaseHistorySessionDeletedIds,
+            pulledOlderIds = s.pulledOlderMessageIds,
+            allowEmptyCurrent = currentBotId != null && currentBotId == manualEmptyBotId,
+        )
+    }
+
+    private fun nextBotWithMessages(currentBotId: String?): String? {
+        val s = _state.value
+        val buttons = displayedBotButtons(
+            displayed = s.displayedFeed(),
+            allMessages = s.messages,
+            settings = s.settings,
+            databaseHistoryBotId = null,
+            sessionDeletedIds = s.databaseHistorySessionDeletedIds,
+            now = s.feedNow,
+        )
+        return com.galmerom.botbekalut.domain.nextBotWithVisibleMessages(
+            currentBotId,
+            feedBotOrder(s.messages, s.settings),
+            buttons,
+        )
+    }
+
+    private fun reconcileDisplayedBot() {
+        val s = _state.value
+        if (s.gate !is Gate.Ready) return
+        val current = s.activeBotId
+        if (current != null && current == s.databaseHistoryBotId) return
+        val displayed = s.displayedFeed()
+        if (displayed.any { it.botId == current }) {
+            if (manualEmptyBotId == current) manualEmptyBotId = null
+            return
+        }
+        if (current != null && manualEmptyBotId == current) return
+        val next = nextBotWithMessages(current) ?: return
+        if (next == current) return
+        removalUndo?.let { if (it.botId == current) it.switched = true }
+        manualEmptyBotId = null
+        _state.update { it.copy(activeBotId = next, newsItemSelection = null) }
+        updateSettings { it.copy(lastBotId = next) }
+        positioned += next
+        emitScroll(next)
+    }
+
     private fun positionIfNeeded() {
+        _state.update { it.copy(feedNow = System.currentTimeMillis()) }
+        reconcileDisplayedBot()
         val buttons = currentButtons()
         if (buttons.isEmpty()) return
         val preferred = _state.value.activeBotId ?: _state.value.settings.lastBotId
@@ -1226,11 +1440,14 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         val pending = pendingLaunch ?: return
         val buttons = currentButtons()
         if (buttons.isEmpty()) return
-        val resolved = when {
+        val requested = when {
             !pending.botId.isNullOrBlank() && buttons.any { it.id == pending.botId } -> pending.botId
+            !pending.botId.isNullOrBlank() && _state.value.messages.any { it.botId == pending.botId } -> pending.botId
             pending.openUnread -> buttons.firstOrNull { it.hasUnread }?.id ?: buttons.first().id
             else -> buttons.firstOrNull { it.hasUnread }?.id ?: buttons.first().id
         }
+        manualEmptyBotId = null
+        val resolved = resolvedBot(requested) ?: buttons.first().id
         pendingLaunch = null
         _state.update { it.copy(activeBotId = resolved) }
         updateSettings { it.copy(lastBotId = resolved) }
@@ -1257,35 +1474,22 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun pickBot(messages: List<ChatMessage>, settings: AppSettings): String? {
-        val buttons = visibleBots(
+    private fun pickBot(
+        messages: List<ChatMessage>,
+        settings: AppSettings,
+        pulledOlderIds: Set<String> = _state.value.pulledOlderMessageIds,
+    ): String? =
+        resolveDisplayedBot(
+            currentBotId = settings.lastBotId.takeIf { it.isNotBlank() },
             messages = messages,
-            order = settings.botOrder,
-            readCursors = settings.readCursors,
+            settings = settings,
+            readLaterIds = _state.value.readLater.readLaterIds(),
             now = System.currentTimeMillis(),
+            pulledOlderIds = pulledOlderIds,
         )
-        return buttons.firstOrNull { it.id == settings.lastBotId }?.id ?: buttons.firstOrNull()?.id
-    }
 
-    private fun currentButtons(): List<com.galmerom.botbekalut.domain.BotButton> {
-        val now = System.currentTimeMillis()
-        val settings = _state.value.settings
-        val feed = visibleMessages(
-            messages = _state.value.messages,
-            clearedBefore = settings.clearedBefore,
-            now = now,
-            pulledBefore = settings.pulledBefore,
-            locallyDeletedIds = settings.locallyDeletedMessageIds,
-        )
-        return chatBotButtons(
-            feedMessages = feed,
-            allMessages = _state.value.messages,
-            order = settings.botOrder,
-            readCursors = settings.readCursors,
-            databaseHistoryBotId = _state.value.databaseHistoryBotId,
-            now = now,
-        )
-    }
+    private fun currentButtons(): List<com.galmerom.botbekalut.domain.BotButton> =
+        _state.value.displayedButtons()
 
     private suspend fun mergeDatabaseHistory(base: List<ChatMessage>, now: Long): List<ChatMessage> {
         if (databaseHistoryBots.isEmpty()) return base
@@ -1310,10 +1514,11 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun messagesFor(botId: String): List<ChatMessage> {
         val state = _state.value
-        return messagesForBotFeed(
+        if (botId.isBlank()) return emptyList()
+        return displayedBotMessages(
             botId = botId,
+            displayed = state.displayedFeed(),
             allMessages = state.messages,
-            settings = state.settings,
             databaseHistoryBotId = state.databaseHistoryBotId,
             sessionDeletedIds = state.databaseHistorySessionDeletedIds,
         )

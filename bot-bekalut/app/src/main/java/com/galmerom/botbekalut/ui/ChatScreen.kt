@@ -148,12 +148,14 @@ import com.galmerom.botbekalut.domain.isDirectVideo
 import com.galmerom.botbekalut.domain.isReleased
 import com.galmerom.botbekalut.domain.splitByVideoMarkers
 import com.galmerom.botbekalut.domain.stripVideoMarkers
-import com.galmerom.botbekalut.domain.chatBotButtons
+import com.galmerom.botbekalut.displayedFeed
+import com.galmerom.botbekalut.domain.displayedBotButtons
+import com.galmerom.botbekalut.domain.displayedBotMessages
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.runtime.rememberUpdatedState
 import com.galmerom.botbekalut.domain.fallbackColor
 import com.galmerom.botbekalut.domain.parseHexColor
 import com.galmerom.botbekalut.domain.youtubeVideoId
-import com.galmerom.botbekalut.domain.messagesForBotFeed
-import com.galmerom.botbekalut.domain.visibleMessages
 import com.galmerom.botbekalut.share.sendSelectionToGrokBot
 import com.galmerom.botbekalut.ui.theme.rgbColor
 import androidx.lifecycle.Lifecycle
@@ -238,6 +240,7 @@ fun ChatPane(
      */
     onUndoDeleteMessage: ((String) -> Unit)? = null,
     onUndoClear: ((String) -> Unit)? = null,
+    onSelectBot: (String) -> Unit = onBotSettled,
 ) {
     val undoSnackbar = remember { SnackbarHostState() }
     val undoScope = rememberCoroutineScope()
@@ -258,31 +261,28 @@ fun ChatPane(
     }
     val shownMessages = remember(
         state.messages,
-        state.settings.clearedBefore,
-        state.settings.pulledBefore,
-        state.settings.locallyDeletedMessageIds,
+        state.settings,
+        state.readLater,
+        state.feedNow,
+        state.pulledOlderMessageIds,
     ) {
-        visibleMessages(
-            messages = state.messages,
-            clearedBefore = state.settings.clearedBefore,
-            pulledBefore = state.settings.pulledBefore,
-            locallyDeletedIds = state.settings.locallyDeletedMessageIds,
-        )
+        state.displayedFeed()
     }
     val bots = remember(
         shownMessages,
         state.messages,
-        state.settings.botOrder,
-        state.settings.readCursors,
+        state.settings,
         databaseHistoryBotId,
+        databaseHistorySessionDeletedIds,
+        state.feedNow,
     ) {
-        chatBotButtons(
-            feedMessages = shownMessages,
+        displayedBotButtons(
+            displayed = shownMessages,
             allMessages = state.messages,
-            order = state.settings.botOrder,
-            readCursors = state.settings.readCursors,
+            settings = state.settings,
             databaseHistoryBotId = databaseHistoryBotId,
-            now = System.currentTimeMillis(),
+            sessionDeletedIds = databaseHistorySessionDeletedIds,
+            now = state.feedNow,
         )
     }
     val activeId = state.activeBotId ?: bots.firstOrNull()?.id
@@ -367,8 +367,30 @@ fun ChatPane(
             pagerState.scrollToPage(index)
         }
     }
+    val latestActiveId by rememberUpdatedState(activeId)
+    var userSwiped by remember { mutableStateOf(false) }
+    LaunchedEffect(pagerState) {
+        pagerState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) userSwiped = true
+        }
+    }
     LaunchedEffect(pagerState.settledPage, bots.joinToString { it.id }) {
-        bots.getOrNull(pagerState.settledPage)?.let { onBotSettled(it.id) }
+        val settled = bots.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
+        when {
+            settled.id == latestActiveId -> {
+                userSwiped = false
+                onBotSettled(settled.id)
+            }
+            userSwiped -> {
+                userSwiped = false
+                onSelectBot(settled.id)
+            }
+            else -> {
+                // The pager still shows the previous page after an automatic switch.
+                val index = bots.indexOfFirst { it.id == latestActiveId }
+                if (index >= 0) pagerState.scrollToPage(index) else onBotSettled(settled.id)
+            }
+        }
     }
     val current = bots.firstOrNull { it.id == activeId }
     var readingBotId by remember { mutableStateOf(activeId) }
@@ -431,6 +453,8 @@ fun ChatPane(
                 if (id == activeId && current?.hasUnread == true) {
                     onRevealUnread(id)
                 } else if (index >= 0) {
+                    userSwiped = false
+                    onSelectBot(id)
                     scope.launch { pagerState.animateScrollToPage(index) }
                 }
             },
@@ -546,32 +570,23 @@ fun ChatPane(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
                 beyondViewportPageCount = 1,
+                key = { page -> bots.getOrNull(page)?.id ?: page },
             ) { page ->
                 val bot = bots[page]
                 val pageMessages = remember(
                     bot.id,
+                    shownMessages,
                     state.messages,
-                    state.settings,
                     databaseHistoryBotId,
                     databaseHistorySessionDeletedIds,
-                    readLaterIds,
                 ) {
-                    val feed = messagesForBotFeed(
+                    displayedBotMessages(
                         botId = bot.id,
+                        displayed = shownMessages,
                         allMessages = state.messages,
-                        settings = state.settings,
                         databaseHistoryBotId = databaseHistoryBotId,
                         sessionDeletedIds = databaseHistorySessionDeletedIds,
                     )
-                    // «אחר כך» hides the whole card from the main feed at
-                    // once, so the next card takes its place. Full history
-                    // still shows it, and the bot buttons / unread counts
-                    // (built from shownMessages above) are untouched.
-                    if (databaseHistoryBotId == bot.id) {
-                        feed
-                    } else {
-                        feed.filterNot { it.id in readLaterIds }
-                    }
                 }
                 val pageIsSettled = pagerState.settledPage == page
                 if (pageMessages.isEmpty()) {
@@ -698,10 +713,10 @@ fun ChatPane(
             confirmLabel = "מחיקה",
             dismissLabel = "ביטול",
             onConfirm = {
-                val before = messagesForBotFeed(
+                val before = displayedBotMessages(
                     botId = message.botId,
+                    displayed = shownMessages,
                     allMessages = state.messages,
-                    settings = state.settings,
                     databaseHistoryBotId = databaseHistoryBotId,
                     sessionDeletedIds = databaseHistorySessionDeletedIds,
                 )

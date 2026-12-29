@@ -17,6 +17,8 @@ data class CacheFile(
     val messages: List<ChatMessage> = emptyList(),
     val pages: List<PageEntry> = emptyList(),
     val hiddenPageIds: List<String> = emptyList(),
+    /** Older unread messages the user explicitly pulled into the feed. */
+    val pulledOlderMessageIds: Set<String> = emptySet(),
 )
 
 class MessageCache(context: Context) {
@@ -38,12 +40,15 @@ class MessageCache(context: Context) {
         hiddenPageIds: Set<String>,
         now: Long,
         settings: AppSettings,
+        pulledOlderMessageIds: Set<String> = emptySet(),
     ) = withContext(Dispatchers.IO) {
+        val cachedMessages = prepareMessagesForCache(messages, settings, now)
         val payload = CacheFile(
             savedAt = now,
-            messages = prepareMessagesForCache(messages, settings, now),
+            messages = cachedMessages,
             pages = pages,
             hiddenPageIds = hiddenPageIds.toList(),
+            pulledOlderMessageIds = pulledOlderMessageIds.intersect(cachedMessages.map { it.id }.toSet()),
         )
         file.writeText(json.encodeToString(payload))
     }

@@ -223,6 +223,7 @@ private fun ReadyPane(
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     onRefresh = { viewModel.refresh(userInitiated = true) },
                     onBotSettled = viewModel::onBotSettled,
+                    onSelectBot = viewModel::selectBotManually,
                     onRevealUnread = viewModel::revealUnread,
                     onSaveAnchor = viewModel::saveAnchor,
                     onMarkRead = viewModel::markReadToEnd,

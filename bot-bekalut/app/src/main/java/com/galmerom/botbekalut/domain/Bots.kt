@@ -41,6 +41,8 @@ data class BotButton(
     val hasUnread: Boolean,
     /** Unread messages shown as the count badge inside the button; 0 = no badge. */
     val unreadCount: Int = 0,
+    /** All messages displayed for this bot, including those already read. */
+    val visibleCount: Int = 0,
 )
 
 /**
