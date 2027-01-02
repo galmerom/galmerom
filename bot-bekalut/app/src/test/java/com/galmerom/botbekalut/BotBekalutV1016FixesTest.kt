@@ -127,9 +127,14 @@ class BotBekalutV1016FixesTest {
             layout.articles.map { it.title }.toSet().size,
             rows.map { it.article.title }.toSet().size,
         )
-        // Each row is anchored in a real text segment of the message.
+        // Each row is anchored in a real segment of the message: its
+        // article text, or (1.1.6) after the article's trailing media.
         rows.forEach { row ->
-            assertTrue(name, segments[row.segmentIndex] is VideoSegment.Text)
+            assertTrue(
+                name,
+                segments[row.segmentIndex] is VideoSegment.Text ||
+                    row.anchorBlockIndex == -1,
+            )
         }
     }
 
@@ -208,10 +213,14 @@ class BotBekalutV1016FixesTest {
         val rows = feedbackRowsForSegments(content, segments, feedbackLayout)
         assertEquals(listOf("item_0", "item_1", "item_2"), rows.map { it.item.itemKey })
         assertEquals(3, rows.size)
-        rows.forEach { row ->
-            assertTrue(segments[row.segmentIndex] is VideoSegment.Text)
-        }
-        // The rows land in three different text segments, in order.
+        // 1.1.6 (R161-15): the first two rows sit after their article's
+        // image segment; the last article has no media, so its row stays
+        // in its text segment.
+        assertTrue(segments[rows[0].segmentIndex] is VideoSegment.Image)
+        assertEquals(-1, rows[0].anchorBlockIndex)
+        assertTrue(segments[rows[1].segmentIndex] is VideoSegment.Image)
+        assertEquals(-1, rows[1].anchorBlockIndex)
+        assertTrue(segments[rows[2].segmentIndex] is VideoSegment.Text)
         assertEquals(rows.map { it.segmentIndex }.sorted(), rows.map { it.segmentIndex })
         assertEquals(3, rows.map { it.segmentIndex }.toSet().size)
     }

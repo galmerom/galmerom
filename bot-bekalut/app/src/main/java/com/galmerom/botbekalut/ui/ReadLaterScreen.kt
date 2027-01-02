@@ -86,7 +86,7 @@ fun ReadLaterScreen(
     onRateFeedback: (ChatMessage, String, String, FeedbackRating) -> Unit = { _, _, _, _ -> },
     momAllowed: Boolean = false,
     momPickStatuses: Map<String, String> = emptyMap(),
-    onToggleMomPick: (ChatMessage, MomArticle) -> Unit = { _, _ -> },
+    onToggleMomPick: (ChatMessage, MomArticle, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
     /** Search navigation: scroll to and highlight this message on open. */
     focusMessageId: String? = null,

@@ -115,6 +115,9 @@ import com.galmerom.botbekalut.domain.NewsItemSelection
 import com.galmerom.botbekalut.domain.MomArticle
 import com.galmerom.botbekalut.domain.MomArticleLayoutKind
 import com.galmerom.botbekalut.domain.articleRowsForSegments
+import com.galmerom.botbekalut.domain.consecutiveImageSegmentGroups
+import com.galmerom.botbekalut.domain.extendedBodyStartsOpen
+import com.galmerom.botbekalut.domain.stripExpandedOpenMarkers
 import com.galmerom.botbekalut.domain.feedbackRowsForSegments
 import com.galmerom.botbekalut.domain.momArticleLayoutForMessage
 import com.galmerom.botbekalut.domain.KOREH_BOT_ID
@@ -230,7 +233,7 @@ fun ChatPane(
     /** Strict Gal-email flag; «לאמא» picks show only for Gal on `koreh`. */
     momAllowed: Boolean = false,
     momPickStatuses: Map<String, String> = emptyMap(),
-    onToggleMomPick: (ChatMessage, MomArticle) -> Unit = { _, _ -> },
+    onToggleMomPick: (ChatMessage, MomArticle, Boolean) -> Unit = { _, _, _ -> },
     scrollResyncNonce: Long = 0L,
     onScrollResync: (ScrollResyncTrigger) -> Unit = {},
     onOpenSearch: () -> Unit = {},
@@ -1005,7 +1008,7 @@ internal fun BotMessageList(
     /** Strict Gal-email flag; «לאמא» picks show only for Gal on `koreh`. */
     momAllowed: Boolean = false,
     momPickStatuses: Map<String, String> = emptyMap(),
-    onToggleMomPick: (ChatMessage, MomArticle) -> Unit = { _, _ -> },
+    onToggleMomPick: (ChatMessage, MomArticle, Boolean) -> Unit = { _, _, _ -> },
     scrollResyncNonce: Long = 0L,
     /** «קריאה מאוחרת» markedAt by message id; header shown above those cards (B2). */
     readLaterMarkedAt: Map<String, Long> = emptyMap(),
@@ -1022,7 +1025,9 @@ internal fun BotMessageList(
     var appliedNonce by remember(botId) { mutableLongStateOf(0L) }
     var saveEnabled by remember(botId) { mutableStateOf(false) }
     var highlightId by remember(botId) { mutableStateOf<String?>(null) }
-    var zoom by remember { mutableStateOf<Triple<ChatMessage, String, String>?>(null) }
+    var zoom by remember {
+        mutableStateOf<Triple<ChatMessage, List<Pair<String, String>>, Int>?>(null)
+    }
     var table by remember { mutableStateOf<Block.Table?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(highlightId) {
@@ -1187,7 +1192,7 @@ internal fun BotMessageList(
                         MessageBubble(
                             message = row.message,
                             highlight = highlightId == row.message.id,
-                            onImage = { alt, url -> zoom = Triple(row.message, alt, url) },
+                            onImage = { images, index -> zoom = Triple(row.message, images, index) },
                             onTable = { table = it },
                             onSaveSnippet = { text -> onSaveSnippet(row.message, text) },
                             playingVideo = playingVideo,
@@ -1215,8 +1220,8 @@ internal fun BotMessageList(
                             },
                             momAllowed = momAllowed,
                             momPickStatuses = momPickStatuses,
-                            onToggleMomPick = { article ->
-                                onToggleMomPick(row.message, article)
+                            onToggleMomPick = { article, expanded ->
+                                onToggleMomPick(row.message, article, expanded)
                             },
                         )
                       }
@@ -1236,12 +1241,15 @@ internal fun BotMessageList(
             }
         }
     }
-    zoom?.let { (message, alt, url) ->
+    zoom?.let { (message, images, index) ->
+        val current = images.getOrElse(index) { "" to "" }
         ZoomableImageDialog(
-            url = url,
-            alt = alt,
+            url = current.second,
+            alt = current.first,
+            images = images,
+            initialIndex = index,
             onDismiss = { zoom = null },
-            onSave = { onSaveImage(message, url, alt) },
+            onSave = { url, alt -> onSaveImage(message, url, alt) },
         )
     }
     table?.let { FullscreenTable(table = it, onDismiss = { table = null }) }
@@ -1251,7 +1259,7 @@ internal fun BotMessageList(
 private fun MessageBubble(
     message: ChatMessage,
     highlight: Boolean,
-    onImage: (String, String) -> Unit,
+    onImage: (List<Pair<String, String>>, Int) -> Unit,
     onTable: (Block.Table) -> Unit,
     onSaveSnippet: (String) -> Unit,
     playingVideo: String?,
@@ -1275,7 +1283,7 @@ private fun MessageBubble(
     onRateFeedback: (String, String, FeedbackRating) -> Unit = { _, _, _ -> },
     momAllowed: Boolean = false,
     momPickStatuses: Map<String, String> = emptyMap(),
-    onToggleMomPick: (MomArticle) -> Unit = {},
+    onToggleMomPick: (MomArticle, Boolean) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val botColor = remember(message.botColor, message.botId) {
@@ -1287,7 +1295,11 @@ private fun MessageBubble(
         label = "highlight",
     )
     val extendedBody = message.extendedBody?.takeIf { it.isNotBlank() }
-    var extendedOpen by rememberSaveable(message.id + ":ext") { mutableStateOf(false) }
+    // «לאמא, פתוח» delivery starts open; closing works, and a reload
+    // shows it open again (R161-22), so this is not saveable state.
+    var extendedOpen by remember(message.id, message.content, extendedBody) {
+        mutableStateOf(extendedBodyStartsOpen(message.content, extendedBody))
+    }
     val visibleContent = remember(message.content) { stripVideoMarkers(message.content) }
     val plain = remember(visibleContent, message.images) { messagePlainText(message.copy(content = visibleContent)) }
     val segments = remember(message.content, message.videos.size, message.images.size) {
@@ -1332,6 +1344,7 @@ private fun MessageBubble(
             articleRowsForSegments(message.content, segments, momLayout)
         }
     }
+    val imageGroups = remember(segments) { consecutiveImageSegmentGroups(segments) }
     val segmentFeedbackRows = remember(
         message.content,
         segments,
@@ -1679,7 +1692,7 @@ private fun MessageBubble(
                                     ChatImage(
                                         url = poster.url,
                                         alt = poster.alt,
-                                        onClick = { onImage(poster.alt, poster.url) },
+                                        onClick = { onImage(listOf(poster.alt to poster.url), 0) },
                                         onSave = { onSaveImage(poster.url, poster.alt) },
                                     )
                                 }
@@ -1702,27 +1715,150 @@ private fun MessageBubble(
                             }
                         }
                         is VideoSegment.Image -> {
-                            val image = message.images.getOrNull(segment.index) ?: return@forEachIndexed
-                            if (image.url.isNotBlank()) {
-                                ChatImage(
-                                    url = image.url,
-                                    alt = image.alt,
-                                    onClick = { onImage(image.alt, image.url) },
-                                    onSave = { onSaveImage(image.url, image.alt) },
-                                )
+                            // Consecutive images of one article form one
+                            // carousel (R161-4); a single stays single.
+                            val group = imageGroups.firstOrNull {
+                                segmentIndex in it
+                            }.orEmpty()
+                            if (group.size > 1) {
+                                if (segmentIndex == group.first()) {
+                                    val groupImages = group.mapNotNull { index ->
+                                        val imageSegment =
+                                            segments[index] as VideoSegment.Image
+                                        message.images.getOrNull(imageSegment.index)
+                                            ?.takeIf { it.url.isNotBlank() }
+                                            ?.let { it.alt to it.url }
+                                    }
+                                    if (groupImages.size > 1) {
+                                        ImageCarouselRow(
+                                            images = groupImages,
+                                            onImage = onImage,
+                                            onSaveImage = onSaveImage,
+                                        )
+                                    } else {
+                                        groupImages.firstOrNull()?.let { (alt, url) ->
+                                            ChatImage(
+                                                url = url,
+                                                alt = alt,
+                                                onClick = { onImage(groupImages, 0) },
+                                                onSave = { onSaveImage(url, alt) },
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                val image = message.images.getOrNull(segment.index)
+                                if (image != null && image.url.isNotBlank()) {
+                                    ChatImage(
+                                        url = image.url,
+                                        alt = image.alt,
+                                        onClick = {
+                                            onImage(listOf(image.alt to image.url), 0)
+                                        },
+                                        onSave = { onSaveImage(image.url, image.alt) },
+                                    )
+                                }
                             }
                         }
                     }
+                    // Feedback row after the article's trailing media
+                    // (R161-15): rows deferred past image/video segments
+                    // are drawn here, below the media and its controls.
+                    if (segment !is VideoSegment.Text) {
+                        segmentArticleRows.filter {
+                            it.segmentIndex == segmentIndex && it.anchorBlockIndex == -1
+                        }.forEach { row ->
+                            val article = row.article
+                            ArticleActionRow(
+                                rating = feedbackRatings[
+                                    momPickMapKey(message.id, article.itemKey),
+                                ],
+                                onRate = { rating ->
+                                    onRateFeedback(article.itemKey, article.text, rating)
+                                },
+                                momStatus = momPickStatuses[
+                                    momPickMapKey(message.id, article.itemKey),
+                                ],
+                                onToggleMomPick = { expanded ->
+                                    onToggleMomPick(article, expanded)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                onCopyPost = { copyArticlePost(article, share = false) },
+                                onSharePost = { copyArticlePost(article, share = true) },
+                                onShareImage = {
+                                    shareArticleImage(postCopyArticleText(message, article))
+                                },
+                            )
+                        }
+                        segmentFeedbackRows.filter {
+                            it.segmentIndex == segmentIndex && it.anchorBlockIndex == -1
+                        }.forEach { row ->
+                            val momArticle = row.momArticle
+                            ArticleActionRow(
+                                rating = feedbackRatings[
+                                    feedbackMapKey(message.id, row.item.itemKey),
+                                ],
+                                onRate = { rating ->
+                                    onRateFeedback(row.item.itemKey, row.item.text, rating)
+                                },
+                                momStatus = momArticle?.let {
+                                    momPickStatuses[momPickMapKey(message.id, it.itemKey)]
+                                },
+                                onToggleMomPick = momArticle?.let { article ->
+                                    { expanded: Boolean ->
+                                        onToggleMomPick(article, expanded)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                onCopyPost = {
+                                    if (momArticle != null) {
+                                        copyArticlePost(momArticle, share = false)
+                                    } else {
+                                        copyFeedbackPost(row.item, share = false)
+                                    }
+                                },
+                                onSharePost = {
+                                    if (momArticle != null) {
+                                        copyArticlePost(momArticle, share = true)
+                                    } else {
+                                        copyFeedbackPost(row.item, share = true)
+                                    }
+                                },
+                                onShareImage = {
+                                    shareArticleImage(
+                                        if (momArticle != null) {
+                                            postCopyArticleText(message, momArticle)
+                                        } else {
+                                            postCopyFeedbackText(message, row.item)
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                    }
                 }
-                message.images.filterIndexed { index, image ->
+                val trailingImages = message.images.filterIndexed { index, image ->
                     index !in usedImageIndexes && image.url.isNotBlank() && image.url !in inlineImages
-                }.forEach { image ->
+                }
+                if (trailingImages.size > 1) {
+                    ImageCarouselRow(
+                        images = trailingImages.map { it.alt to it.url },
+                        onImage = onImage,
+                        onSaveImage = onSaveImage,
+                    )
+                } else {
+                trailingImages.forEach { image ->
                     ChatImage(
                         url = image.url,
                         alt = image.alt,
-                        onClick = { onImage(image.alt, image.url) },
+                        onClick = { onImage(listOf(image.alt to image.url), 0) },
                         onSave = { onSaveImage(image.url, image.alt) },
                     )
+                }
                 }
             }
         }
@@ -1751,7 +1887,7 @@ private fun MessageBubble(
                     modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
                 ) {
                     MarkdownBlocks(
-                        markdown = extendedBody,
+                        markdown = stripExpandedOpenMarkers(extendedBody),
                         onImage = onImage,
                         onTable = onTable,
                         onSaveImage = { url, alt -> onSaveImage(url, alt) },
@@ -1868,7 +2004,8 @@ private fun MessageBubble(
                         status = momPickStatuses[
                             momPickMapKey(message.id, wholeMomArticle.itemKey),
                         ],
-                        onClick = { onToggleMomPick(wholeMomArticle) },
+                        onClick = { onToggleMomPick(wholeMomArticle, false) },
+                        onLongPress = { onToggleMomPick(wholeMomArticle, true) },
                     )
                     Spacer(Modifier.width(MomPickGap))
                 }

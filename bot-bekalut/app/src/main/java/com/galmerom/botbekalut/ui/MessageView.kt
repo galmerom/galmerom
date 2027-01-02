@@ -84,6 +84,8 @@ import com.galmerom.botbekalut.domain.FeedbackRating
 import com.galmerom.botbekalut.domain.NewsItem
 import com.galmerom.botbekalut.domain.Inline
 import com.galmerom.botbekalut.domain.feedbackMapKey
+import com.galmerom.botbekalut.domain.imageSetForBlock
+import com.galmerom.botbekalut.domain.initiallyOpenDetailsIndexes
 import com.galmerom.botbekalut.domain.markdownFeedbackLayout
 import com.galmerom.botbekalut.domain.MomArticle
 import com.galmerom.botbekalut.domain.SegmentArticleRow
@@ -118,7 +120,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 @Composable
 fun MarkdownBlocks(
     markdown: String,
-    onImage: (alt: String, url: String) -> Unit,
+    onImage: (images: List<Pair<String, String>>, index: Int) -> Unit,
     onTable: (Block.Table) -> Unit,
     onSaveImage: ((url: String, alt: String) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -151,7 +153,7 @@ fun MarkdownBlocks(
      * `item_<index>` keys stable across a message's text segments.
      */
     momPickStatuses: Map<String, String> = emptyMap(),
-    onToggleMomPick: ((MomArticle) -> Unit)? = null,
+    onToggleMomPick: ((MomArticle, Boolean) -> Unit)? = null,
     /**
      * Per-article rows of this text segment, mapped from the whole-message
      * layout by the caller (see `articleRowsForSegments`), so an article
@@ -192,6 +194,7 @@ fun MarkdownBlocks(
         }
     }
     val blankGaps = remember(markdown) { blankLinesBeforeEachBlock(markdown) }
+    val openDetails = remember(markdown) { initiallyOpenDetailsIndexes(markdown) }
     val toc = remember(blocks) { headingAnchors(blocks) }
     val headingRequesters = remember(blocks) {
         toc.associate { (anchor, _) -> anchor to BringIntoViewRequester() }
@@ -243,7 +246,9 @@ fun MarkdownBlocks(
                 { rating: FeedbackRating -> rate(article.itemKey, article.text, rating) }
             },
             momStatus = momPickStatuses[momPickMapKey(messageId, article.itemKey)],
-            onToggleMomPick = onToggleMomPick?.let { toggle -> { toggle(article) } },
+            onToggleMomPick = onToggleMomPick?.let { toggle ->
+                { expanded: Boolean -> toggle(article, expanded) }
+            },
             modifier = actionRowModifier(article.itemKey, row.startBlockIndex),
             onCopyPost = onCopyArticlePost?.let { copy -> { copy(article) } },
             onSharePost = onShareArticlePost?.let { share -> { share(article) } },
@@ -262,7 +267,9 @@ fun MarkdownBlocks(
                 momPickStatuses[momPickMapKey(messageId, it.itemKey)]
             },
             onToggleMomPick = momArticle?.let { article ->
-                onToggleMomPick?.let { toggle -> { toggle(article) } }
+                onToggleMomPick?.let { toggle ->
+                    { expanded: Boolean -> toggle(article, expanded) }
+                }
             },
             modifier = actionRowModifier(row.item.itemKey, row.item.startBlockIndex),
             onCopyPost = if (momArticle != null) {
@@ -551,6 +558,7 @@ fun MarkdownBlocks(
                             ?: MaterialTheme.colorScheme.primary,
                         sourceUrl = trailingSourceUrlOf(blocks.getOrNull(index - 1)),
                         messageId = messageId,
+                        initiallyOpen = detailsId in openDetails,
                     )
                 }
                 is Block.Metrics -> MetricsRow(block.cells)
@@ -566,7 +574,12 @@ fun MarkdownBlocks(
                 )
                 is Block.ImageCarousel -> ImageCarouselRow(
                     images = block.images,
-                    onImage = onImage,
+                    onImage = { _, page ->
+                        // Fullscreen set is the article's images, opening
+                        // on the tapped carousel page (R161-5).
+                        val (set, start) = imageSetForBlock(blocks, index)
+                        onImage(set, start + page)
+                    },
                     onSaveImage = onSaveImage,
                 )
                 is Block.Code -> DirectedRow(blockDirection(block.text)) {
@@ -599,7 +612,10 @@ fun MarkdownBlocks(
                 is Block.Image -> ChatImage(
                     url = block.url,
                     alt = block.alt,
-                    onClick = { onImage(block.alt, block.url) },
+                    onClick = {
+                        val (set, start) = imageSetForBlock(blocks, index)
+                        onImage(set, start)
+                    },
                     onSave = onSaveImage?.let { save -> { save(block.url, block.alt) } },
                 )
                 Block.Rule -> Box(
@@ -1274,14 +1290,19 @@ private fun DetailsSection(
     body: Block.Details,
     linkColor: Color,
     mutedColor: Color,
-    onImage: (String, String) -> Unit,
+    onImage: (List<Pair<String, String>>, Int) -> Unit,
     onTable: (Block.Table) -> Unit,
     onSaveImage: ((String, String) -> Unit)?,
     accentColor: Color,
     sourceUrl: String? = null,
     messageId: String = "",
+    initiallyOpen: Boolean = false,
 ) {
-    var open by remember(id) { mutableStateOf(false) }
+    // «לאמא, פתוח» delivery opens the expansion; the pill still closes
+    // it, and a reload shows it open again (R161-22).
+    var open by remember(messageId, id, initiallyOpen) {
+        mutableStateOf(initiallyOpen)
+    }
     val context = LocalContext.current
     // A plain «הרחבה» title becomes the centered v2 pill; a custom title
     // keeps its own row. Either way the open body is the tinted box.

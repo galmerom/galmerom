@@ -86,7 +86,10 @@ private fun VideoSegment.isBlankText(): Boolean =
 fun stripVideoMarkers(content: String): String =
     content.replace("\r\n", "\n").replace('\r', '\n')
         .lineSequence()
-        .filterNot { videoMarker.matches(it) || imageMarker.matches(it) }
+        .filterNot {
+            videoMarker.matches(it) || imageMarker.matches(it) ||
+                it.trim() == EXPANDED_OPEN_MARKER
+        }
         .joinToString("\n")
 
 /** Direct file the in-app player can open. Page links (YouTube, X) are not direct. */

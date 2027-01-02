@@ -183,8 +183,8 @@ class BotBekalutV1014Test {
 
     @Test
     fun momPickToggleWriteDeleteAndSent() {
-        assertEquals(MomPickMutation.WritePending, momPickMutation(null))
-        assertEquals(MomPickMutation.WritePending, momPickMutation("unknown"))
+        assertEquals(MomPickMutation.WritePending(false), momPickMutation(null))
+        assertEquals(MomPickMutation.WritePending(false), momPickMutation("unknown"))
         assertEquals(MomPickMutation.Delete, momPickMutation(MOM_PICK_STATUS_PENDING))
         assertEquals(MomPickMutation.AlreadySent, momPickMutation(MOM_PICK_STATUS_SENT))
         assertEquals(MOM_PICK_STATUS_PENDING, nextMomPickStatus(null))
@@ -312,8 +312,8 @@ class BotBekalutV1014Test {
     @Test
     fun versionIs1014() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 29"))
-        assertTrue(gradle.contains("versionName = \"1.1.5\""))
+        assertTrue(gradle.contains("versionCode = 30"))
+        assertTrue(gradle.contains("versionName = \"1.1.6\""))
     }
 
     @Test

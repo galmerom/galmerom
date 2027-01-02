@@ -10,10 +10,11 @@ package com.galmerom.botbekalut.domain
  * so every article gets its row and `bullet_<n>` / `item_<index>` keys stay
  * continuous over the whole message with no duplicates. Each whole-message
  * article is then mapped to the text segment and block where its row is
- * drawn: directly under the article text (before the media that follows
- * it), or below its `:::details` expansion even when that expansion comes
- * after the media marker. Messages without media markers map one-to-one,
- * so their rows and keys are exactly as before.
+ * drawn: at the very end of the article (1.1.6, R161-15), after all of
+ * its content including the image/video media segments that follow its
+ * text and its `:::details` expansion, and before the next article.
+ * Messages without media markers map one-to-one, so their rows and keys
+ * are exactly as before.
  */
 
 /** Where a whole-message block is drawn: a text segment and a block in it. */
@@ -58,6 +59,42 @@ data class SegmentFeedbackRow(
  * [MomArticleLayoutKind.WholeMessage] layout has no per-article rows; its
  * single row is drawn by the caller at the message bottom.
  */
+/**
+ * The anchor a row is really drawn at (R161-15): when media segments
+ * (images/videos, separated only by blank text) follow the article's
+ * last text block before the next article's text, the row moves after
+ * that media — `segmentIndex` becomes the last media segment and
+ * `blockIndex` -1 (drawn after the segment by the caller). Otherwise
+ * the anchor is unchanged, so articles without trailing media keep
+ * their row exactly where it was.
+ */
+private fun afterTrailingMedia(
+    segments: List<VideoSegment>,
+    anchor: SegmentBlockAnchor,
+): SegmentBlockAnchor {
+    // Local fix (task 161): media in later segments belongs to this
+    // article only if no later block of the anchor's own text segment
+    // follows the anchor. Otherwise that later block (for example the
+    // next article) comes first, and the later media is not trailing.
+    val anchorSegment = segments.getOrNull(anchor.segmentIndex)
+    if (anchorSegment is VideoSegment.Text && anchor.blockIndex >= 0) {
+        val anchorBlocks = runCatching { parseMarkdown(anchorSegment.markdown) }
+            .getOrDefault(emptyList())
+        if (anchor.blockIndex < anchorBlocks.lastIndex) return anchor
+    }
+    var lastMedia = -1
+    var index = anchor.segmentIndex + 1
+    while (index < segments.size) {
+        when (val segment = segments[index]) {
+            is VideoSegment.Image, is VideoSegment.Video -> lastMedia = index
+            is VideoSegment.Text -> if (segment.markdown.isNotBlank()) break
+        }
+        index++
+    }
+    if (lastMedia < 0) return anchor
+    return SegmentBlockAnchor(segmentIndex = lastMedia, blockIndex = -1)
+}
+
 fun articleRowsForSegments(
     content: String,
     segments: List<VideoSegment>,
@@ -77,15 +114,20 @@ fun articleRowsForSegments(
             map.anchors.getOrNull(endWholeBlock)
         } ?: map.fallbackAnchor
         val start = map.anchors.getOrNull(article.startBlockIndex)
+        val drawn = afterTrailingMedia(segments, anchor)
         SegmentArticleRow(
-            segmentIndex = anchor.segmentIndex,
+            segmentIndex = drawn.segmentIndex,
             article = article,
-            anchorBlockIndex = anchor.blockIndex,
-            anchorBulletItemIndex = if (insideList) anchor.bulletItemIndex else null,
+            anchorBlockIndex = drawn.blockIndex,
+            anchorBulletItemIndex = if (insideList && drawn == anchor) {
+                anchor.bulletItemIndex
+            } else {
+                null
+            },
             startBlockIndex = start
-                ?.takeIf { it.segmentIndex == anchor.segmentIndex }
+                ?.takeIf { it.segmentIndex == drawn.segmentIndex }
                 ?.blockIndex
-                ?: anchor.blockIndex,
+                ?: drawn.blockIndex,
         )
     }
 }
@@ -111,10 +153,11 @@ fun feedbackRowsForSegments(
     return feedbackLayout.items.map { item ->
         val anchor = map.anchors.getOrNull((item.endBlockIndex - 1).coerceAtLeast(0))
             ?: map.fallbackAnchor
+        val drawn = afterTrailingMedia(segments, anchor)
         SegmentFeedbackRow(
-            segmentIndex = anchor.segmentIndex,
+            segmentIndex = drawn.segmentIndex,
             item = item,
-            anchorBlockIndex = anchor.blockIndex,
+            anchorBlockIndex = drawn.blockIndex,
             momArticle = momByStart[item.startBlockIndex],
         )
     }

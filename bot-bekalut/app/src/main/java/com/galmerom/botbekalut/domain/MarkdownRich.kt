@@ -121,6 +121,11 @@ internal fun parseMarkdownRaw(source: String): List<Block> {
             index++
             continue
         }
+        // «לאמא, פתוח» delivery marker: never rendered (R161-22).
+        if (lines[index].trim() == EXPANDED_OPEN_MARKER) {
+            index++
+            continue
+        }
         if (lines[index].trimStart().startsWith("```")) {
             val fence = lines[index].trimStart().removePrefix("```").trim()
             val body = StringBuilder()

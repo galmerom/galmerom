@@ -239,7 +239,7 @@ private fun trimRating(value: Float): String =
 @Composable
 fun ImageCarouselRow(
     images: List<Pair<String, String>>,
-    onImage: (alt: String, url: String) -> Unit,
+    onImage: (images: List<Pair<String, String>>, index: Int) -> Unit,
     onSaveImage: ((url: String, alt: String) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -248,7 +248,7 @@ fun ImageCarouselRow(
     Box(modifier.fillMaxWidth()) {
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
             val (alt, url) = images[page]
-            ChatImage(url = url, alt = alt, onClick = { onImage(alt, url) }, onSave = onSaveImage?.let { { it(url, alt) } })
+            ChatImage(url = url, alt = alt, onClick = { onImage(images, page) }, onSave = onSaveImage?.let { { it(url, alt) } })
         }
         if (images.size > 1) {
             // Readable counter pill on top of the image (1.1.0): dark

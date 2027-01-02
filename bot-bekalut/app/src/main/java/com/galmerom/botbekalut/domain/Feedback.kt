@@ -4,16 +4,19 @@ const val FEEDBACK_COLLECTION = "bb_feedback"
 const val FEEDBACK_ITEM_KEY_MESSAGE = "msg"
 const val FEEDBACK_RATING_UP = "up"
 const val FEEDBACK_RATING_DOWN = "down"
+const val FEEDBACK_RATING_SUPER_UP = "super_up"
 
 enum class FeedbackRating(val wire: String) {
     Up(FEEDBACK_RATING_UP),
     Down(FEEDBACK_RATING_DOWN),
+    SuperUp(FEEDBACK_RATING_SUPER_UP),
     ;
 
     companion object {
         fun fromWire(raw: String?): FeedbackRating? = when (raw?.trim()?.lowercase()) {
             FEEDBACK_RATING_UP -> Up
             FEEDBACK_RATING_DOWN -> Down
+            FEEDBACK_RATING_SUPER_UP -> SuperUp
             else -> null
         }
     }
@@ -62,7 +65,17 @@ fun parseFeedbackMapKey(key: String): Pair<String, String>? {
  */
 fun feedbackMutation(currentRating: String?, tapped: FeedbackRating): FeedbackMutation {
     val current = FeedbackRating.fromWire(currentRating)
-    return if (current == tapped) FeedbackMutation.Delete else FeedbackMutation.Write(tapped)
+    return when {
+        // A completed two-second hold always (re)writes the excellent
+        // rating; it never toggles it off (R161-7/R161-8).
+        tapped == FeedbackRating.SuperUp -> FeedbackMutation.Write(tapped)
+        // A normal tap on the dark-green excellent thumb clears (R161-9),
+        // exactly like a repeated tap on a yellow thumb.
+        current == FeedbackRating.SuperUp && tapped == FeedbackRating.Up ->
+            FeedbackMutation.Delete
+        current == tapped -> FeedbackMutation.Delete
+        else -> FeedbackMutation.Write(tapped)
+    }
 }
 
 fun nextFeedbackRating(currentRating: String?, tapped: FeedbackRating): String? =
@@ -76,14 +89,31 @@ fun nextFeedbackRating(currentRating: String?, tapped: FeedbackRating): String? 
  * Unknown or missing ratings highlight neither thumb; the two are never both
  * highlighted. Pure so the button appearance is unit-testable without Compose.
  */
+/** How the 👍 thumb is shown: plain, yellow (good) or dark green (excellent). */
+enum class FeedbackUpState {
+    Unselected,
+    Good,
+    Excellent,
+}
+
 data class FeedbackButtonStates(
     val upSelected: Boolean,
     val downSelected: Boolean,
+    val upState: FeedbackUpState = FeedbackUpState.Unselected,
 )
 
 fun feedbackButtonStates(rating: String?): FeedbackButtonStates =
     when (FeedbackRating.fromWire(rating)) {
-        FeedbackRating.Up -> FeedbackButtonStates(upSelected = true, downSelected = false)
+        FeedbackRating.Up -> FeedbackButtonStates(
+            upSelected = true,
+            downSelected = false,
+            upState = FeedbackUpState.Good,
+        )
+        FeedbackRating.SuperUp -> FeedbackButtonStates(
+            upSelected = true,
+            downSelected = false,
+            upState = FeedbackUpState.Excellent,
+        )
         FeedbackRating.Down -> FeedbackButtonStates(upSelected = false, downSelected = true)
         null -> FeedbackButtonStates(upSelected = false, downSelected = false)
     }

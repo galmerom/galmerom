@@ -1039,28 +1039,28 @@ class BotBekalutViewModel(app: Application) : AndroidViewModel(app) {
      * rollback as [rateFeedback]. A sent pick is selected but inactive:
      * tapping it only explains «כבר נשלח» and never deletes or rewrites it.
      */
-    fun toggleMomPick(message: ChatMessage, article: MomArticle) {
+    fun toggleMomPick(message: ChatMessage, article: MomArticle, expanded: Boolean = false) {
         val gate = _state.value.gate as? Gate.Ready ?: return
         if (message.id.isBlank() || article.itemKey.isBlank()) return
         if (!momButtonVisibleForEmail(gate.email, message.botId)) return
         val key = momPickMapKey(message.id, article.itemKey)
         val current = _state.value.momPickStatuses[key]
-        val mutation = momPickMutation(current)
+        val mutation = momPickMutation(current, expanded)
         if (mutation == MomPickMutation.AlreadySent) {
             viewModelScope.launch { _toasts.emit("כבר נשלח") }
             return
         }
         _state.update { state ->
             val next = state.momPickStatuses.toMutableMap()
-            val nextStatus = nextMomPickStatus(current)
+            val nextStatus = nextMomPickStatus(current, expanded)
             if (nextStatus == null) next.remove(key) else next[key] = nextStatus
             state.copy(momPickStatuses = next)
         }
         viewModelScope.launch {
             val result = runCatching {
                 when (mutation) {
-                    MomPickMutation.WritePending ->
-                        repo.saveMomPick(gate.email, message, article)
+                    is MomPickMutation.WritePending ->
+                        repo.saveMomPick(gate.email, message, article, mutation.expanded)
                     MomPickMutation.Delete ->
                         repo.deleteMomPick(message.id, article.itemKey)
                     MomPickMutation.AlreadySent -> MomPickWriteResult.AlreadySent

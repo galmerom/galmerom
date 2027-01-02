@@ -50,9 +50,26 @@ enum class MomPickStatus(val wire: String) {
     }
 }
 
+/**
+ * UI state values for a pick. The Firestore `status` stays
+ * `pending`/`sent`; a «לאמא, פתוח» pick (1.1.6) adds the separate
+ * boolean field `expanded: true`, mirrored in the UI state by the
+ * `+expanded` suffix so the existing status map keeps one string.
+ */
+const val MOM_PICK_EXPANDED_SUFFIX = "+expanded"
+
+fun momPickStateWire(status: MomPickStatus, expanded: Boolean): String =
+    status.wire + if (expanded) MOM_PICK_EXPANDED_SUFFIX else ""
+
+fun momPickStatusFromState(state: String?): MomPickStatus? =
+    MomPickStatus.fromWire(state?.removeSuffix(MOM_PICK_EXPANDED_SUFFIX))
+
+fun momPickExpandedFromState(state: String?): Boolean =
+    state?.trim()?.lowercase()?.endsWith(MOM_PICK_EXPANDED_SUFFIX) == true
+
 sealed interface MomPickMutation {
-    /** Unselected tap: create/overwrite the document with `status = pending`. */
-    data object WritePending : MomPickMutation
+    /** Create/overwrite the document as pending, with the expanded flag. */
+    data class WritePending(val expanded: Boolean = false) : MomPickMutation
 
     /** Selected and still pending: delete the document. */
     data object Delete : MomPickMutation
@@ -61,19 +78,30 @@ sealed interface MomPickMutation {
     data object AlreadySent : MomPickMutation
 }
 
-fun momPickMutation(currentStatus: String?): MomPickMutation =
-    when (MomPickStatus.fromWire(currentStatus)) {
-        null -> MomPickMutation.WritePending
-        MomPickStatus.Pending -> MomPickMutation.Delete
+/**
+ * Tap ([expanded] = false) toggles as before, for both marks. A
+ * two-second hold ([expanded] = true, R161-20/R161-21) marks
+ * «לאמא, פתוח»: from unselected it creates an expanded pick, and on an
+ * existing pending pick it only upgrades it to `expanded: true`
+ * without cancelling. A sent pick stays inactive either way.
+ */
+fun momPickMutation(currentStatus: String?, expanded: Boolean = false): MomPickMutation =
+    when (momPickStatusFromState(currentStatus)) {
+        null -> MomPickMutation.WritePending(expanded)
+        MomPickStatus.Pending ->
+            if (expanded) MomPickMutation.WritePending(expanded = true)
+            else MomPickMutation.Delete
         MomPickStatus.Sent -> MomPickMutation.AlreadySent
     }
 
-/** UI status after a tap, before the Firestore write lands. */
-fun nextMomPickStatus(currentStatus: String?): String? =
-    when (momPickMutation(currentStatus)) {
-        MomPickMutation.WritePending -> MOM_PICK_STATUS_PENDING
+/** UI status after a tap/hold, before the Firestore write lands. */
+fun nextMomPickStatus(currentStatus: String?, expanded: Boolean = false): String? =
+    when (val mutation = momPickMutation(currentStatus, expanded)) {
+        is MomPickMutation.WritePending ->
+            momPickStateWire(MomPickStatus.Pending, mutation.expanded)
         MomPickMutation.Delete -> null
-        MomPickMutation.AlreadySent -> MOM_PICK_STATUS_SENT
+        MomPickMutation.AlreadySent ->
+            momPickStateWire(MomPickStatus.Sent, momPickExpandedFromState(currentStatus))
     }
 
 /** Deterministic document id, same pattern as [feedbackDocId]. */
@@ -922,6 +950,7 @@ fun momPickWriteFields(
     article: MomArticle,
     media: List<MomMedia>,
     publishedAtMillis: Long,
+    expanded: Boolean = false,
 ): Map<String, Any> = linkedMapOf(
     "owner" to owner,
     "email" to email,
@@ -936,6 +965,10 @@ fun momPickWriteFields(
     "source" to article.source,
     "published_at" to publishedAtMillis,
     "status" to MOM_PICK_STATUS_PENDING,
+    // «לאמא, פתוח» (R161-21): a long-press pick stores expanded=true;
+    // a normal tap stores expanded=false, and a missing field (old
+    // picks) is treated as not expanded everywhere.
+    "expanded" to expanded,
 )
 
 /** One loaded `bb_mom_picks` document, reduced to what the UI state needs. */
@@ -943,6 +976,7 @@ data class MomPickDoc(
     val messageId: String?,
     val itemKey: String?,
     val status: String?,
+    val expanded: Boolean = false,
 )
 
 /** Loaded documents → UI state (`messageId|itemKey` → `pending`/`sent`). */
@@ -951,5 +985,5 @@ fun momPickStatusesFromDocs(docs: List<MomPickDoc>): Map<String, String> =
         val messageId = doc.messageId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val itemKey = doc.itemKey?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val status = MomPickStatus.fromWire(doc.status) ?: return@mapNotNull null
-        momPickMapKey(messageId, itemKey) to status.wire
+        momPickMapKey(messageId, itemKey) to momPickStateWire(status, doc.expanded)
     }.toMap()

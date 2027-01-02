@@ -26,13 +26,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.galmerom.botbekalut.domain.FeedbackRating
 import com.galmerom.botbekalut.domain.MomPickStatus
+import com.galmerom.botbekalut.domain.momPickExpandedFromState
+import com.galmerom.botbekalut.domain.momPickStatusFromState
 
 /** Gap between the thumbs pair and the «לאמא» pill, per the approved mockup. */
 val MomPickGap = 56.dp
@@ -50,14 +55,18 @@ fun MomPickButton(
     status: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongPress: (() -> Unit)? = null,
 ) {
-    val pickStatus = MomPickStatus.fromWire(status)
+    val pickStatus = momPickStatusFromState(status)
+    val expanded = momPickExpandedFromState(status)
     val isSelected = pickStatus != null
     val shape = RoundedCornerShape(percent = 50)
-    val description = when (pickStatus) {
-        null -> "סמן לאמא"
-        MomPickStatus.Pending -> "מסומן לאמא, לחיצה לביטול"
-        MomPickStatus.Sent -> "כבר נשלח לאמא"
+    val description = when {
+        pickStatus == null -> "סמן לאמא"
+        pickStatus == MomPickStatus.Sent && expanded -> "כבר נשלח לאמא, הרחבה פתוחה"
+        pickStatus == MomPickStatus.Sent -> "כבר נשלח לאמא"
+        expanded -> "מסומן לאמא, הרחבה פתוחה, לחיצה לביטול"
+        else -> "מסומן לאמא, לחיצה לביטול"
     }
     Box(
         modifier = modifier
@@ -76,16 +85,33 @@ fun MomPickButton(
                     )
                 },
             )
-            .clickable(onClick = onClick)
+            .then(
+                if (onLongPress != null) {
+                    // Two-second hold marks «לאמא, פתוח» (R161-20); a
+                    // short press is the normal tap, a scroll neither.
+                    Modifier.twoSecondLongPress(
+                        onTap = onClick,
+                        onLongPress = onLongPress,
+                    )
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                },
+            )
             .semantics {
+                role = Role.Button
                 contentDescription = description
                 selected = isSelected
+                onClick(label = description) { onClick(); true }
             }
             .padding(horizontal = 12.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = if (isSelected) "✓ לאמא" else "לאמא",
+            text = when {
+                isSelected && expanded -> "✓ לאמא ⤢"
+                isSelected -> "✓ לאמא"
+                else -> "לאמא"
+            },
             fontSize = 14.sp,
             color = if (isSelected) {
                 MaterialTheme.colorScheme.primary
@@ -195,7 +221,7 @@ fun ArticleActionRow(
     rating: String?,
     onRate: ((FeedbackRating) -> Unit)?,
     momStatus: String? = null,
-    onToggleMomPick: (() -> Unit)? = null,
+    onToggleMomPick: ((expanded: Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
     onCopyPost: (() -> Unit)? = null,
     onSharePost: (() -> Unit)? = null,
@@ -219,7 +245,9 @@ fun ArticleActionRow(
             Spacer(Modifier.weight(1f))
         }
         if (onToggleMomPick != null) {
-            MomPickButton(status = momStatus, onClick = onToggleMomPick)
+            MomPickButton(status = momStatus,
+                onClick = { onToggleMomPick(false) },
+                onLongPress = { onToggleMomPick(true) })
             Spacer(Modifier.width(MomPickGap))
         }
         if (onRate != null) {

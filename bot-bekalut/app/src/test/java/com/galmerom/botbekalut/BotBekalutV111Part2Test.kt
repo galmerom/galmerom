@@ -646,8 +646,8 @@ class BotBekalutV111Part2Test {
     @Test
     fun versionIs111AndSigningUnchanged() {
         val gradle = repoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 29"))
-        assertTrue(gradle.contains("versionName = \"1.1.5\""))
+        assertTrue(gradle.contains("versionCode = 30"))
+        assertTrue(gradle.contains("versionName = \"1.1.6\""))
         assertTrue(gradle.contains("keystore.properties"))
     }
 

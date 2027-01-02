@@ -309,6 +309,7 @@ class FirestoreRepository {
                     messageId = doc.getString("message_id"),
                     itemKey = doc.getString("item_key"),
                     status = doc.getString("status"),
+                    expanded = doc.getBoolean("expanded") == true,
                 )
             },
         )
@@ -322,6 +323,7 @@ class FirestoreRepository {
         email: String,
         message: ChatMessage,
         article: MomArticle,
+        expanded: Boolean = false,
     ): MomPickWriteResult {
         val ref = db.collection(MOM_PICKS_COLLECTION)
             .document(momPickDocId(GAL_OWNER_KEY, message.id, article.itemKey))
@@ -338,6 +340,7 @@ class FirestoreRepository {
             article = article,
             media = momMediaForArticle(message, article),
             publishedAtMillis = message.publishedAt,
+            expanded = expanded,
         ).mapValues { (key, value) ->
             if (key == "published_at") Timestamp(Date(value as Long)) else value
         } + ("created_at" to FieldValue.serverTimestamp())
